@@ -7,6 +7,11 @@ final class Manager: ObservableObject {
   let activity = ActivityLog()
   typealias Snapshot = @Sendable (ProcessIdentity) throws -> ([WindowSample], UInt32?)
   private let snapshot: Snapshot
+  /// Called on a background worker, which must not let the connection escape.
+  typealias Connect =
+    @Sendable (_ process: ProcessIdentity, _ restoring: Bool) throws -> any WindowConnection
+  private let connect: Connect
+  private let screens: @MainActor () -> [Display]
 
   @Published var apps: [ProcessIdentity: String] = [:]
   @Published var selection: ProcessIdentity? { didSet { reset() } }
@@ -44,9 +49,13 @@ final class Manager: ObservableObject {
     snapshot: @escaping Snapshot = { process in
       let backend = try Accessibility(process)
       return (backend.samples, backend.focused)
-    }
+    },
+    connect: @escaping Connect = { try Accessibility($0, restoring: $1) },
+    screens: @escaping @MainActor () -> [Display] = { Manager.currentScreens() }
   ) {
     self.snapshot = snapshot
+    self.connect = connect
+    self.screens = screens
     self.shortcuts = shortcuts
     journal = FileJournal(directory: folder)
     do {
@@ -86,7 +95,7 @@ final class Manager: ObservableObject {
     message = "Preview to inspect the current layout."
   }
 
-  static func screens() -> [Display] {
+  private static func currentScreens() -> [Display] {
     let top = NSScreen.screens.first?.frame.maxY ?? 0
     return NSScreen.screens.compactMap { screen in
       guard
@@ -130,7 +139,7 @@ final class Manager: ObservableObject {
           )
         }.value
         let key = process ?? ProcessIdentity(pid: 0, launchedAt: 0)
-        displays = Self.screens()
+        displays = screens()
         _ = try tracker.observe(
           cycle: tracker.revision + 1,
           applications: [
@@ -162,7 +171,7 @@ final class Manager: ObservableObject {
     guard let process = selection, hasPreview, confirmed, !busy, !blocked, pending == nil,
       !targets.isEmpty, targets.count == chosen.count
     else { return }
-    guard displays == Self.screens(),
+    guard displays == screens(),
       targets.allSatisfy({ item in displays.contains { $0.area.intersects(item.window.frame) } })
     else {
       activity.record("Tile cancelled — display or window geometry changed", isError: true)
@@ -177,11 +186,12 @@ final class Manager: ObservableObject {
     hasPreview = false
     confirmed = false
     let journal = journal
+    let connect = connect
     Task {
       defer { finish() }
       do {
         try await Task.detached {
-          let backend = try Accessibility(process)
+          let backend = try connect(process, false)
           try Moves.apply(targets, process: process, backend: backend, journal: journal)
         }.value
         activity.record("Tile once completed")
@@ -213,8 +223,9 @@ final class Manager: ObservableObject {
   func restore(reason: String = "") {
     guard let session = pending, !busy, !blocked, restoreOnQuit || confirmed else { return }
     let journal = journal
+    let connect = connect
     restoreOnQuit = true
-    let screens = Self.screens()
+    let screens = screens()
     let target = apps[session.process]
     activity.record("Restore requested · \(session.originals.count) windows")
     busy = true
@@ -227,7 +238,7 @@ final class Manager: ObservableObject {
               screens.contains { $0.area.intersects(sample.frame) }
             })
           else { throw MoveError.invalid }
-          let backend = try Accessibility(session.process, restoring: true)
+          let backend = try connect(session.process, true)
           try Moves.restore(session, backend: backend, journal: journal)
         }.value
         activity.record("Original frames restored")
@@ -322,10 +333,11 @@ extension Manager {
     var engine = Automatic(process: process, tracker: tracker, layout: layout)
     var failures = 0
     let journal = journal
+    let connect = connect
     let target = apps[process]
     var reason = "Automatic tiling stopped."
     while !Task.isCancelled {
-      let screens = Self.screens()
+      let screens = screens()
       if NSEvent.pressedMouseButtons == 0 && !screens.isEmpty {
         let direction = focusStep
         focusStep = 0
@@ -334,7 +346,7 @@ extension Manager {
         let gap = gap
         do {
           let result = try await Task.detached {
-            let backend = try Accessibility(process)
+            let backend = try connect(process, false)
             var next = current
             try next.reflow(
               windows: backend.samples, focused: backend.focused, displays: screens,

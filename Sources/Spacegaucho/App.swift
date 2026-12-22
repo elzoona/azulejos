@@ -35,7 +35,18 @@ struct SpacegauchoApp: App {
 
 @MainActor
 final class Delegate: NSObject, NSApplicationDelegate {
-  let manager = Manager()
+  let manager: Manager
+  private let reply: (Bool) -> Void
+
+  override convenience init() {
+    self.init(manager: Manager()) { NSApp.reply(toApplicationShouldTerminate: $0) }
+  }
+
+  init(manager: Manager, reply: @escaping (Bool) -> Void) {
+    self.manager = manager
+    self.reply = reply
+    super.init()
+  }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.setActivationPolicy(.regular)
@@ -58,10 +69,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
   private func restoreAndQuit() {
     guard manager.pending != nil, manager.restoreOnQuit, !manager.blocked else {
-      NSApp.reply(toApplicationShouldTerminate: true)
+      reply(true)
       return
     }
-    manager.quitting = { NSApp.reply(toApplicationShouldTerminate: true) }
+    manager.quitting = { self.reply(true) }
     manager.restore()
   }
 }

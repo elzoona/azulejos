@@ -9,8 +9,15 @@ extension ProcessIdentity {
   }
 }
 
+/// One process's windows, opened, used and released within a single background operation.
+protocol WindowConnection: WindowBackend {
+  var samples: [WindowSample] { get }
+  var focused: UInt32? { get }
+  func raise(_ id: UInt32) throws
+}
+
 /// Created and destroyed within a single background operation. No AX values leave it.
-final class Accessibility: WindowBackend {
+final class Accessibility: WindowConnection {
   private let process: ProcessIdentity
   private var handles: [UInt32: AXUIElement] = [:]
   private(set) var samples: [WindowSample] = []

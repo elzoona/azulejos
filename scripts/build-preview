@@ -64,7 +64,8 @@ bundle() {
 <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST
-  codesign --force --sign "$4" "$path"
+  # Hardened runtime stops other processes from injecting code to borrow Accessibility access.
+  codesign --force --options runtime --sign "$4" "$path"
   codesign --verify --strict "$path"
   if [[ "$id" == preview && -n "$pinned" ]]; then
     codesign --verify -R="identifier \"elzoona.spacegaucho.preview\" and certificate leaf = H\"$pinned\"" "$path"

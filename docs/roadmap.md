@@ -1,6 +1,6 @@
 # Spacegaucho Swift roadmap
 
-**Next task — P1.** Start with the automatic session failure tests below. Read [AGENTS.md](../AGENTS.md) and [architecture](architecture.md) first.
+**Next task — R1.** P2 needs an isolated Mac. P3 and P4 wait for the owner decisions noted below. Read [AGENTS.md](../AGENTS.md) and [architecture](architecture.md) first.
 
 **Proposed 1.0 outcome.** A macOS 14+ user can install a signed Swift app, grant Accessibility access, tile multiple apps across displays, navigate workspaces, configure rules and shortcuts, and recover every managed window after interruption. The app remains usable without Screen Recording, SIP changes or telemetry. The Rust app supplies behavior examples and migration cases. Decide feature parity explicitly in P3.
 
@@ -26,17 +26,22 @@ For each change, add the regression, run the [checks](../AGENTS.md#verification)
 - [x] B9 — [Activity Log](../README.md#inspect-a-failure) captures snapshot failure details and copies entries. See `failedSnapshotIsCopyableAfterAnotherEvent` and `activityIsBoundedAndDoesNotCopyErrorPayloads`. Reproduce the original Test Windows failure during P2 to identify the live AX response.
 - [x] B10 — Tall targets are resized again after moving because macOS clips a resize at the old position. See `tallTargetSurvivesResizeClippingAtOldPosition`. Live tiling confirmation remains P2.
 - [x] B11 — `scripts/build-preview` refuses to replace running preview apps and leaves only app bundles in its output. Errors name the selected app. See `failedSnapshotIsCopyableAfterAnotherEvent`.
+- [x] B12 — `scripts/build-preview` signs both apps with hardened runtime. Verified the runtime flag and a permission-check launch on an isolated ad hoc build.
 
 ## 1 · Qualify the preview
 
-- [ ] P1 — In `ManagerTests.swift`, reuse the fake backend and journal to fail the second move and then fail a restore during `Automatic.reflow` and its caller's cleanup. Assert no failed revision commits, original frames survive, retry restores only outstanding entries and shortcuts are released. Exercise stop and quit during an in-flight tick in `PreviewTests.swift` with a controllable worker.
+- [x] P1 — In `ManagerTests.swift`, reuse the fake backend and journal to fail the second move and then fail a restore during `Automatic.reflow` and its caller's cleanup. Assert no failed revision commits, original frames survive, retry restores only outstanding entries and shortcuts are released. Exercise stop and quit during an in-flight tick in `PreviewTests.swift` with a controllable worker.
+  - Evidence: `failedReflowCommitsNothingAndRetryRestoresOnlyOutstandingWindows`, `managerCleansUpFailedReflowAndRetriesOnlyOutstandingWindows`, `stopDuringTickReleasesShortcutsThenRestoresAfterTheWorkerFinishes` and `quitDuringTickRepliesOnceAfterRestoration`. Native behavior remains P2.
 - [ ] P2 — Follow the [preview walkthrough](../README.md#test-real-windows) on an isolated Mac. Record OS, display setup and pass/fail for one-time subset, automatic admission, focus, gap, axis, shortcut conflict, stop, quit and interruption/relaunch. Compare original and restored frames. Record failures as synthetic regressions.
 - [ ] P3 — Create `docs/compatibility.md` from the reference [controls](../reference/rust/docs/controls.md), [configuration](../reference/rust/docs/configuration.md) and [limitations](../reference/rust/docs/limitations.md). Map each feature to a roadmap ID, supported behavior or explicit deferral. Resolve workspace modes, config import, CLI compatibility and supported hardware before committing public formats.
+  - Partial: [compatibility draft](compatibility.md) maps every feature. The owner must settle its [open decisions](compatibility.md#open-decisions) and the features without a roadmap ID.
 - [ ] P4 — Independently verify website CI after the repository reorganization. The full check failed in `website/scripts/prerender.mjs` when the root `changelog` directory was absent. Confirm the intended source of release history and rerun `scripts/check` with Bun 1.3.14. This does not block Swift development.
+  - Partial: with Bun 1.3.14, website install, audit, build and tests pass on a clean copy that has root `changelog/`. Build and tests fail without it. The files are committed but deleted in the working tree. Next: the owner restores them or chooses a new location, then rerun `scripts/check`.
 
 ## 2 · Reliable observation and recovery
 
 - [ ] R1 — Separate the observation loop from `Manager.swift`. Inject time, sample delivery and cancellation. Coalesce AX, application and display events with a bounded polling fallback. Replay bursts, delayed results, permission loss and sleep/wake. Only one writer may run and stale results must never trigger a move.
+  - From P1: a failed AX readback during a write is retried as an incomplete snapshot up to four times. [Architecture](architecture.md#automatic-sessions) says a failed move ends the session. Separate the two cases and test them here.
 - [ ] R2 — Extend `Accessibility.swift` and tracker fixtures for minimized, hidden, fullscreen, modal, non-resizable and temporarily inaccessible windows. Distinguish exclusion from closure. Replay ambiguous tabs, detach, process restart and ID reuse from [reported cases](../reference/rust/src/app/tests/reported/). Assert stable slot ownership and no duplicate tiles.
 - [ ] R3 — Design versioned multi-process recovery in `Recovery.swift` and `FileJournal.swift`. Test old preview records, unknown versions, corruption, lock contention, interrupted replacement and disk errors using temporary directories. Preserve readable originals and block writes when recovery is uncertain.
 - [ ] R4 — Coordinate a batch across two fake processes. Validate launch identities, bindings, frames and display generation before applying. Inject failure before and after every save, move and readback. On restart restore only verified owners, preserve unresolved entries and prove repeated recovery is safe.

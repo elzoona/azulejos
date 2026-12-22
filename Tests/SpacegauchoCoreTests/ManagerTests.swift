@@ -3,6 +3,8 @@ import Foundation
 import SpacegauchoCore
 import Testing
 
+@testable import Spacegaucho
+
 private let key = ProcessIdentity(pid: 73, launchedAt: 99)
 private let left = Display(id: 1, area: CGRect(x: -1000, y: 24, width: 1000, height: 800))
 private let right = Display(id: 2, area: CGRect(x: 0, y: 0, width: 1200, height: 900))
@@ -59,17 +61,20 @@ private func makePlan() throws -> [Placement] {
   return layout.plan(tracker.slots, displays: [right], axis: .rows, gap: 0)
 }
 
-private final class Fake: WindowBackend, Journal {
+final class Fake: WindowBackend, Journal {
   var saved: Session?
   var frames = Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0.frame) })
   var failSave = false
   var failMove: UInt32?
-  var moves = 0
+  /// Accept the write but land one point short, like an app with its own size constraints.
+  var constrain: UInt32?
+  var moved: [UInt32] = []
+  var moves: Int { moved.count }
   func frame(_ id: UInt32) throws -> CGRect { try #require(frames[id]) }
   func move(_ id: UInt32, to frame: CGRect) throws {
-    moves += 1
+    moved.append(id)
     if id == failMove { throw MoveError.failed }
-    frames[id] = frame
+    frames[id] = id == constrain ? frame.insetBy(dx: 1, dy: 0) : frame
   }
   func load() throws -> Session? { saved }
   func save(_ session: Session?) throws {
@@ -215,6 +220,98 @@ private final class Fake: WindowBackend, Journal {
   #expect(fake.saved == first)
   #expect(fake.moves == moves)
   #expect(engine.tracker.revision == 1)
+}
+
+@Test(arguments: [false, true])
+func failedReflowCommitsNothingAndRetryRestoresOnlyOutstandingWindows(readbackOnly: Bool) throws {
+  let fake = Fake()
+  var engine = Automatic(process: key)
+  func tick(_ ids: [UInt32]) throws {
+    let samples = try ids.map { WindowSample(id: $0, frame: try fake.frame($0)) }
+    try engine.reflow(
+      windows: samples, focused: 2, displays: [left, right], axis: .columns,
+      gap: 8, backend: fake, journal: fake)
+  }
+  try tick([1, 2])
+  let committed = engine
+  fake.moved = []
+  // Admitting window 3 resizes 2, then fails on the second write.
+  if readbackOnly { fake.constrain = 3 } else { fake.failMove = 3 }
+  #expect(throws: MoveError.failed) { try tick([1, 2, 3]) }
+  #expect(fake.moved == [2, 3])
+  #expect(engine.tracker.revision == committed.tracker.revision)
+  #expect(engine.tracker.slots == committed.tracker.slots)
+  #expect(engine.plan == committed.plan)
+  #expect(engine.layout.order == committed.layout.order)
+  let session = try #require(fake.saved)
+  #expect(session == Session(process: key, originals: windows))
+
+  fake.constrain = nil
+  fake.failMove = 2
+  #expect(throws: MoveError.failed) { try Moves.restore(session, backend: fake, journal: fake) }
+  let outstanding = try #require(fake.saved)
+  #expect(outstanding == Session(process: key, originals: [windows[1]]))
+  #expect(fake.frames[1] == windows[0].frame)
+  #expect(fake.frames[3] == windows[2].frame)
+
+  fake.failMove = nil
+  fake.moved = []
+  try Moves.restore(outstanding, backend: fake, journal: fake)
+  #expect(fake.moved == [2])
+  #expect(fake.frames == Fake().frames)
+  #expect(fake.saved == nil)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func managerCleansUpFailedReflowAndRetriesOnlyOutstandingWindows() async throws {
+  let worker = Worker(visible: [1, 2])
+  let session = try await AutomaticSession(worker)
+  defer { session.remove() }
+  let manager = session.manager
+  let fake = worker.fake
+
+  try #require(await worker.reached() == .tick)
+  // A focus command queued during the pass starts the next one without the polling delay.
+  session.keys.action?(.next)
+  worker.release()
+  try #require(await worker.reached() == .tick)
+  let revision = manager.tracker.revision
+  let slots = manager.tracker.slots
+  #expect(slots.map(\.id) == [1, 2])
+  worker.visible = [1, 2, 3]
+  fake.moved = []
+  fake.failMove = 3
+  worker.release()
+
+  try #require(await worker.reached() == .restore)
+  #expect(fake.moved == [2, 3])
+  #expect(session.keys.action == nil)
+  #expect(!manager.automatic)
+  #expect(manager.busy)
+  #expect(manager.tracker.revision == revision)
+  #expect(manager.tracker.slots == slots)
+  #expect(manager.pending == Session(process: key, originals: windows))
+  #expect(try session.journal.load() == manager.pending)
+  fake.failMove = 2
+  await session.releaseAndFinish()
+
+  let outstanding = Session(process: key, originals: [windows[1]])
+  #expect(!manager.busy)
+  #expect(manager.pending == outstanding)
+  #expect(try session.journal.load() == outstanding)
+  #expect(manager.activity.latestError?.contains("Restore — MoveError.failed") == true)
+
+  fake.failMove = nil
+  fake.moved = []
+  manager.restore()
+  try #require(await worker.reached() == .restore)
+  await session.releaseAndFinish()
+  #expect(fake.moved == [2])
+  #expect(fake.frames == Fake().frames)
+  #expect(manager.pending == nil)
+  #expect(try session.journal.load() == nil)
+  #expect(!worker.usedMainThread)
 }
 
 /// macOS clips a resize at the bottom of the display, measured from the window's current position.
