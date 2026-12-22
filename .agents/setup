@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ $(uname -s) == Darwin ]]; then
+  swift package resolve
+fi
+cd website
+bun install --frozen-lockfile
