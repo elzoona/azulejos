@@ -13,6 +13,10 @@ open ".build/preview/Spacegaucho Preview.app"
 
 The preview shows three synthetic windows. Switch between **Columns** and **Rows**, adjust the gap, and uncheck a window to see the layout change. No Accessibility permission is needed for simulation. Both locally signed apps stay in `.build/preview`. Quit both before rebuilding. The build script stops if either is running. Use `scripts/rebuild-and-open` to rebuild and open both. Leave its terminal open and press Ctrl-C to restore any tiled windows and quit both apps. Nothing is installed or restarted.
 
+## Settings
+
+The layout and gap are saved in `~/Library/Application Support/Spacegaucho Swift Preview/settings.json`, created on first launch. It holds `version` (1), `layout` (`columns` or `rows`) and `gap` (0 to 48 points). To edit it, quit the preview first. If the file is invalid, the preview logs an error, uses defaults and leaves the file unchanged. The Rust app's configuration is never read.
+
 ## Inspect a failure
 
 Click **Log** beside **Accessibility…** or press **⇧⌘L**. Retry **Preview** and choose **Copy latest error**. Errors name the selected app when it is known. A failed Accessibility call includes its operation, attribute where applicable, symbolic error and numeric code. The window number is its position in that observation.

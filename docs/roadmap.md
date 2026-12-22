@@ -1,6 +1,6 @@
 # Spacegaucho Swift roadmap
 
-**Next task — R1.** P2 needs an isolated Mac. P3 and P4 wait for the owner decisions noted below. Read [AGENTS.md](../AGENTS.md) and [architecture](architecture.md) first.
+**Next task — R1.** P2 needs an isolated Mac. P3 waits for the owner to place or drop the unassigned features. Read [AGENTS.md](../AGENTS.md) and [architecture](architecture.md) first.
 
 **Proposed 1.0 outcome.** A macOS 14+ user can install a signed Swift app, grant Accessibility access, tile multiple apps across displays, navigate workspaces, configure rules and shortcuts, and recover every managed window after interruption. The app remains usable without Screen Recording, SIP changes or telemetry. The Rust app supplies behavior examples and migration cases. Decide feature parity explicitly in P3.
 
@@ -34,7 +34,7 @@ For each change, add the regression, run the [checks](../AGENTS.md#verification)
   - Evidence: `failedReflowCommitsNothingAndRetryRestoresOnlyOutstandingWindows`, `managerCleansUpFailedReflowAndRetriesOnlyOutstandingWindows`, `stopDuringTickReleasesShortcutsThenRestoresAfterTheWorkerFinishes` and `quitDuringTickRepliesOnceAfterRestoration`. Native behavior remains P2.
 - [ ] P2 — Follow the [preview walkthrough](../README.md#test-real-windows) on an isolated Mac. Record OS, display setup and pass/fail for one-time subset, automatic admission, focus, gap, axis, shortcut conflict, stop, quit and interruption/relaunch. Compare original and restored frames. Record failures as synthetic regressions.
 - [ ] P3 — Create `docs/compatibility.md` from the reference [controls](../reference/rust/docs/controls.md), [configuration](../reference/rust/docs/configuration.md) and [limitations](../reference/rust/docs/limitations.md). Map each feature to a roadmap ID, supported behavior or explicit deferral. Resolve workspace modes, config import, CLI compatibility and supported hardware before committing public formats.
-  - Partial: [compatibility draft](compatibility.md) maps every feature. The owner must settle its [open decisions](compatibility.md#open-decisions) and the features without a roadmap ID.
+  - Partial: [compatibility draft](compatibility.md) maps every feature. The owner settled workspace modes, settings, CLI and hardware in its [decisions](compatibility.md#decisions). Next: place or drop the [features without a roadmap ID](compatibility.md#features-without-a-roadmap-id).
 - [ ] P4 — Independently verify website CI after the repository reorganization. The full check failed in `website/scripts/prerender.mjs` when the root `changelog` directory was absent. Confirm the intended source of release history and rerun `scripts/check` with Bun 1.3.14. This does not block Swift development.
   - Partial: with Bun 1.3.14, website install, audit, build and tests pass on a clean copy that has root `changelog/`. Build and tests fail without it. The files are committed but deleted in the working tree. Next: the owner restores them or chooses a new location, then rerun `scripts/check`.
 
@@ -67,9 +67,10 @@ For each change, add the regression, run the [checks](../AGENTS.md#verification)
 Settings design can start after P3. Finish integration after W4.
 
 - [ ] U1 — Define validated preferences, app rules, workspace routing and shortcut overrides. Test defaults, conflict reporting, atomic saves, reload and invalid input retaining the last good configuration.
+  - Partial: `settings.json` saves the layout and gap. See `settingsStartWithDefaultsAndSurviveRelaunch` and `invalidSettingsUseDefaultsAndStayUntouched`. Rules, routing, shortcuts and live reload remain.
 - [ ] U2 — Build menu-bar status, onboarding, permission repair, settings, login opt-in and recovery UI. Make pause and restore reachable by keyboard. Verify VoiceOver labels, reduced motion, denied access and first launch with a pending journal.
-- [ ] U3 — Implement the control interfaces accepted in P3. Test malformed requests, caller restrictions, redacted status, command equivalence with UI actions and a recovery path when normal management cannot start.
-- [ ] U4 — Document and test upgrade, rollback and uninstall with isolated copies of legacy settings and recovery fixtures. Require old sessions restored before takeover. Preserve source files and reject unsupported imports without changing live state.
+- [ ] U3 — Placeholder: no CLI is planned for now. When it is revisited, implement the control interfaces accepted then. Test malformed requests, caller restrictions, redacted status, command equivalence with UI actions and a recovery path when normal management cannot start.
+- [ ] U4 — Document and test upgrade, rollback and uninstall with isolated copies of recovery fixtures. Require old sessions restored before takeover. The Rust configuration is not imported. Verify it is never read or changed.
 
 ## 6 · Release and support
 

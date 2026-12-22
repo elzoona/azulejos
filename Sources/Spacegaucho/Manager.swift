@@ -15,8 +15,8 @@ final class Manager: ObservableObject {
 
   @Published var apps: [ProcessIdentity: String] = [:]
   @Published var selection: ProcessIdentity? { didSet { reset() } }
-  @Published var axis = Axis.columns
-  @Published var gap: CGFloat = 8
+  @Published var axis = Axis.columns { didSet { if axis != oldValue { saveSettings() } } }
+  @Published var gap: CGFloat = 8 { didSet { if gap != oldValue { saveSettings() } } }
   @Published var chosen: Set<Int> = []
   @Published var layout = Layout()
   @Published var tracker = WindowTracker()
@@ -36,6 +36,9 @@ final class Manager: ObservableObject {
   @Published var hasPreview = false
   private var lock: Int32 = -1
   private let journal: FileJournal
+  private let settings: SettingsFile
+  /// Off until loading succeeds, so an invalid file or a second copy never overwrites settings.
+  private var savesSettings = false
   var quitting: (() -> Void)?
 
   deinit {
@@ -58,6 +61,7 @@ final class Manager: ObservableObject {
     self.screens = screens
     self.shortcuts = shortcuts
     journal = FileJournal(directory: folder)
+    settings = SettingsFile(directory: folder)
     do {
       try FileManager.default.createDirectory(
         at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -72,7 +76,31 @@ final class Manager: ObservableObject {
       blocked = true
       message = "Cannot open recovery state. Check for a second copy or damaged session."
     }
+    if !blocked { loadSettings() }
     refreshApps()
+  }
+
+  private func loadSettings() {
+    do {
+      let saved = try settings.load()
+      if let saved {
+        axis = saved.axis
+        gap = saved.gap
+      }
+      savesSettings = true
+      if saved == nil { saveSettings() }
+    } catch {
+      activity.record(
+        "Load settings — settings.json is invalid or unreadable. Using defaults and leaving it unchanged.",
+        isError: true)
+    }
+  }
+
+  private func saveSettings() {
+    guard savesSettings else { return }
+    do { try settings.save(SavedSettings(axis: axis, gap: gap)) } catch {
+      activity.failure("Save settings", error)
+    }
   }
 
   func refreshApps() {
@@ -314,8 +342,8 @@ extension Manager {
     case .previous: focusStep -= 1
     case .next: focusStep += 1
     case .flip: axis = axis == .columns ? .rows : .columns
-    case .increase: gap = min(48, gap + 2)
-    case .decrease: gap = max(0, gap - 2)
+    case .increase: gap = min(SavedSettings.gaps.upperBound, gap + 2)
+    case .decrease: gap = max(SavedSettings.gaps.lowerBound, gap - 2)
     case .stop: stopAutomatic()
     }
     delay?.cancel()

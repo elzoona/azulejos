@@ -84,7 +84,7 @@ struct Preferences: View {
       Picker("Layout", selection: $model.axis) {
         ForEach(Axis.allCases, id: \.self) { Text($0.rawValue) }
       }.pickerStyle(.segmented)
-      Stepper("Gap \(Int(model.gap)) pt", value: $model.gap, in: 0...48, step: 2)
+      Stepper("Gap \(Int(model.gap)) pt", value: $model.gap, in: SavedSettings.gaps, step: 2)
     }.disabled(!model.automatic && (model.busy || model.pending != nil))
   }
 }

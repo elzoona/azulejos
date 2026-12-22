@@ -1,17 +1,17 @@
 # Rust to Swift compatibility
 
-This is a draft for roadmap item P3. It maps every user-facing feature in the Rust [controls](../reference/rust/docs/controls.md), [configuration](../reference/rust/docs/configuration.md) and [limitations](../reference/rust/docs/limitations.md) to the Swift code or a [roadmap](roadmap.md) ID. It describes the working tree on 2026-12-22. The [open decisions](#open-decisions) need the owner's answer before any format or interface is public.
+This is a draft for roadmap item P3. It maps every user-facing feature in the Rust [controls](../reference/rust/docs/controls.md), [configuration](../reference/rust/docs/configuration.md) and [limitations](../reference/rust/docs/limitations.md) to the Swift code or a [roadmap](roadmap.md) ID. It describes the working tree on 2026-12-22. The [decisions](#decisions) section records the owner's choices for 1.0. The unassigned features still need an answer.
 
 | Status | Meaning |
 | --- | --- |
 | Supported | Works in the preview, with the source or test named. Live behavior on real apps still needs P2. |
 | Partial | Some of the behavior works. The note gives the gap, and the roadmap ID owns the rest. |
 | Planned | Not in the preview. The roadmap ID covers it. |
-| Deferred | A Rust Lab. D1 must accept it first. |
+| Deferred | Not planned for 1.0. Rust Labs need D1 to accept them first. |
 | Unassigned | Not in the preview, and no roadmap item covers it. See [features without a roadmap ID](#features-without-a-roadmap-id). |
 | Proposed drop | Recommended to leave out of Swift. The owner has not confirmed it. |
 
-The preview manages one app per session, on every display. Its choices are not saved between launches. "Settings" in the Rust column means the app's Settings window.
+The preview manages one app per session, on every display. It saves only the layout and gap between launches. "Settings" in the Rust column means the app's Settings window.
 
 ## Shortcuts and focus
 
@@ -63,7 +63,7 @@ Rust defaults are shown. Swift registers six fixed ⌃⌥⌘ [shortcuts](../READ
 | Automatic tiling | Tiles eligible windows of all apps | Partial | T1 | One chosen app, until it exits or you stop. `automaticReflowsNewWindowsAndRestoresFirstFrames` |
 | Dwindle layout | Default. New windows split the focused tile along its longer side. | Planned | T2 | T2 depends on the layouts chosen in P3. The preview has columns and rows only. |
 | Columns layout | New windows join the focused tile's split as equal siblings | Partial | T2 | Swift adds new windows at the end, not beside the focused tile. [Layout](../Sources/SpacegauchoCore/Layout.swift), `automaticReflowsNewWindowsAndRestoresFirstFrames` |
-| Inner gap | 0 to 48 points, default 0 | Partial | U1 | Same range, but one value sets both gaps, defaults to 8 and is not saved. `automaticRequiresConsentAndShortcutsAndStopsBeforeFirstTick` |
+| Inner gap | 0 to 48 points, default 0 | Partial | U1 | Same range, but one value sets both gaps, and defaults to 8. `settingsStartWithDefaultsAndSurviveRelaunch`, `automaticRequiresConsentAndShortcutsAndStopsBeforeFirstTick` |
 | Screen-edge gaps | `outer` plus a value per edge, 0 to 128 points | Partial | U1 | The edges use the inner gap. `displaysReconnectAndTabKeepsWeightedSlot` |
 | Lone-window size limit | `single_window_max_width` and `single_window_max_height` center one tile on wide displays | Unassigned | None | T2 covers minimum sizes, not this limit |
 | Open new windows floating | `float_new_windows` | Planned | U1 | Depends on floats in T2 |
@@ -78,12 +78,12 @@ Rust defaults are shown. Swift registers six fixed ⌃⌥⌘ [shortcuts](../READ
 
 ## Workspaces
 
-Parking and the workspace model do not exist in the preview. The modes below depend on [an open decision](#workspace-modes).
+Parking and the workspace model do not exist in the preview. See the [mode decision](#decisions).
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
 | Shared mode | Default. Workspaces 1 to 5 use the main display and 6 to 10 the secondary. | Planned | W1 | |
-| Separate per display | `per_display_workspaces` gives each display its own 1 to 10 | Planned | W1 | |
+| Separate per display | `per_display_workspaces` gives each display its own 1 to 10 | Deferred | None | See [decisions](#decisions) |
 | One per display | `single_workspace_per_display` merges each display's workspaces and suspends routes and launch lists | Planned | W1 | The preview already lays out each display alone. W4 names this mode's navigation. |
 | Named workspaces | A to Z, enabled by a rule or workspace entry | Planned | W1 | |
 | Workspace order | `workspace_order` sets the listing and swipe order | Planned | W1 | |
@@ -109,7 +109,7 @@ Parking and the workspace model do not exist in the preview. The modes below dep
 
 ## Rules and configuration
 
-The Rust schema is version 1 TOML and rejects unknown keys. The Swift format waits for the [import decision](#config-import).
+The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own JSON file and imports nothing. See [decisions](#decisions).
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
@@ -119,7 +119,7 @@ The Rust schema is version 1 TOML and rejects unknown keys. The Swift format wai
 | `route` rule | Sends an app's first or every new window to a workspace | Planned | U1 | |
 | Rule matching | `bundle_id`, exact `title` or part of it with `title_contains`. The first match wins. | Planned | U1 | Titles must stay out of logs and saved state |
 | No regex or app-space schemas | Left out on purpose | Proposed drop | None | Keep the Rust limit |
-| Config file | `config.toml`, checked, with atomic edits that keep comments | Planned | U1 | |
+| Config file | `config.toml`, checked, with atomic edits that keep comments | Partial | U1 | A JSON file with the layout and gap. `invalidSettingsUseDefaultsAndStayUntouched` |
 | Live reload | Applies edits and keeps the last valid file | Planned | U1 | In Rust, a new workspace letter gets its shortcuts at the next start |
 | Config paths | `SPACEGAUCHO_CONFIG` and `SPACEGAUCHO_APPLICATION_SUPPORT` | Unassigned | None | Swift tests inject a folder. The app has no override. |
 | Display scope | `SPACEGAUCHO_MANAGED_DISPLAY` limits test processes | Proposed drop | None | A Rust test aid |
@@ -129,7 +129,7 @@ The Rust schema is version 1 TOML and rejects unknown keys. The Swift format wai
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
 | Menu-bar item | Shows layouts, workspaces and errors. `menu_bar_icon` is `full`, `compact` or `off`. | Planned | U2 | |
-| Settings window | General, Layout, Rules, Workspaces, Shortcuts, Activity and Labs panes | Partial | U2 | [Preferences](../Sources/Spacegaucho/App.swift) sets the axis and gap for this launch |
+| Settings window | General, Layout, Rules, Workspaces, Shortcuts, Activity and Labs panes | Partial | U2 | [Preferences](../Sources/Spacegaucho/App.swift) sets and saves the axis and gap |
 | Setup tour | Guides permission, suggests an arrangement and offers practice | Planned | U2 | U2 covers onboarding, not the suggested arrangement |
 | Launch at login | Off or on, with approval status | Planned | U2 | |
 | Pause and resume | Pause restores parked windows. Tiling resumes at launch. | Partial | U2 | Stop restores original frames. Each start needs new consent. `automaticReflowsNewWindowsAndRestoresFirstFrames` |
@@ -142,19 +142,19 @@ The Rust schema is version 1 TOML and rejects unknown keys. The Swift format wai
 
 ## CLI and control interfaces
 
-The preview has no user CLI, socket or URL scheme. Its `--check-accessibility` argument only serves [a script](../scripts/check-accessibility). These rows depend on [an open decision](#cli-compatibility).
+The preview has no user CLI, socket or URL scheme. Its `--check-accessibility` argument only serves [a script](../scripts/check-accessibility). The CLI is deferred, and U3 holds its place. See [decisions](#decisions).
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| Control socket | A private `control.sock` takes one-line commands up to 4 KiB | Planned | U3 | |
-| `ctl` actions | Runs workspace, window, layout, pause and quit commands, plus `retile`, `switch-target` and `move-app` | Planned | U3 | Each command also needs its feature |
-| `ctl status`, `debug` and `settings` | Print title-free JSON state | Planned | U3 | |
-| `ctl open-*` and app commands | Open Settings or Accessibility, check for updates, toggle login or restart | Planned | U3 | |
-| `config`, `rules`, `workspaces` and `config-check` | Inspect, validate and edit the config file, with `--json` | Planned | U3 | Depends on U1 |
-| `displays` | Lists connected displays as JSON | Planned | U3 | |
+| Control socket | A private `control.sock` takes one-line commands up to 4 KiB | Deferred | U3 | |
+| `ctl` actions | Runs workspace, window, layout, pause and quit commands, plus `retile`, `switch-target` and `move-app` | Deferred | U3 | Each command also needs its feature |
+| `ctl status`, `debug` and `settings` | Print title-free JSON state | Deferred | U3 | |
+| `ctl open-*` and app commands | Open Settings or Accessibility, check for updates, toggle login or restart | Deferred | U3 | |
+| `config`, `rules`, `workspaces` and `config-check` | Inspect, validate and edit the config file, with `--json` | Deferred | U3 | Depends on U1 |
+| `displays` | Lists connected displays as JSON | Deferred | U3 | |
 | `hud` | Draws live state in the terminal | Proposed drop | None | `status` can serve scripts |
 | `snapshot`, `retile`, `watch`, `watch-window`, `run` and `replay` | Developer probes, some with `--apply` | Proposed drop | None | Swift replays fixtures in tests. `ghosttyReplayPreservesSlot`. `--apply` would bypass the app's consent. |
-| `spacegaucho://` links | Open a Settings pane, feature or Lab and change nothing | Planned | U3 | |
+| `spacegaucho://` links | Open a Settings pane, feature or Lab and change nothing | Deferred | U3 | |
 | Web links | `https://anoma.ly/spacegaucho/…` redirects to the app | Unassigned | None | Depends on who runs that domain and on the website cutover in Q5 |
 
 ## Labs
@@ -177,7 +177,7 @@ All eight are off by default in Rust.
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
 | macOS version | 14 or later, not checked on clean machines | Supported | Q1 | [Package](../Package.swift) sets the minimum. Q1 tests the versions. |
-| Processor | Release downloads are Apple silicon only | Planned | Q3 | The preview builds for the Mac it runs on. See [supported hardware](#supported-hardware). |
+| Processor | Release downloads are Apple silicon only | Planned | Q3 | The preview builds for the Mac it runs on. See [decisions](#decisions). |
 | Private window ID symbol | Needed to match windows. No SIP change. | Supported | Q1 | [Accessibility](../Sources/Spacegaucho/Accessibility.swift) stops if it is missing. Q1 adds a test. |
 | Mac App Store | Not possible with private symbols | Proposed drop | None | Swift has the same limit |
 | Self-moving windows | Windows that keep leaving the parking spot become `parking_exempt` | Planned | W3 | Not named in W3. Closest to its rule against stranded windows. |
@@ -203,55 +203,11 @@ These affect how the Rust documents should be read. The Rust files are unchanged
 - The first paragraph on display assignments in Configuration has a broken sentence, "Setting Set Settings › Workspaces".
 - Limitations lists the options that Settings lacks but leaves out `float_new_windows`, which only the file and the CLI can set.
 
-## Open decisions
+## Decisions
 
-None of these is settled. Each recommendation is for the owner to accept or change.
+The owner settled these on 2026-12-22.
 
-### Workspace modes
-
-| Option | Tradeoff |
-| --- | --- |
-| All three modes | Full parity, but every switch, route and unplug test runs three times |
-| Shared only | Matches the Rust default and its display assignments. Users of the other two modes lose them. |
-| One per display only | Needs no parking or workspace switching. There is one workspace per display. |
-| Shared and One per display | Covers the default and a display-based workflow. Separate per display waits. |
-
-**Recommendation:** ship Shared and One per display in 1.0, and defer Separate per display. One per display is close to what the planner does now, so it can work before parking is safe. Separate per display makes a number mean something different on each display, which complicates shortcuts, routes and unplugging. Store workspaces under opaque IDs so it can be added later.
-
-**Blocks:** W1 and W4, the workspace keys in U1, and shortcut and command meanings in U3.
-
-### Config import
-
-| Option | Tradeoff |
-| --- | --- |
-| No import | Least work. Users rebuild their rules and shortcuts by hand. |
-| Share the Rust file | No migration, but Rust rejects unknown keys, so any Swift-only key would make the file invalid for Rust |
-| Import once on request | Keeps the formats apart. Needs a TOML reader and a mapping for each key. |
-
-**Recommendation:** import once, on request, into a versioned file that Swift owns. This lets the Swift format change without breaking a rollback to Rust. Show a preview that lists every key Swift cannot use, and apply nothing until the user confirms. Reject an invalid file or an unknown version. Never write to the Rust file, and never import `parked-windows.json` or `workspace-state.json`. The Rust app must restore its own windows first.
-
-**Blocks:** the file format in U1 and the migration in U4. U4 now says to reject unsupported imports, so the owner must also choose between rejecting the whole file and listing skipped keys.
-
-### CLI compatibility
-
-| Option | Tradeoff |
-| --- | --- |
-| Full `ctl` parity | Scripts keep working, but Swift must keep every command and JSON shape, including those for dropped features |
-| No CLI | Smallest surface. Scripts and launchers lose control of the app. |
-| Small, versioned subset | Common scripts keep working. Scripts that use other commands need changes. |
-
-**Recommendation:** ship a small subset that keeps the Rust command words. Start with `status`, `pause`, `resume`, `quit`, `switch`, `move`, `focus`, `move-direction`, `layout`, `float` and `fullscreen`, each added when its feature lands. Give `status` a version field, and promise nothing about `debug`, `settings` or `doctor` output. This keeps the usual scripts working without freezing internal state. Until cutover, use a different command name and socket, because the Rust installer owns `~/.local/bin/spacegaucho`.
-
-**Blocks:** U3, the names of shared commands in T3 and the command guide in Q5.
-
-### Supported hardware
-
-| Option | Tradeoff |
-| --- | --- |
-| Apple silicon only | One build to test. Intel Macs on macOS 14 or later are left out. |
-| Universal, both tested | Widest reach. Needs an Intel Mac for live window, recovery and performance tests. |
-| Universal, Intel untested | Little build work, but it ships recovery code nobody has run on that hardware |
-
-**Recommendation:** support Apple silicon Macs on macOS 14 or later for 1.0. Rust releases already have this limit, and no Intel test results exist. Intel can be added later without changing a format. Test with a built-in display and one external display, as T4 needs two.
-
-**Blocks:** the test matrix in Q1, the named hardware in Q2 and the release bundle in Q3.
+- **Workspace modes:** 1.0 ships Shared and One per display. Separate per display is deferred. Store workspaces under opaque IDs so it can be added later.
+- **Settings:** Swift has its own settings file, written from scratch, and does not import the Rust configuration. It starts with only the layout and gap. See [settings](../README.md#settings).
+- **CLI:** none for now. U3 is a placeholder, so no command, socket or format is promised.
+- **Hardware:** Apple silicon Macs on macOS 14 or later. Test with a built-in display and one external display.
