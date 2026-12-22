@@ -1,0 +1,37 @@
+# Read security find-identity -v -p codesigning output on stdin.
+choose_identity() {
+  local requested="$1" previous="$2" hashes
+  if [[ "$requested" == - ]]; then echo -; return; fi
+  # Only accept a self-signed key if the local machine explicitly pinned its fingerprint.
+  local pinned="${3:-}" all="${4:-}"
+  if [[ -z "$requested" && -n "$pinned" ]]; then
+    if [[ "$pinned" =~ ^[0-9A-F]{40}$ ]] && awk -v pin="$pinned" '
+      $2 == pin && $3 == "\"Spacegaucho" && $4 == "Preview" && $5 == "Local\"" &&
+      (NF == 5 || (NF == 6 && $6 == "(CSSMERR_TP_NOT_TRUSTED)")) { ok = 1 }
+      END { exit !ok }
+    ' <<< "$all"; then
+      echo "$pinned"
+      return
+    fi
+    echo "Pinned Spacegaucho Preview Local identity is unavailable. Check your login keychain." >&2
+    return 1
+  fi
+  hashes=$(awk '$1 ~ /^[0-9]+\)$/ && length($2) == 40 && $2 ~ /^[0-9A-Fa-f]+$/ && $3 == "\"Apple" && $4 == "Development:" { print $2 }' | sort -u)
+  if [[ -n "$requested" ]]; then
+    if ! grep -Fxiq -- "$requested" <<< "$hashes"; then
+      echo "Requested Apple Development fingerprint is unavailable." >&2
+      return 1
+    fi
+    echo "$requested"
+  elif [[ "$hashes" == *$'\n'* ]]; then
+    echo "Multiple Apple Development identities. Set SPACEGAUCHO_PREVIEW_IDENTITY to one fingerprint from security find-identity -v -p codesigning." >&2
+    return 1
+  elif [[ -n "$hashes" ]]; then
+    echo "$hashes"
+  elif [[ "$previous" == signed ]]; then
+    echo "Apple Development identity missing. Refusing to replace a signed preview with an ad hoc build." >&2
+    return 1
+  else
+    echo -
+  fi
+}

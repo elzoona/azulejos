@@ -1,0 +1,25 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/preview-signing
+a=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+b=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+first="  1) $a \"Apple Development: Test One (1234567890)\""
+second="  2) $b \"Apple Development: Test Two (ABCDEFGHIJ)\""
+other="  1) $b \"Apple Distribution: Test Team\""
+[[ $(choose_identity "" "" <<< "$other") == - ]]
+[[ $(choose_identity "" "" <<< "$first") == "$a" ]]
+both=$(printf '%s\n%s\n' "$first" "$second")
+[[ $(choose_identity "$b" "" <<< "$both") == "$b" ]]
+[[ $(choose_identity - signed <<< "$both") == - ]]
+if choose_identity "" "" <<< "$both" 2>/dev/null; then exit 1; fi
+if choose_identity "$b" "" <<< "$first" 2>/dev/null; then exit 1; fi
+if choose_identity "" signed <<< "$other" 2>/dev/null; then exit 1; fi
+local_key="  1) $a \"Spacegaucho Preview Local\" (CSSMERR_TP_NOT_TRUSTED)"
+[[ $(choose_identity "" "" "$a" "$local_key" <<< "$second") == "$a" ]]
+[[ $(choose_identity "$b" "" "$a" "$local_key" <<< "$second") == "$b" ]]
+[[ $(choose_identity - signed "$a" "$local_key" <<< "") == - ]]
+if choose_identity "" "" "$b" "$local_key" <<< "$first" 2>/dev/null; then exit 1; fi
+if choose_identity "" "" "$a" "$first" <<< "" 2>/dev/null; then exit 1; fi
+if choose_identity "" "" "$a" "${local_key/NOT_TRUSTED/CERT_EXPIRED}" <<< "" 2>/dev/null; then exit 1; fi
+echo "Preview signing selection passed"

@@ -5,6 +5,7 @@ case "${1:-}" in
   ""|--no-web) ;;
   *) echo "usage: scripts/check [--no-web]" >&2; exit 2 ;;
 esac
+scripts/test-preview-signing
 swift format lint --strict -r Sources Tests
 swift build
 scripts/test

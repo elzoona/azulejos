@@ -1,25 +1,74 @@
 # Spacegaucho
 
-Spacegaucho is a tiling window manager for macOS. Development now centers on an independent Swift implementation. The root package currently builds **SpacegauchoCore**, a library for tracking windows across observations and native tab switches. It has no app executable yet.
+Spacegaucho Preview is a Swift 6 window manager for macOS 14 and later. It tiles selected windows from one app at a time, across displays. It opens in simulation. Choose one-time placement for a subset of windows or opt in to automatic tiling for a single app. Workspace switching and off-screen parking are not implemented.
 
-## Build and test
+## Try the simulation
 
-Use Swift 6 on macOS 14 or newer. Run these commands from the repository root.
+Use the macOS Command Line Tools with Swift 6. From the repository root, run
 
 ```sh
-swift build
-scripts/test
+scripts/build-preview
+open ".build/preview/Spacegaucho Preview.app"
 ```
 
-Run `scripts/check --no-web` for Swift formatting, build, tests and Git whitespace checks. The full `scripts/check` also checks the website with Bun. None of these commands installs an app or moves windows.
+The preview shows three synthetic windows. Switch between **Columns** and **Rows**, adjust the gap, and uncheck a window to see the layout change. No Accessibility permission is needed for simulation. Both locally signed apps stay in `.build/preview`. Quit both before rebuilding. The build script stops if either is running. Use `scripts/rebuild-and-open` to rebuild and open both. Leave its terminal open and press Ctrl-C to restore any tiled windows and quit both apps. Nothing is installed or restarted.
 
-See [the design and roadmap](docs/architecture.md) and [contributor guide](AGENTS.md).
+## Inspect a failure
+
+Click **Log** beside **Accessibility…** or press **⇧⌘L**. Retry **Preview** and choose **Copy latest error**. Errors name the selected app when it is known. A failed Accessibility call includes its operation, attribute where applicable, symbolic error and numeric code. The window number is its position in that observation.
+
+The Activity Log keeps the latest 200 events in memory, newest first. Use **Errors only**, select text, copy an individual entry, or choose **Copy all** for the complete history including hidden rows. **Clear** removes the history. Closing the log preserves entries until you quit. No log file is written.
+
+## Keep Accessibility permission across rebuilds
+
+### Local certificate without full Xcode
+
+For a local trial, use a self-signed code-signing identity named `Spacegaucho Preview Local` in your login Keychain. Save only its uppercase 40-character certificate fingerprint in `~/.config/spacegaucho-preview/signing-identity`. The build looks up this exact identity with `security find-identity -p codesigning` and checks the signed bundle against the fingerprint and preview identifier. A missing or mismatched pin stops the build. An explicit `SPACEGAUCHO_PREVIEW_IDENTITY` override takes precedence. Remove the fingerprint file to resume automatic Apple Development selection.
+
+Run `scripts/build-preview`. If macOS prompts, authorize codesign to use the new key in Keychain. No system-wide certificate trust change is required by the build script. This is for local experiments only. The certificate may be listed as untrusted and omitted from the valid-only identity list. Signatures alone do not establish that macOS will retain Accessibility access.
+
+After restoring any active session, grant the newly signed preview Accessibility access. Run `scripts/check-accessibility` before and after rebuilding with a code change. This launches a separate instance through macOS Launch Services, checks its own authorization without prompting, and exits without opening windows or starting a session. Exit status 0 means granted and 1 means denied. Only two granted results across distinct builds confirm retention. Compare the designated requirement from `codesign -dr - ".build/preview/Spacegaucho Preview.app"` across builds. A stable requirement should identify the app and certificate independently of the build hash.
+
+### Apple Development
+
+Install [Xcode](https://apps.apple.com/app/xcode/id497799835) and open **Xcode → Settings → Apple Accounts** (called **Accounts** in some versions). Sign in, select your team, then choose **Manage Certificates… → + → Apple Development**. A [Personal Team](https://developer.apple.com/help/account/basics/about-your-developer-account) can be used for local testing. Keep the private key in your login keychain.
+
+Run `security find-identity -v -p codesigning` to verify that Apple Development appears. Quit the preview after restoring windows, then run `scripts/build-preview` again. The script selects a single valid Apple Development identity automatically. If prompted by Keychain, allow codesign to use your key. Grant Accessibility to the newly signed preview once. Using the same identity and bundle ID should let macOS recognize subsequent builds. Test Windows remains ad hoc signed.
+
+With multiple identities, set `SPACEGAUCHO_PREVIEW_IDENTITY` to the 40-character fingerprint printed for the intended identity before running the script. Without an identity the script warns and uses ad hoc signing for an unsigned or ad hoc preview. It refuses to downgrade an existing certificate-signed preview automatically. Set the variable to `-` to explicitly request ad hoc signing, which may require granting Accessibility again after changes.
+
+## Test real windows
+
+1. Pause or quit every other window manager, including the installed Spacegaucho. Confirm parked windows have been restored. Use a test desktop with no unsaved work.
+2. Run `open ".build/preview/Test Windows.app"` to create three disposable windows. Launch the `.app` bundle so the preview can list it. Move one to a second display if available.
+3. In Spacegaucho Preview, click **Accessibility…** and allow **Spacegaucho Preview** in System Settings. Add the built app if needed. Reopen it if macOS requires it. For repeated builds, see [preview signing](#keep-accessibility-permission-across-rebuilds).
+4. Click **Refresh apps**, select **Test Windows**, then click **Preview**. Check the windows to include. The numbers identify slots in discovery order and can differ from the numbers inside the test windows.
+5. Confirm other managers are off and only test windows are selected. Click **Tile once**. Check each display against the diagram, then click **Restore originals** before closing the test windows. Quitting the manager also attempts to restore its active session.
+
+If a preview is stale or an app refuses the requested size, the manager stops and attempts to undo any partial changes. After an interruption, reopen the preview, reconnect displays, unminimize the original windows and choose **Restore originals**. If the original process has exited, **Clear if app exited** removes the obsolete record. Keep the recovery file intact while any windows need restoration. See [recovery and limitations](docs/architecture.md).
+
+## Automatic tiling and shortcuts
+
+Follow steps 1–4 above. Enable **Include all current and future eligible windows of this app**, confirm **Other managers are off. Test windows only.**, and click **Start automatic tiling**. This covers the selected app until it exits or you stop. In Test Windows press ⌘N to add a window. Try resizing one and releasing the mouse. The manager reapplies the layout and includes new windows automatically.
+
+The following global shortcuts are active only during automatic tiling. If another app owns a shortcut, the manager releases the whole set and leaves automatic tiling off.
+
+| Shortcut | Action |
+| --- | --- |
+| ⌃⌥⌘← / ⌃⌥⌘→ | Focus the previous or next tiled window, wrapping across displays |
+| ⌃⌥⌘Space | Switch between columns and rows |
+| ⌃⌥⌘↑ / ⌃⌥⌘↓ | Increase or decrease the gap by 2 points, from 0 to 48 |
+| ⌃⌥⌘Esc | Stop and restore original frames |
+
+Use **Stop and restore** before closing test windows. Missing windows leave pending recovery entries. If you closed a window, restore the remaining windows, quit Test Windows and use **Clear if app exited**. Automatic tiling does not resume at launch.
+
+## Development
+
+Run `scripts/test` for the Swift tests or `scripts/check --no-web` for formatting, build, tests and whitespace checks. The full `scripts/check` also checks the website using Bun. See the [contributor guide](AGENTS.md).
 
 ## Existing app
 
-The [Rust and Rune implementation](reference/rust/README.md) is the working desktop app forked from [Spaceman](https://github.com/anomalyco/spaceman). Its source, setup instructions and recovery procedures live in [reference/rust](reference/rust/). Run its commands from that directory. The website and changelog still describe that app.
-
-Keep the installed app's state intact until it has restored every parked window. Never run two window managers that apply frames at the same time.
+The [Rust and Rune app](reference/rust/README.md) is the earlier desktop implementation forked from [Spaceman](https://github.com/anomalyco/spaceman). Its build instructions and recovery procedures live in [reference/rust](reference/rust/). The website and changelog still describe that application. Its state and installation are independent of the Swift preview.
 
 ## License
 

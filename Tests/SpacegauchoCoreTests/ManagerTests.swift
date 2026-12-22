@@ -1,0 +1,232 @@
+import CoreGraphics
+import Foundation
+import SpacegauchoCore
+import Testing
+
+private let key = ProcessIdentity(pid: 73, launchedAt: 99)
+private let left = Display(id: 1, area: CGRect(x: -1000, y: 24, width: 1000, height: 800))
+private let right = Display(id: 2, area: CGRect(x: 0, y: 0, width: 1200, height: 900))
+private let windows = [
+  WindowSample(id: 1, frame: CGRect(x: -600, y: 60, width: 500, height: 500)),
+  WindowSample(id: 2, frame: CGRect(x: 100, y: 60, width: 500, height: 500)),
+  WindowSample(id: 3, frame: CGRect(x: 200, y: 60, width: 500, height: 500)),
+]
+
+private func observe(
+  _ tracker: inout WindowTracker, _ windows: [WindowSample], _ focus: UInt32? = nil
+) throws {
+  _ = try tracker.observe(
+    cycle: tracker.revision + 1,
+    applications: [(key, .complete(windows: windows, focused: focus, allowsTabReplacement: true))])
+}
+
+@Test func displaysReconnectAndTabKeepsWeightedSlot() throws {
+  var tracker = WindowTracker()
+  try observe(&tracker, windows)
+  var layout = Layout()
+  layout.update(tracker.slots, displays: [left, right], focused: 2)
+  layout.weights[2] = 2
+  func plan(_ displays: [Display]) -> [Placement] {
+    layout.plan(tracker.slots, displays: displays, axis: .columns, gap: 10)
+  }
+  let original = plan([left, right])
+  #expect(original.map(\.display) == [1, 2, 2])
+  #expect(original[1].target.width == 780)
+  #expect(original[2].target.maxX == 1190)
+  #expect(original[0].target.minX == -990)
+  layout.update(tracker.slots, displays: [right], focused: nil)
+  #expect(plan([right]).map(\.display) == [2, 2, 2])
+  try observe(&tracker, [windows[2], windows[0], WindowSample(id: 4, frame: windows[1].frame)], 4)
+  layout.update(tracker.slots, displays: [left, right], focused: nil)
+  #expect(layout.focus == 2)
+  #expect(plan([left, right]).map(\.target) == original.map(\.target))
+  #expect(plan([left, right]).map { $0.window.id } == [1, 4, 3])
+  try observe(&tracker, [windows[0], windows[2]])
+  #expect(plan([left, right]).map(\.slot) == [1, 3])
+  #expect(plan([left, right]).last?.target == original.last?.target)
+  _ = try tracker.observe(cycle: 4, applications: [(key, .terminated)])
+  layout.update(tracker.slots, displays: [left, right], focused: nil)
+  #expect(layout.order.isEmpty)
+  #expect(layout.focus == nil)
+}
+
+private func makePlan() throws -> [Placement] {
+  var tracker = WindowTracker()
+  try observe(&tracker, windows)
+  var layout = Layout()
+  layout.update(tracker.slots, displays: [right], focused: nil)
+  #expect(layout.plan(tracker.slots, displays: [right], axis: .rows, gap: 300).isEmpty)
+  return layout.plan(tracker.slots, displays: [right], axis: .rows, gap: 0)
+}
+
+private final class Fake: WindowBackend, Journal {
+  var saved: Session?
+  var frames = Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0.frame) })
+  var failSave = false
+  var failMove: UInt32?
+  var moves = 0
+  func frame(_ id: UInt32) throws -> CGRect { try #require(frames[id]) }
+  func move(_ id: UInt32, to frame: CGRect) throws {
+    moves += 1
+    if id == failMove { throw MoveError.failed }
+    frames[id] = frame
+  }
+  func load() throws -> Session? { saved }
+  func save(_ session: Session?) throws {
+    if failSave { throw MoveError.failed }
+    saved = session
+  }
+}
+
+@Test func staleOrUnsavedPlanNeverMoves() throws {
+  let fake = Fake()
+  let plan = try makePlan()
+  #expect(plan.map { $0.target.minY } == [0, 300, 600])
+  fake.failSave = true
+  #expect(throws: MoveError.failed) {
+    try Moves.apply(plan, process: key, backend: fake, journal: fake)
+  }
+  fake.failSave = false
+  fake.frames[3] = .zero
+  #expect(throws: MoveError.stale) {
+    try Moves.apply(plan, process: key, backend: fake, journal: fake)
+  }
+  #expect(fake.moves == 0)
+}
+
+@Test func partialFailureRestoresEarlierMoves() throws {
+  let fake = Fake()
+  fake.failMove = 2
+  let plan = try makePlan()
+  #expect(throws: MoveError.failed) {
+    try Moves.apply(plan, process: key, backend: fake, journal: fake)
+  }
+  #expect(fake.frames == Fake().frames)
+  #expect(fake.saved == nil)
+}
+
+@Test func restoreRetainsOnlyUnconfirmedEntriesAndSurvivesWriteFailure() throws {
+  let fake = Fake()
+  try Moves.apply(makePlan(), process: key, backend: fake, journal: fake)
+  let session = try #require(fake.saved)
+  fake.failMove = 2
+  #expect(throws: MoveError.failed) { try Moves.restore(session, backend: fake, journal: fake) }
+  let remaining = try #require(fake.saved)
+  #expect(remaining.originals == [windows[1]])
+  fake.failMove = nil
+  fake.failSave = true
+  #expect(throws: MoveError.failed) { try Moves.restore(remaining, backend: fake, journal: fake) }
+  #expect(fake.saved == remaining)
+  fake.failSave = false
+  try Moves.restore(remaining, backend: fake, journal: fake)
+  #expect(fake.saved == nil)
+}
+
+@Test func relaunchReadsPrivateJournalAndRefusesCorruption() throws {
+  let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let fake = Fake()
+  try Moves.apply(makePlan(), process: key, backend: fake, journal: FileJournal(directory: dir))
+  let file = dir.appendingPathComponent("restore.json")
+  let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+  #expect(attributes[.posixPermissions] as? Int == 0o600)
+  let journal = FileJournal(directory: dir)
+  let saved = try #require(try journal.load())
+  #expect(saved.originals == windows)
+  #expect(throws: MoveError.pending) {
+    try Moves.apply(makePlan(), process: key, backend: fake, journal: journal)
+  }
+  try Moves.restore(saved, backend: fake, journal: journal)
+  #expect(fake.frames == Fake().frames)
+  #expect(try journal.load() == nil)
+  try Data("bad".utf8).write(to: file)
+  #expect(throws: DecodingError.self) { try journal.load() }
+}
+
+@Test func automaticReflowsNewWindowsAndRestoresFirstFrames() throws {
+  let fake = Fake()
+  var engine = Automatic(process: key)
+  func tick(_ ids: [UInt32], _ axis: Axis = .columns) throws {
+    let samples = try ids.map { WindowSample(id: $0, frame: try fake.frame($0)) }
+    try engine.reflow(
+      windows: samples, focused: 2, displays: [left, right], axis: axis,
+      gap: 8, backend: fake, journal: fake)
+  }
+  try tick([1, 2])
+  let moves = fake.moves
+  try tick([2, 1])
+  #expect(fake.moves == moves)
+  try tick([3, 2, 1])
+  #expect(engine.plan.map { $0.window.id } == [1, 2, 3])
+  #expect(engine.neighbor(of: 1, offset: -1) == 3)
+  #expect(engine.neighbor(of: 3, offset: 1) == 1)
+  #expect(engine.neighbor(of: 2, offset: 2) == 1)
+  let width = engine.plan[1].target.width
+  try tick([1, 2, 3], .rows)
+  #expect(engine.plan[1].target.width > width)
+  for _ in 0..<3 { try tick([1, 2], .rows) }
+  #expect(engine.tracker.slots.count == 3)
+  try tick([1, 2], .rows)
+  #expect(engine.tracker.slots.count == 2)
+  #expect(engine.plan[1].target.height == right.area.height - 16)
+  let saved = try #require(fake.saved)
+  #expect(saved.originals == windows)
+  try Moves.restore(saved, backend: fake, journal: fake)
+  #expect(fake.frames == Fake().frames)
+}
+
+@Test func replacementUsesIntendedFrameEvenImmediatelyAfterWrite() throws {
+  let fake = Fake()
+  var engine = Automatic(process: key)
+  try engine.reflow(
+    windows: [windows[1]], focused: 2, displays: [right], axis: .columns, gap: 10, backend: fake,
+    journal: fake)
+  let target = try fake.frame(2)
+  fake.frames[2] = nil
+  fake.frames[9] = target
+  try engine.reflow(
+    windows: [], focused: nil, displays: [right], axis: .rows, gap: 4, backend: fake, journal: fake)
+  try engine.reflow(
+    windows: [WindowSample(id: 9, frame: target)], focused: 9, displays: [right], axis: .rows,
+    gap: 4, backend: fake, journal: fake)
+  #expect(engine.plan.first?.slot == 1)
+  let saved = try #require(fake.saved)
+  #expect(saved.originals == [WindowSample(id: 9, frame: windows[1].frame)])
+  try Moves.restore(saved, backend: fake, journal: fake)
+  #expect(fake.frames[9] == windows[1].frame)
+}
+
+@Test func automaticFailedAdmissionPreservesPriorSessionAndRevision() throws {
+  let fake = Fake()
+  var engine = Automatic(process: key)
+  try engine.reflow(
+    windows: [windows[1]], focused: 2, displays: [right], axis: .columns, gap: 8, backend: fake,
+    journal: fake)
+  let first = fake.saved
+  let moves = fake.moves
+  fake.failSave = true
+  let snapshot = [WindowSample(id: 2, frame: try fake.frame(2)), windows[2]]
+  #expect(throws: MoveError.failed) {
+    try engine.reflow(
+      windows: snapshot, focused: 2, displays: [right], axis: .columns, gap: 8, backend: fake,
+      journal: fake)
+  }
+  #expect(fake.saved == first)
+  #expect(fake.moves == moves)
+  #expect(engine.tracker.revision == 1)
+}
+
+/// macOS clips a resize at the bottom of the display, measured from the window's current position.
+@Test func tallTargetSurvivesResizeClippingAtOldPosition() throws {
+  let bottom: CGFloat = 0
+  var frame = CGRect(x: 3773, y: -1194, width: 420, height: 292)
+  let target = CGRect(x: 2776, y: -1401, width: 843, height: 1393)
+  try Moves.place(
+    target,
+    resize: { size in
+      frame.size = CGSize(width: size.width, height: min(size.height, bottom - frame.minY))
+    },
+    reposition: { frame.origin = $0 })
+  #expect(frame == target)
+}

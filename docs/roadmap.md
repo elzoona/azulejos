@@ -1,0 +1,80 @@
+# Spacegaucho Swift roadmap
+
+**Next task — P1.** Start with the automatic session failure tests below. Read [AGENTS.md](../AGENTS.md) and [architecture](architecture.md) first.
+
+**Proposed 1.0 outcome.** A macOS 14+ user can install a signed Swift app, grant Accessibility access, tile multiple apps across displays, navigate workspaces, configure rules and shortcuts, and recover every managed window after interruption. The app remains usable without Screen Recording, SIP changes or telemetry. The Rust app supplies behavior examples and migration cases. Decide feature parity explicitly in P3.
+
+## How to resume
+
+Work top to bottom unless a section lists an earlier starting point. Each checkbox has a stable ID and a result to verify. Split large items into smaller checkboxes under the same ID as needed. Keep the ID when moving work. A checked item means the stated evidence exists. Live tests and publishing are separate tasks.
+
+For each change, add the regression, run the [checks](../AGENTS.md#verification), update affected user docs, then tick the item and append a test name, document link or qualification record. Update **Next task**. If interrupted, leave the item unchecked and add a line under it with the partial change, failing command or missing evidence, and next action. Keep machine-specific data and real window details out of handoffs.
+
+## 0 · Baseline in the Swift checkout
+
+- [x] B1 — Simulation, rows and columns, per-display layout and one-time placement. See [layout](../Sources/SpacegauchoCore/Layout.swift) and `displaysReconnectAndTabKeepsWeightedSlot`.
+- [x] B2 — Atomic slot tracking with bounded complete misses and tab replacement. See [tracker tests](../Tests/SpacegauchoCoreTests/WindowTrackerTests.swift) and `ghosttyReplayPreservesSlot`.
+- [x] B3 — Single-process journal, exclusive session, rollback and retry. See `partialFailureRestoresEarlierMoves`, `relaunchReadsPrivateJournalAndRefusesCorruption` and `simulationAndExclusiveRecovery`.
+- [x] B4 — Opt-in single-app polling, reflow and six shortcuts. See [manager tests](../Tests/SpacegauchoCoreTests/ManagerTests.swift) and [preview tests](../Tests/SpacegauchoCoreTests/PreviewTests.swift). Native delivery and restoration still need P2.
+
+- [x] B5 — [Preview signing](../README.md#keep-accessibility-permission-across-rebuilds) selects an Apple Development identity. `scripts/test-preview-signing` covers fallback, multiple identities, explicit selection and downgrade protection.
+- [ ] B6 — On a Mac with an Apple Development identity, verify the designated requirement and Accessibility permission after two different signed builds. Local verification pending certificate creation in Xcode.
+
+- [x] B7 — [Local preview signing](../README.md#local-certificate-without-full-xcode) supports a pinned login Keychain identity. `scripts/test-preview-signing` covers explicit selection, overrides and rejection of a mismatched or expired identity.
+- [x] B8 — After a fresh grant, `scripts/check-accessibility` reported granted on debug, release and restored debug at the same bundle path without another grant. Debug and release had distinct code hashes, identical designated requirements and passed strict signature verification. See the [permission check](../README.md#local-certificate-without-full-xcode). This checks authorization only. Live window behavior remains P2.
+
+- [x] B9 — [Activity Log](../README.md#inspect-a-failure) captures snapshot failure details and copies entries. See `failedSnapshotIsCopyableAfterAnotherEvent` and `activityIsBoundedAndDoesNotCopyErrorPayloads`. Reproduce the original Test Windows failure during P2 to identify the live AX response.
+- [x] B10 — Tall targets are resized again after moving because macOS clips a resize at the old position. See `tallTargetSurvivesResizeClippingAtOldPosition`. Live tiling confirmation remains P2.
+- [x] B11 — `scripts/build-preview` refuses to replace running preview apps and leaves only app bundles in its output. Errors name the selected app. See `failedSnapshotIsCopyableAfterAnotherEvent`.
+
+## 1 · Qualify the preview
+
+- [ ] P1 — In `ManagerTests.swift`, reuse the fake backend and journal to fail the second move and then fail a restore during `Automatic.reflow` and its caller's cleanup. Assert no failed revision commits, original frames survive, retry restores only outstanding entries and shortcuts are released. Exercise stop and quit during an in-flight tick in `PreviewTests.swift` with a controllable worker.
+- [ ] P2 — Follow the [preview walkthrough](../README.md#test-real-windows) on an isolated Mac. Record OS, display setup and pass/fail for one-time subset, automatic admission, focus, gap, axis, shortcut conflict, stop, quit and interruption/relaunch. Compare original and restored frames. Record failures as synthetic regressions.
+- [ ] P3 — Create `docs/compatibility.md` from the reference [controls](../reference/rust/docs/controls.md), [configuration](../reference/rust/docs/configuration.md) and [limitations](../reference/rust/docs/limitations.md). Map each feature to a roadmap ID, supported behavior or explicit deferral. Resolve workspace modes, config import, CLI compatibility and supported hardware before committing public formats.
+- [ ] P4 — Independently verify website CI after the repository reorganization. The full check failed in `website/scripts/prerender.mjs` when the root `changelog` directory was absent. Confirm the intended source of release history and rerun `scripts/check` with Bun 1.3.14. This does not block Swift development.
+
+## 2 · Reliable observation and recovery
+
+- [ ] R1 — Separate the observation loop from `Manager.swift`. Inject time, sample delivery and cancellation. Coalesce AX, application and display events with a bounded polling fallback. Replay bursts, delayed results, permission loss and sleep/wake. Only one writer may run and stale results must never trigger a move.
+- [ ] R2 — Extend `Accessibility.swift` and tracker fixtures for minimized, hidden, fullscreen, modal, non-resizable and temporarily inaccessible windows. Distinguish exclusion from closure. Replay ambiguous tabs, detach, process restart and ID reuse from [reported cases](../reference/rust/src/app/tests/reported/). Assert stable slot ownership and no duplicate tiles.
+- [ ] R3 — Design versioned multi-process recovery in `Recovery.swift` and `FileJournal.swift`. Test old preview records, unknown versions, corruption, lock contention, interrupted replacement and disk errors using temporary directories. Preserve readable originals and block writes when recovery is uncertain.
+- [ ] R4 — Coordinate a batch across two fake processes. Validate launch identities, bindings, frames and display generation before applying. Inject failure before and after every save, move and readback. On restart restore only verified owners, preserve unresolved entries and prove repeated recovery is safe.
+
+**Exit check.** A replay with a timed-out app, replaced tab and partial write leaves no unjournaled move. Require R4 before enabling multi-app writes.
+
+## 3 · Everyday tiling
+
+- [ ] T1 — Add explicit multi-app enrollment and exclusions. Preview the exact managed set before activation. Test new windows, app exit/relaunch and removal from management. Excluded and unconfirmed apps receive zero writes.
+- [ ] T2 — Extend layout and navigation with reorder, directional focus, resize, float/retile, maximize/return and the layouts selected in P3. Test minimum sizes, gaps, mixed scales, negative origins and display reconnect. Impossible plans must leave windows reachable.
+- [ ] T3 — Route keyboard, menu and pointer actions through shared commands. Test drag/resize ownership, focus refusal, repeats, shortcut collisions and secure input. Pause and quit must release registrations and restore windows even after an error.
+- [ ] T4 — Repeat P2 with two disposable processes and two displays. Verify manual changes settle without oscillation, inactive apps do not steal focus and disconnect/reconnect preserves placement. Record results in the compatibility matrix.
+
+## 4 · Workspaces and parking
+
+- [ ] W1 — Model workspace order, display assignments, active workspace, slot membership and last focus in the core. Replay switch, send, rapid reversal, empty workspace and monitor removal without native writes. Every slot must have an unambiguous owner.
+- [ ] W2 — Build a simulated switch transaction using R4. Journal before parking, confirm destination visibility before focus and restore on cancellation. Inject a crash at every step including modal appearance and tab replacement. Prove recovery with the original display absent.
+- [ ] W3 — Add an opt-in native adapter and a visible restore-all action. On a dedicated test Mac verify relaunch, quit, permission revocation and return, native Spaces, fullscreen, sleep and unplug. Keep parking disabled by default while any case can strand a window.
+- [ ] W4 — Wire switch/send commands, workspace indicators and display mapping into the host. Test repeated switching against [reference scenarios](../reference/rust/src/app/tests/), including single-workspace display navigation. Verify focus and order after restart.
+
+## 5 · Product experience and migration
+
+Settings design can start after P3. Finish integration after W4.
+
+- [ ] U1 — Define validated preferences, app rules, workspace routing and shortcut overrides. Test defaults, conflict reporting, atomic saves, reload and invalid input retaining the last good configuration.
+- [ ] U2 — Build menu-bar status, onboarding, permission repair, settings, login opt-in and recovery UI. Make pause and restore reachable by keyboard. Verify VoiceOver labels, reduced motion, denied access and first launch with a pending journal.
+- [ ] U3 — Implement the control interfaces accepted in P3. Test malformed requests, caller restrictions, redacted status, command equivalence with UI actions and a recovery path when normal management cannot start.
+- [ ] U4 — Document and test upgrade, rollback and uninstall with isolated copies of legacy settings and recovery fixtures. Require old sessions restored before takeover. Preserve source files and reject unsupported imports without changing live state.
+
+## 6 · Release and support
+
+- [ ] Q1 — Add CI coverage for Swift tests, packaging and a clean build without the reference tree. Verify minimum and current supported macOS versions. Test missing private AX symbols and document degraded behavior.
+- [ ] Q2 — Establish measured budgets for idle CPU, memory, new-window latency and switching on named test hardware. Run a sustained churn and recovery test. Record baselines, thresholds and regressions without private window data.
+- [ ] Q3 — Build a release bundle with stable identity, signing, notarization and verification. Rehearse clean install, upgrade, failed upgrade and rollback on an isolated Mac. Document a manual update path and test signature rejection if adding automatic updates.
+- [ ] Q4 — Run a release candidate through P2, T4, W3 and U4. Publish the qualification record in the repo with known limitations. Block release on data exposure, lost recovery, stranded windows or unexplained writes. Resolve every required P3 row and run `scripts/check`.
+- [ ] Q5 — Prepare Swift install, configuration, controls, privacy, troubleshooting and recovery guides. Verify all links and commands against the candidate. Coordinate website, changelog and downloads at approved release time. Preserve access to Rust recovery instructions.
+- [ ] Q6 — After release approval, publish verified artifacts and checksums, smoke-test the downloaded build and verify rollback instructions. Track incoming regressions with synthetic reproductions and rerun affected release checks for patches.
+
+## Deferred candidates
+
+- [ ] D1 — Revisit reference Labs features such as scratchpad, window overlay and Command-Tab replacement after core stability. For each accepted feature add an owner task, opt-in behavior, a disable path and recovery tests before enabling it.

@@ -1,0 +1,82 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out="$PWD/.build/preview"
+source scripts/preview-signing
+
+# Replacing a running bundle leaves a process macOS can no longer identify, and Accessibility
+# requests involving it can fail with kAXErrorAPIDisabled.
+require_stopped() {
+  local running
+  running=$(ps -axo pid=,comm= | awk -v out="$out/" '
+    { pid = $1; sub(/^ *[0-9]+ +/, "") }
+    index($0, out) == 1 { name = $0; sub(/.*\//, "", name); print "  " name " (pid " pid ")" }
+  ')
+  [[ -z "$running" ]] && return
+  echo "Quit these preview apps before rebuilding. Restore any tiled windows first." >&2
+  echo "$running" >&2
+  exit 1
+}
+require_stopped
+previous=""
+if codesign -dv "$out/Spacegaucho Preview.app" 2>&1 | grep -q '^Authority='; then
+  previous=signed
+fi
+pin_file="$HOME/.config/spacegaucho-preview/signing-identity"
+pinned=""
+all=""
+if [[ -f "$pin_file" && -z "${SPACEGAUCHO_PREVIEW_IDENTITY:-}" ]]; then
+  pinned=$(cat "$pin_file")
+  [[ -n "$pinned" ]] || { echo "Empty signing fingerprint in $pin_file" >&2; exit 1; }
+  all=$(security find-identity -p codesigning "$HOME/Library/Keychains/login.keychain-db")
+fi
+identities=$(security find-identity -v -p codesigning)
+identity=$(choose_identity "${SPACEGAUCHO_PREVIEW_IDENTITY:-}" "$previous" "$pinned" "$all" <<< "$identities")
+if [[ "$identity" == - ]]; then
+  echo "Ad hoc preview signing. Accessibility permission may reset after rebuilding." >&2
+elif [[ "$identity" == "$pinned" ]]; then
+  echo "Using the pinned local certificate for Spacegaucho Preview." >&2
+else
+  echo "Using Apple Development for Spacegaucho Preview." >&2
+fi
+swift build --product Spacegaucho
+bin=$(swift build --show-bin-path)
+mkdir -p "$out"
+stage=$(mktemp -d "$out/.signing.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+# Keep the bare executable out of the output. Without its bundle, macOS runs it as a background
+# process that the preview cannot select.
+swiftc -swift-version 6 -target "$(uname -m)-apple-macos14.0" Tools/TestWindows.swift -o "$stage/TestWindows"
+
+bundle() {
+  local name="$1" id="$2" binary="$3" path="$stage/$1.app"
+  mkdir -p "$path/Contents/MacOS"
+  install -m 755 "$binary" "$path/Contents/MacOS/${binary##*/}"
+  cat > "$path/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>$name</string>
+<key>CFBundleIdentifier</key><string>elzoona.spacegaucho.$id</string>
+<key>CFBundleExecutable</key><string>${binary##*/}</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+</dict></plist>
+PLIST
+  codesign --force --sign "$4" "$path"
+  codesign --verify --strict "$path"
+  if [[ "$id" == preview && -n "$pinned" ]]; then
+    codesign --verify -R="identifier \"elzoona.spacegaucho.preview\" and certificate leaf = H\"$pinned\"" "$path"
+  fi
+  if [[ -e "$out/$name.app" ]]; then mv "$out/$name.app" "$stage/old-$name.app"; fi
+  if ! mv "$path" "$out/$name.app"; then
+    if [[ -e "$stage/old-$name.app" ]]; then mv "$stage/old-$name.app" "$out/$name.app"; fi
+    exit 1
+  fi
+  echo "$out/$name.app"
+}
+require_stopped
+rm -f "$out/TestWindows"
+bundle "Spacegaucho Preview" preview "$bin/Spacegaucho" "$identity"
+bundle "Test Windows" testwindows "$stage/TestWindows" -

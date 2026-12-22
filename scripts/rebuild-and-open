@@ -1,0 +1,47 @@
+#!/bin/bash
+# Rebuild and open both preview apps, then stay open until they quit. Ctrl-C quits both.
+# Quit them before starting: the build stops if either is running.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out="$PWD/.build/preview"
+journal="$HOME/Library/Application Support/Spacegaucho Swift Preview/restore.json"
+manager="$out/Spacegaucho Preview.app/Contents/MacOS/Spacegaucho"
+windows="$out/Test Windows.app/Contents/MacOS/TestWindows"
+
+pid_of() {
+  ps -axo pid=,comm= | awk -v path="$1" '{ pid = $1; sub(/^ *[0-9]+ +/, "") } $0 == path { print pid }'
+}
+
+# Ask the app to quit normally. A signal would skip restoring tiled windows.
+quit_app() {
+  local pid
+  for pid in $(pid_of "$1"); do
+    osascript -l JavaScript -e 'function run(args) {
+      ObjC.import("AppKit")
+      const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(args[0]))
+      if (!app.isNil()) app.terminate
+    }' "$pid" >/dev/null
+  done
+  while [[ -n "$(pid_of "$1")" ]]; do sleep 0.2; done
+}
+
+stop() {
+  trap 'echo "Stopped waiting. Check for apps that are still open." >&2; exit 1' INT TERM HUP
+  echo
+  echo "Restoring windows and quitting. Press Ctrl-C again to stop waiting."
+  # The preview needs the test windows open to restore them.
+  quit_app "$manager"
+  if [[ -e "$journal" ]]; then
+    echo "Some windows were not restored. Test Windows is still open: reopen the preview to retry." >&2
+    exit 1
+  fi
+  quit_app "$windows"
+  exit 0
+}
+
+scripts/build-preview
+trap stop INT TERM HUP
+open "$out/Test Windows.app"
+open "$out/Spacegaucho Preview.app"
+echo "Both apps are open. Press Ctrl-C to quit them."
+while [[ -n "$(pid_of "$manager")$(pid_of "$windows")" ]]; do sleep 1; done

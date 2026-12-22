@@ -1,6 +1,6 @@
 import CoreGraphics
 
-public struct ProcessIdentity: Hashable, Sendable {
+public struct ProcessIdentity: Codable, Hashable, Sendable {
   public let pid: Int32
   public let launchedAt: UInt64
 
@@ -10,7 +10,7 @@ public struct ProcessIdentity: Hashable, Sendable {
   }
 }
 
-public struct WindowSample: Equatable, Sendable {
+public struct WindowSample: Codable, Equatable, Sendable {
   public let id: UInt32
   public let frame: CGRect
 
@@ -22,6 +22,7 @@ public struct WindowSample: Equatable, Sendable {
 
 /// A complete sample contains every eligible window for this process.
 public enum Evidence: Sendable {
+  case terminated
   case incomplete
   case complete(windows: [WindowSample], focused: UInt32?, allowsTabReplacement: Bool)
 }
@@ -55,7 +56,9 @@ public struct WindowTracker: Sendable {
   }
 
   /// Observations arrive in discovery order. Reject stale cycles and malformed batches atomically.
-  public mutating func observe(cycle: UInt64, applications: [(ProcessIdentity, Evidence)]) throws
+  public mutating func observe(
+    cycle: UInt64, applications: [(ProcessIdentity, Evidence)], intendedFrames: [Int: CGRect] = [:]
+  ) throws
     -> [Change]
   {
     guard cycle > revision else { throw ObservationError.staleCycle }
@@ -64,10 +67,16 @@ public struct WindowTracker: Sendable {
     var changes: [Change] = []
     for (process, evidence) in applications {
       guard seen.insert(process).inserted else { throw ObservationError.duplicateProcess }
+      if case .terminated = evidence {
+        changes += next.slots.filter { $0.process == process }.map { .removed(slot: $0.id) }
+        next.slots.removeAll { $0.process == process }
+        continue
+      }
       guard case .complete(let windows, let focused, let allowsTabs) = evidence else { continue }
       let ids = Set(windows.map(\.id))
       guard ids.count == windows.count else { throw ObservationError.duplicateWindow }
-      changes += next.reconcile(process, windows, focused: allowsTabs ? focused : nil)
+      changes += next.reconcile(
+        process, windows, focused: allowsTabs ? focused : nil, intendedFrames: intendedFrames)
     }
     next.revision = cycle
     self = next
@@ -75,7 +84,8 @@ public struct WindowTracker: Sendable {
   }
 
   private mutating func reconcile(
-    _ process: ProcessIdentity, _ windows: [WindowSample], focused: UInt32?
+    _ process: ProcessIdentity, _ windows: [WindowSample], focused: UInt32?,
+    intendedFrames: [Int: CGRect]
   ) -> [Change] {
     var available = Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0) })
     var missing: [Int] = []
@@ -91,7 +101,7 @@ public struct WindowTracker: Sendable {
 
     if missing.count == 1, let index = missing.first, available.count == 1,
       let candidate = available.values.first, candidate.id == focused,
-      matches(slots[index].lastSeen.frame, candidate.frame)
+      matches(intendedFrames[slots[index].id] ?? slots[index].lastSeen.frame, candidate.frame)
     {
       let previous = slots[index].lastSeen.id
       slots[index].lastSeen = candidate
