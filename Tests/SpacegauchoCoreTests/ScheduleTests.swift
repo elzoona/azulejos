@@ -4,7 +4,6 @@ import Testing
 
 private typealias Schedule = ObservationSchedule
 
-private func ms(_ value: Int) -> Duration { .milliseconds(value) }
 private let owner = ProcessIdentity(pid: 42, launchedAt: 1000)
 private let failure = Schedule.Outcome(failed: [owner])
 
@@ -357,4 +356,97 @@ private func missing(
   let stale = LeasedBackend(fake, lease: lease)
   #expect(throws: Superseded.self) { try stale.move(1, to: target) }
   #expect(stale.moves == 0)
+}
+
+// MARK: Many apps
+
+/// Notifications work for all of them, and all were read at zero.
+private func many(_ count: Int) throws -> (Schedule, [ProcessIdentity]) {
+  let apps = (1...count).map { app($0) }
+  var schedule = Schedule(at: .zero)
+  schedule.manage(apps)
+  for app in apps { schedule.receive(.notifications(app, true), at: .zero) }
+  let first = try begin(&schedule, at: .zero)
+  #expect(first.reads == Set(apps))
+  #expect(schedule.finish(first, .init(read: first.reads), at: .zero) == .commit)
+  return (schedule, apps)
+}
+
+@Test func anEventReadsOnlyItsApp() throws {
+  var (schedule, apps) = try many(10)
+  schedule.receive(.app(apps[3]), at: ms(1000))
+  schedule.receive(.app(app(99)), at: ms(1000))
+  #expect(schedule.deadline == ms(1050))
+  let pass = try begin(&schedule, at: ms(1050))
+  #expect(pass.reads == [apps[3]])
+  #expect(schedule.finish(pass, .init(read: pass.reads), at: ms(1050)) == .commit)
+  // A command also reads the app that it refers to.
+  schedule.receive(.command, at: ms(1100))
+  #expect(schedule.begin(at: ms(1100), frontmost: apps[5])?.reads == [apps[5]])
+}
+
+@Test func fortyIdleAppsCostAFewReadsAndAreAllPolled() throws {
+  var (schedule, apps) = try many(40)
+  var reads: [ProcessIdentity: [Duration]] = [:]
+  var passes = 0
+  while let due = schedule.deadline, due < .seconds(100) {
+    let pass = try begin(&schedule, at: due)
+    #expect(pass.reads.count <= Schedule.pollLimit)
+    for app in pass.reads { reads[app, default: []].append(due) }
+    #expect(schedule.finish(pass, .init(read: pass.reads), at: due) == .commit)
+    passes += 1
+  }
+  #expect(reads.values.reduce(0) { $0 + $1.count } <= 400, "Four reads a second")
+  #expect(passes <= 60)
+  for app in apps {
+    let times = [.zero] + (reads[app] ?? []) + [.seconds(100)]
+    let longest = zip(times, times.dropFirst()).map { $1 - $0 }.max()
+    #expect(try #require(longest) <= .seconds(12))
+  }
+}
+
+@Test func aFailingAppDoesNotDelayTheOthers() throws {
+  var (schedule, apps) = try many(3)
+  var others = 0
+  for time in stride(from: 1000, to: 21000, by: 10) {
+    if time % 100 == 0 { for app in apps { schedule.receive(.app(app), at: ms(time)) } }
+    guard let pass = schedule.begin(at: ms(time)) else { continue }
+    if pass.reads.contains(apps[1]) { others += 1 }
+    let outcome = Schedule.Outcome(
+      read: pass.reads.subtracting([apps[0]]), failed: pass.reads.intersection([apps[0]]))
+    #expect(schedule.finish(pass, outcome, at: ms(time)) == .commit)
+  }
+  #expect(others > 60)
+  #expect(schedule.failures(of: apps[0]) == 6)
+}
+
+@Test func missingNotificationsOfOneAppPollOnlyThatApp() throws {
+  var (schedule, apps) = try many(4)
+  schedule.receive(.notifications(apps[0], false), at: .zero)
+  #expect(schedule.deadline == ms(400))
+  let pass = try begin(&schedule, at: ms(400))
+  #expect(pass.reads == [apps[0]])
+}
+
+@Test func aNewAppIsReadAtOnceAndAGoneOneNever() throws {
+  var (schedule, apps) = try many(2)
+  schedule.receive(.apps, at: ms(1000))
+  #expect(schedule.deadline == ms(1050))
+  schedule.manage([apps[0], app(7)])
+  let pass = try begin(&schedule, at: ms(1050))
+  #expect(pass.reads == [app(7)])
+  schedule.receive(.app(apps[1]), at: ms(1060))
+  _ = schedule.finish(pass, .init(read: pass.reads), at: ms(1070))
+  schedule.receive(.notifications(app(7), true), at: ms(1070))
+  #expect(schedule.begin(at: ms(1270))?.reads == [app(7)])
+}
+
+@Test func aDiscardedPassReadsItsAppsAgain() throws {
+  var (schedule, apps) = try many(5)
+  schedule.receive(.app(apps[2]), at: ms(1000))
+  let pass = try begin(&schedule, at: ms(1050))
+  schedule.receive(.sleep, at: ms(1060))
+  #expect(schedule.finish(pass, nil, at: ms(1070)) == .discard)
+  schedule.receive(.wake, at: ms(2000))
+  #expect(schedule.begin(at: ms(2500))?.reads == Set(apps))
 }

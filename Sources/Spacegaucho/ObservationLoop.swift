@@ -237,6 +237,9 @@ final class ObservationLoop {
       case .unknown: apps.append(process)
       }
     }
+    for process in engine.unrestored.subtracting(gone) where presence(process) == .exited {
+      exited.insert(process)
+    }
     return (apps, exited, released)
   }
 

@@ -7,7 +7,6 @@ import Testing
 
 private let key = ProcessIdentity(pid: 73, launchedAt: 99)
 private let area = Display(id: 2, area: CGRect(x: 0, y: 0, width: 1200, height: 900))
-private func ms(_ value: Int) -> Duration { .milliseconds(value) }
 private let originals = Fake().frames
 private let all: [UInt32] = [1, 2, 3]
 

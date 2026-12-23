@@ -5,7 +5,6 @@ import os
 
 @testable import Spacegaucho
 
-private func ms(_ value: Int) -> Duration { .milliseconds(value) }
 private let originals = Fake().frames
 private let all: [UInt32] = [1, 2, 3]
 
@@ -569,7 +568,7 @@ func eventThreadCoalescesCallbacksAndEndsOnStop() async throws {
       for _ in 0..<1000 { thread.changed(process) }
       posted.signal()
       return .init(source: source(), owner: nil, complete: true)
-    }) { received.add($0) }
+    }, { received.add($0) })
   thread.watch([first])
   thread.start(finished: { finished.continuation.yield() })
   block(until: posted)
@@ -610,7 +609,7 @@ func eventThreadStoppedDuringRegistrationNeverReports() async throws {
       gate.wait()
       thread.changed(process)
       return .init(source: source(), owner: nil, complete: true)
-    }) { received.add($0) }
+    }, { received.add($0) })
   thread.watch([first])
   thread.start(finished: { finished.continuation.yield() })
   block(until: entered)
@@ -711,7 +710,7 @@ func failedRegistrationReportsPollingAndIsRepeated() async throws {
           return count == 1
         }
       return fails ? nil : .init(source: source(), owner: nil, complete: true)
-    }) { received.add($0) }
+    }, { received.add($0) })
   thread.watch([first, second])
   thread.start()
   #expect(await received.next() == .notifications(first, false))

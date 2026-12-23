@@ -5,7 +5,7 @@ import Testing
 @testable import SpacegauchoCore
 
 /// SplitMix64. The same seed gives the same sequence on every machine.
-private struct Dice: RandomNumberGenerator {
+struct Dice: RandomNumberGenerator {
   var state: UInt64
   mutating func next() -> UInt64 {
     state &+= 0x9E37_79B9_7F4A_7C15

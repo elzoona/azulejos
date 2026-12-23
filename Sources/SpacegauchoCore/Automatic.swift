@@ -86,6 +86,8 @@ public struct Automatic: Sendable {
   public private(set) var members: Set<ProcessIdentity> = []
   /// Processes whose windows could not be moved. They are left alone until they are released.
   public private(set) var setAside: Set<ProcessIdentity> = []
+  /// Released processes with windows that could not be put back. Their exit still matters.
+  public private(set) var unrestored: Set<ProcessIdentity> = []
   /// Every process this session may have saved originals of.
   private var owned: Set<ProcessIdentity> = []
   private var displays: [Display] = []
@@ -130,6 +132,7 @@ public struct Automatic: Sendable {
     }
     members = stale.members
     setAside = stale.setAside
+    unrestored = stale.unrestored
     owned = stale.owned
     answers = stale.answers
     failedMoves = stale.failedMoves
@@ -234,6 +237,7 @@ extension Automatic {
     for process in request.exited {
       forget(process)
       setAside.remove(process)
+      unrestored.remove(process)
       var record = pass.record
       record[process] = []
       try pass.save(record)
@@ -245,6 +249,7 @@ extension Automatic {
     let apps = request.apps.filter { !setAside.contains($0) }
     members.formUnion(apps)
     owned.formUnion(apps)
+    unrestored.subtract(apps)
     for process in apps where request.reads.contains(process) {
       try read(process, &pass, &report)
     }
@@ -302,10 +307,12 @@ extension Automatic {
     case .incomplete, .terminated: throw MoveError.invalid
     }
     let before = tracker.slots.filter { $0.process == process }
+    let saved = pass.record[process]
     let evidence = Self.reachable(evidence, displays) { window in
-      before.contains {
-        $0.lastSeen.id == window.id || tracker.matches($0.lastSeen.frame, window.frame)
-      }
+      saved.contains { $0.id == window.id }
+        || before.contains {
+          $0.lastSeen.id == window.id || tracker.matches($0.lastSeen.frame, window.frame)
+        }
     }
     let changes = try tracker.observe(
       cycle: tracker.revision + 1, applications: [(process, evidence)], during: read)
@@ -484,6 +491,7 @@ extension Automatic {
     }
     pass.connections[process] = nil
     forget(process)
+    if !left.isEmpty { unrestored.insert(process) }
   }
 
   // MARK: Focus

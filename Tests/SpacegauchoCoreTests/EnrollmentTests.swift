@@ -1,0 +1,369 @@
+import AppKit
+import CoreGraphics
+import SpacegauchoCore
+import Testing
+
+@testable import Spacegaucho
+
+private let mailApp = AppEntry(process: app(1), name: "Mail", bundle: "test.Mail")
+private let notesApp = AppEntry(process: app(2), name: "Notes", bundle: "test.notes")
+/// A bare executable.
+private let toolApp = AppEntry(process: app(3), name: "Tool", bundle: nil)
+
+/// A manager for the apps of a `World`, driven through its normal consent path.
+@MainActor
+private final class Session {
+  let world = World()
+  let keys = FakeKeys()
+  let time = ManualTime()
+  let sources = FakeSources()
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  var running = [mailApp, notesApp, toolApp]
+  var frontmost: ProcessIdentity? = mailApp.process
+  var activated: [ProcessIdentity] = []
+  var displays: [Display]
+  var locked = false
+  var interrupted = false
+
+  init() throws {
+    keys.available = true
+    displays = world.displays
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    world.file = FileJournal(directory: folder)
+    for (process, first) in [(1, 11), (2, 21), (3, 31)] as [(Int, UInt32)] {
+      for index in 0..<2 as Range<UInt32> {
+        let x = CGFloat(first + index) * 20
+        world.open(
+          first + index, in: app(process), at: CGRect(x: x, y: 50, width: 400, height: 300))
+      }
+    }
+    world.apps[mailApp.process]?.focused = 11
+    world.allowed = [mailApp.process, notesApp.process, toolApp.process]
+  }
+  deinit { try? FileManager.default.removeItem(at: folder) }
+
+  lazy var manager = Manager(
+    folder: folder, shortcuts: keys,
+    snapshot: { [world] in try world.connect($0).evidence },
+    connect: { [world] process, _ in try world.connect(process) },
+    running: { [unowned self] in running }, frontmost: { [unowned self] in frontmost },
+    activate: { [unowned self] in activated.append($0) },
+    screens: { [unowned self] in displays }, time: time, sources: sources, held: { false },
+    locked: { [unowned self] in locked },
+    presence: { [unowned self] process in
+      running.contains { $0.process == process } ? .running : .exited
+    })
+
+  func start() async throws {
+    if !manager.hasPreview { await manager.preview()?.value }
+    manager.confirmed = true
+    try #require(manager.canStart)
+    manager.startAutomatic()
+    try #require(manager.automatic)
+    _ = await time.idle()
+  }
+
+  /// Let every pass run that is due in this time.
+  func advance(_ duration: Duration) async {
+    let end = time.now + duration
+    while true {
+      let due = await time.idle()
+      guard due <= end else { break }
+      time.advance(by: due - time.now)
+    }
+    time.advance(by: end - time.now)
+  }
+
+  func idle() async { while manager.busy { await Task.yield() } }
+  func stop() async {
+    keys.action?(.stop)
+    await idle()
+  }
+  func frames(_ app: AppEntry) -> [CGRect] {
+    world.apps[app.process]!.windows.sorted { $0.key < $1.key }.map(\.value.frame)
+  }
+  func homes(_ app: AppEntry) -> [CGRect] {
+    world.apps[app.process]!.windows.sorted { $0.key < $1.key }.map(\.value.home)
+  }
+  var plan: Set<UInt32> { Set(manager.plan.map(\.window.id)) }
+}
+
+// MARK: Before the start
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func thePreviewShowsTheExactSetAndExcludedAppsAreNeverRead() async throws {
+  let session = try Session()
+  let manager = session.manager
+  manager.includeAll(false)
+  await manager.preview()?.value
+  #expect(session.world.reads.isEmpty)
+  #expect(manager.apps == [mailApp, notesApp, toolApp])
+  #expect(manager.apps.allSatisfy { manager.windowCount($0.process) == nil })
+  manager.confirmed = true
+  #expect(!manager.canStart, "Nothing is included")
+
+  // `World` fails on a read or write of any other app from here on.
+  session.world.allowed = [mailApp.process]
+  manager.include(mailApp, true)
+  await session.idle()
+  #expect(manager.windowCount(mailApp.process) == 2)
+  #expect(session.plan == [11, 12])
+  #expect(!manager.confirmed, "A change needs another confirmation")
+  #expect(!manager.canStart)
+  try await session.start()
+  await session.advance(.seconds(30))
+  #expect(Set(session.world.reads) == [mailApp.process])
+  #expect(session.sources.watched == [mailApp.process])
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+  #expect(session.frames(mailApp) != session.homes(mailApp))
+  await session.stop()
+  #expect(session.frames(mailApp) == session.homes(mailApp))
+  #expect(session.world.record.isEmpty)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func excludingInThePreviewNeedsNoOtherReadAndResetsTheConfirmation() async throws {
+  let session = try Session()
+  let manager = session.manager
+  await manager.preview()?.value
+  #expect(session.plan == [11, 12, 21, 22, 31, 32])
+  let reads = session.world.reads.count
+  manager.confirmed = true
+  manager.include(notesApp, false)
+  #expect(!manager.confirmed)
+  #expect(!manager.busy)
+  #expect(session.plan == [11, 12, 31, 32])
+  #expect(session.world.reads.count == reads)
+  #expect(session.world.writes.isEmpty)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func anAppThatStartsAfterThePreviewNeedsAnotherConfirmation() async throws {
+  let session = try Session()
+  let manager = session.manager
+  session.running = [mailApp]
+  await manager.preview()?.value
+  manager.confirmed = true
+  session.running = [mailApp, notesApp]
+  manager.startAutomatic()
+  #expect(!manager.automatic)
+  #expect(session.keys.action == nil)
+  await session.idle()
+  #expect(!manager.canStart)
+  #expect(session.world.writes.isEmpty)
+  #expect(session.plan == [11, 12, 21, 22])
+  try await session.start()
+  await session.stop()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func anUnreadableAppIsShownAndDoesNotStopTheOthers() async throws {
+  let session = try Session()
+  session.world.apps[notesApp.process]?.hangs = true
+  let manager = session.manager
+  await manager.preview()?.value
+  #expect(manager.unreadable == [notesApp.process])
+  #expect(manager.windowCount(notesApp.process) == nil)
+  #expect(manager.message.contains("1 app(s) could not be read"))
+  try await session.start()
+  #expect(session.plan == [11, 12, 31, 32])
+  #expect(manager.message.contains("1 not responding"))
+  session.world.apps[notesApp.process]?.hangs = false
+  await session.advance(.seconds(2))
+  #expect(session.plan.count == 6)
+  #expect(manager.unreadable.isEmpty)
+  await session.stop()
+}
+
+// MARK: While it runs
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func excludingARunningAppRestoresItAndSavesTheChoice() async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  #expect(session.frames(notesApp) != session.homes(notesApp))
+  manager.include(notesApp, false)
+  await session.advance(.seconds(1))
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+  #expect(session.world.record.sessions.map(\.process) == [mailApp.process, toolApp.process])
+  #expect(manager.automatic)
+  #expect(manager.activity.transcript.contains("Notes is no longer tiled"))
+  #expect(session.sources.watched == [mailApp.process, toolApp.process])
+  let saved = try SettingsFile(directory: session.folder).load()
+  #expect(saved?.choice.excluded == ["test.notes"])
+
+  session.world.allowed.remove(notesApp.process)
+  for event in [ObservationEvent.changed, .app(notesApp.process), .apps] {
+    session.sources.receive?(event)
+    await session.advance(.seconds(10))
+  }
+  session.world.allowed.insert(notesApp.process)
+  manager.include(notesApp, true)
+  await session.advance(.seconds(1))
+  #expect(session.plan.count == 6)
+  await session.stop()
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)), arguments: [true, false])
+func anAppOpenedLaterFollowsTheSetting(isIncluded: Bool) async throws {
+  let session = try Session()
+  let manager = session.manager
+  session.running = [mailApp]
+  await manager.preview()?.value
+  manager.includeNewApps(isIncluded)
+  #expect(manager.isIncluded(mailApp), "Apps in the list keep their state")
+  try await session.start()
+  session.world.allowed = isIncluded ? [mailApp.process, notesApp.process] : [mailApp.process]
+  session.running = [mailApp, notesApp]
+  session.sources.receive?(.apps)
+  await session.advance(.seconds(1))
+  #expect(session.plan == (isIncluded ? [11, 12, 21, 22] : [11, 12]))
+
+  // It quits and starts again.
+  let again = AppEntry(process: app(2, launch: 2), name: "Notes", bundle: "test.notes")
+  session.world.apps[again.process] = session.world.apps.removeValue(forKey: notesApp.process)
+  if isIncluded { session.world.allowed = [mailApp.process, again.process] }
+  for (id, window) in session.world.apps[again.process]!.windows {
+    session.world.apps[again.process]?.windows[id]?.frame = window.home
+  }
+  session.running = [mailApp, again]
+  session.sources.receive?(.apps)
+  await session.advance(.seconds(1))
+  #expect(session.plan == (isIncluded ? [11, 12, 21, 22] : [11, 12]))
+  #expect(session.world.record[notesApp.process].isEmpty)
+  await session.stop()
+  #expect(session.frames(again) == session.homes(again))
+  #expect(session.world.record.isEmpty)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func anAppWithoutABundleIsExcludedOnlyUntilItExits() async throws {
+  let session = try Session()
+  let manager = session.manager
+  await manager.preview()?.value
+  manager.include(toolApp, false)
+  #expect(!manager.isIncluded(toolApp))
+  let saved = try SettingsFile(directory: session.folder).load()
+  #expect(saved?.choice == AppChoice())
+  let again = AppEntry(process: app(3, launch: 2), name: "Tool", bundle: nil)
+  session.running = [mailApp, notesApp, again]
+  manager.refreshApps()
+  #expect(manager.isIncluded(again))
+}
+
+/// The note from R1 in T3.
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aFocusCommandSurvivesADiscardedPass() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  let next = session.manager.plan[1].window.id
+  // The display changes without an event while the pass runs, before anything is raised.
+  session.keys.action?(.next)
+  session.sources.receive?(.displays)
+  _ = await session.time.idle()
+  #expect(session.world.raised.isEmpty)
+  await session.advance(.seconds(1))
+  #expect(session.activated.count == 1)
+  #expect(session.world.apps.values.contains { $0.focused == next })
+  await session.stop()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)), arguments: [ObservationEvent.locked, .sleep, .displays])
+func anInterruptionBetweenTheWritesOfTwoAppsKeepsBothRecoverable(
+  _ event: ObservationEvent
+) async throws {
+  let session = try Session()
+  await session.manager.preview()?.value
+  session.world.beforeMove = { [unowned session, world = session.world] _, id in
+    guard id == 22 else { return }
+    world.beforeMove = nil
+    DispatchQueue.main.sync {
+      MainActor.assumeIsolated {
+        session.sources.receive?(event)
+        session.interrupted = true
+      }
+    }
+  }
+  session.manager.confirmed = true
+  session.manager.startAutomatic()
+  while !session.interrupted { await Task.yield() }
+  if event == .sleep { session.sources.receive?(.wake) }
+  if event == .locked { session.sources.receive?(.unlocked) }
+  _ = await session.time.idle()
+  #expect(session.frames(toolApp) == session.homes(toolApp), "The pass did not go on")
+  await session.advance(.seconds(3))
+  #expect(session.plan.count == 6)
+  #expect(session.manager.plan.allSatisfy { session.world.frame($0.window.id) == $0.target })
+  await session.stop()
+  for app in [mailApp, notesApp, toolApp] {
+    #expect(session.frames(app) == session.homes(app))
+  }
+  #expect(session.world.record.isEmpty)
+}
+
+// MARK: Choice, identity and settings
+
+@Test func appChoicesNameBundlesInAnyCase() {
+  var choice = AppChoice(included: ["a.b", "Both"], excluded: ["C.D", "both"])
+  #expect(choice["A.B"] && !choice["c.d"] && choice["other"])
+  #expect(!choice["both"], "An app in both lists is left alone")
+  choice.newApps = false
+  #expect(choice["a.b"] && !choice["other"])
+  choice["C.D"] = true
+  #expect(choice.included == ["a.b", "c.d"])
+  #expect(choice.excluded == ["both"])
+}
+
+@MainActor
+@Test func thisAppIsNeverManaged() {
+  func manageable(_ bundle: String?, regular: Bool = true) -> Bool {
+    Desktop.isManageable(bundle: bundle, regular: regular, own: "test.Own")
+  }
+  #expect(!manageable("test.own"))
+  #expect(manageable("test.other"))
+  #expect(manageable(nil))
+  #expect(!manageable("test.other", regular: false))
+  #expect(!Desktop.apps().contains { $0.process.pid == getpid() })
+}
+
+@Test func aDisplayKeepsItsIdentityWhenItReturnsWithAnotherID() {
+  var identities = DisplayIdentities()
+  #expect(identities.stable([(1, "A"), (5, "B")]) == [1, 5])
+  #expect(identities.stable([(1, "A")]) == [1])
+  #expect(identities.stable([(1, "A"), (9, "B")]) == [1, 5])
+  // Another display now has the old ID, or no UUID can be read.
+  #expect(identities.stable([(5, "C"), (9, "B")]) == [6, 5])
+  #expect(identities.stable([(5, nil), (1, "A")]) == [7, 1])
+  #expect(identities.stable([(3, "D"), (4, "D")]).count == 2)
+}
+
+@Test(arguments: [
+  (#"{"version":1,"layout":"rows","gap":12}"#, SavedSettings(layout: .rows, gap: 12)),
+  (#"{"version":1,"layout":"columns","gap":0}"#, SavedSettings(layout: .columns, gap: 0)),
+  (
+    #"{"version":1,"layout":"dwindle","gap":8,"newApps":false,"included":["a"],"excluded":["B"]}"#,
+    SavedSettings(choice: AppChoice(newApps: false, included: ["a"], excluded: ["b"]))
+  ),
+])
+func settingsOfEarlierPreviewsStillLoad(_ text: String, _ expected: SavedSettings) throws {
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+  let file = SettingsFile(directory: folder)
+  try Data(text.utf8).write(to: folder.appendingPathComponent("settings.json"))
+  #expect(try file.load() == expected)
+  try file.save(expected)
+  #expect(try file.load() == expected)
+}
