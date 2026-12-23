@@ -14,7 +14,8 @@ Build the macOS window manager in Swift 6 at the repository root. Target macOS 1
 | Location | Responsibility |
 | --- | --- |
 | `Sources/SpacegauchoCore/WindowTracker.swift` | Atomic observations, process identity, logical slots and tab replacement |
-| `Sources/SpacegauchoCore/{Layout,Automatic}.swift` | Display geometry, placement, focus intent and reflow |
+| `Sources/SpacegauchoCore/{LayoutTree,Tiling,Arrangement}.swift` | Split trees, display geometry, placement and focus intent |
+| `Sources/SpacegauchoCore/{Automatic,ObservationSchedule}.swift` | One pass over all apps, their failures and when to read them |
 | `Sources/SpacegauchoCore/{Recovery,FileJournal}.swift` | Move coordination, backend and journal interfaces, durable file adapter |
 | `Sources/Spacegaucho/` | AppKit lifecycle, SwiftUI, manager, Accessibility (AX) and global shortcuts |
 | `Tests/SpacegauchoCoreTests/`, `Tests/Fixtures/` | Swift Testing scenarios, fakes and synthetic replays |

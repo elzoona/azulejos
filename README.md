@@ -1,6 +1,6 @@
 # Spacegaucho
 
-Spacegaucho Preview is a Swift 6 window manager for macOS 14 and later. It tiles selected windows from one app at a time, across displays. It opens in simulation. Choose one-time placement for a subset of windows or opt in to automatic tiling for a single app. Workspace switching and off-screen parking are not implemented.
+Spacegaucho Preview is a Swift 6 window manager for macOS 14 and later. It tiles the windows of the apps you include on every display and restores their original frames when you stop. It moves nothing until you confirm the list of apps. Workspace switching and off-screen parking are not implemented.
 
 ## Try the simulation
 
@@ -11,15 +11,25 @@ scripts/build-preview
 open ".build/preview/Spacegaucho Preview.app"
 ```
 
-The preview shows three synthetic windows. Switch between **Columns** and **Rows**, adjust the gap, and uncheck a window to see the layout change. No Accessibility permission is needed for simulation. Both locally signed apps stay in `.build/preview`. Quit both before rebuilding. The build script stops if either is running. Use `scripts/rebuild-and-open` to rebuild and open both. Leave its terminal open and press Ctrl-C to restore any tiled windows and quit both apps. Nothing is installed or restarted.
+Click **Simulate** to see three synthetic windows. Switch between **Dwindle**, **Columns** and **Rows** or adjust the gap to see the layout change. No Accessibility permission is needed for simulation. Both locally signed apps stay in `.build/preview`. Quit both before rebuilding. The build script stops if either is running. Use `scripts/rebuild-and-open` to rebuild and open both. Leave its terminal open and press Ctrl-C to restore any tiled windows and quit both apps. Nothing is installed or restarted.
 
 ## Settings
 
-The layout and gap are saved in `~/Library/Application Support/Spacegaucho Swift Preview/settings.json`, created on first launch. It holds `version` (1), `layout` (`columns` or `rows`) and `gap` (0 to 48 points). To edit it, quit the preview first. If the file is invalid, the preview logs an error, uses defaults and leaves the file unchanged. The Rust app's configuration is never read.
+The layout and gap are saved in `~/Library/Application Support/Spacegaucho Swift Preview/settings.json`, created on first launch. It holds:
+
+| Key | Value |
+| --- | --- |
+| `version` | 1 |
+| `layout` | `dwindle` (default), `columns` or `rows` |
+| `gap` | 0 to 48 points |
+| `newApps` | Whether apps you did not decide about are tiled. True by default |
+| `included`, `excluded` | Bundle identifiers of the apps you turned on or off |
+
+Files of earlier previews hold only the first three keys and still load. To edit it, quit the preview first. If the file is invalid, the preview logs an error, uses defaults and leaves the file unchanged. The Rust app's configuration is never read.
 
 ## Inspect a failure
 
-Click **Log** beside **Accessibility…** or press **⇧⌘L**. Retry **Preview** and choose **Copy latest error**. Errors name the selected app when it is known. A failed Accessibility call includes its operation, attribute where applicable, symbolic error and numeric code. The window number is its position in that observation.
+Click **Log** beside **Accessibility…** or press **⇧⌘L**. Retry **Preview** and choose **Copy latest error**. Errors name the app when it is known. A failed Accessibility call includes its operation, attribute where applicable, symbolic error and numeric code. The window number is its position in that observation.
 
 The Activity Log keeps the latest 200 events in memory, newest first. Use **Errors only**, select text, copy an individual entry, or choose **Copy all** for the complete history including hidden rows. **Clear** removes the history. Closing the log preserves entries until you quit. No log file is written.
 
@@ -43,28 +53,37 @@ With multiple identities, set `SPACEGAUCHO_PREVIEW_IDENTITY` to the 40-character
 
 ## Test real windows
 
-1. Pause or quit every other window manager, including the installed Spacegaucho. Confirm parked windows have been restored. Use a test desktop with no unsaved work.
-2. Run `open ".build/preview/Test Windows.app"` to create three disposable windows. Launch the `.app` bundle so the preview can list it. Move one to a second display if available.
-3. In Spacegaucho Preview, click **Accessibility…** and allow **Spacegaucho Preview** in System Settings. Add the built app if needed. Reopen it if macOS requires it. For repeated builds, see [preview signing](#keep-accessibility-permission-across-rebuilds).
-4. Click **Refresh apps**, select **Test Windows**, then click **Preview**. Check the windows to include. The numbers identify slots in discovery order and can differ from the numbers inside the test windows.
-5. Confirm other managers are off and only test windows are selected. Click **Tile once**. Check each display against the diagram, then click **Restore originals** before closing the test windows. Quitting the manager also attempts to restore its active session.
+Start with a few everyday apps whose work is saved.
 
-If a preview is stale or a window cannot be moved, the manager stops and attempts to undo any partial changes. It also does so if the displays change, the Mac sleeps or the screen locks while **Tile once** is working. If an app keeps another size, the window stays tiled at that size and the manager says so. During automatic tiling a refused size still stops the session and restores the original frames. After an interruption, reopen the preview, reconnect displays, show minimized, hidden and fullscreen windows and choose **Restore originals**. If the original process has exited, **Clear if app exited** removes its entries. If the recovery file is damaged or was written by a newer version, the preview says which, leaves the file unchanged and moves nothing. Keep the recovery file intact while any windows need restoration. See [recovery and limitations](docs/architecture.md).
+1. Pause or quit every other window manager, including the installed Spacegaucho. Confirm parked windows have been restored.
+2. Click **Accessibility…** and allow **Spacegaucho Preview** in System Settings. Add the built app if needed. Reopen it if macOS requires it. For repeated builds, see [preview signing](#keep-accessibility-permission-across-rebuilds).
+3. Click **Include none**, then turn on two or three apps. The list shows how many windows of each will be tiled. Apps that are turned off are never read or moved. **Include none** also turns off **Also tile apps that are opened later**.
+4. Click **Preview** if windows changed since. The diagram shows where they will go.
+5. Confirm **Other window managers are off** and click **Start automatic tiling**. The windows of the listed apps are moved and resized now. If the running apps changed meanwhile, the list is shown again and needs another confirmation.
+6. Click **Stop and restore** and check that every window is back. Then include more apps.
+
+To try it without everyday apps, run `open ".build/preview/Test Windows.app"`. It opens three disposable windows, and ⌘N adds one.
+
+After an interruption, reopen the preview, reconnect displays, show minimized, hidden and fullscreen windows and choose **Restore originals**. If an app has exited, **Clear exited apps** removes its entries. If the recovery file is damaged or was written by a newer version, the preview says which, leaves the file unchanged and moves nothing. Keep the recovery file intact while any windows need restoration. See [recovery and limitations](docs/architecture.md).
 
 ## Automatic tiling and shortcuts
 
-Follow steps 1–4 above. Enable **Include all current and future eligible windows of this app**, confirm **Other managers are off. Test windows only.**, and click **Start automatic tiling**. This covers the selected app until it exits or you stop. In Test Windows press ⌘N to add a window. Try resizing one and releasing the mouse. The manager reapplies the layout and includes new windows automatically. It responds to window, display and app changes and also checks every two seconds. When a window is minimized, hidden or in fullscreen, the others fill its space. It returns to its place when you show it. Dialogs, panels and windows that cannot be resized are left alone. Tiling pauses while the Mac or its displays sleep and while the screen is locked. If you turn off Accessibility access, tiling stops and the original frames stay saved. Allow access again and click **Restore originals**.
+Tiling lasts until you stop or quit. New windows go beside the focused one. The manager responds to window, display and app changes and also checks every few seconds. When a window is minimized, hidden or in fullscreen, the others fill its space. It returns to its place when you show it. When a display is disconnected its tiles move to another one, and they return with it. Dialogs, panels and windows that cannot be resized are left alone. Tiling pauses while the Mac or its displays sleep and while the screen is locked.
+
+You can turn apps on and off while tiling runs. Turning one off restores its windows. An app that does not answer keeps its place and is tried again, less and less often. If moving its windows fails three times in a row, they are restored and the app is left alone until you turn it off and on. Open **Log** for the reason. An app that needs more space than its tile gets it from the others.
+
+If you turn off Accessibility access, tiling stops and the original frames stay saved. Allow access again and click **Restore originals**.
 
 The following global shortcuts are active only during automatic tiling. If another app owns a shortcut, the manager releases the whole set and leaves automatic tiling off.
 
 | Shortcut | Action |
 | --- | --- |
-| ⌃⌥⌘← / ⌃⌥⌘→ | Focus the previous or next tiled window, wrapping across displays |
-| ⌃⌥⌘Space | Switch between columns and rows |
+| ⌃⌥⌘← / ⌃⌥⌘→ | Focus the previous or next tiled window, wrapping across apps and displays |
+| ⌃⌥⌘Space | Switch between dwindle, columns and rows. This arranges all windows again |
 | ⌃⌥⌘↑ / ⌃⌥⌘↓ | Increase or decrease the gap by 2 points, from 0 to 48 |
 | ⌃⌥⌘Esc | Stop and restore original frames |
 
-Use **Stop and restore** before closing test windows. Minimized, hidden and fullscreen windows are not moved when you stop. Their original frames stay saved. Show them and click **Restore originals**. Missing windows leave pending recovery entries. If you closed a window, restore the remaining windows, quit Test Windows and use **Clear if app exited**. Automatic tiling does not resume at launch.
+Minimized, hidden and fullscreen windows are not moved when you stop. Their original frames stay saved. Show them and click **Restore originals**. Some apps keep a window after you close it. Its frame stays saved too, so show it again, or quit the app and use **Clear exited apps**. Automatic tiling does not resume at launch.
 
 ## Development
 
