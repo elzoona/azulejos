@@ -91,8 +91,8 @@ Workspaces are macOS Spaces. Spacegaucho adds none of its own.
 
 | In System Settings, Desktop & Dock, Mission Control | Result |
 | --- | --- |
-| **Displays have separate Spaces** on, the macOS default | Each display has its own Spaces and switches alone |
-| **Displays have separate Spaces** off | A Space covers all displays and they switch together, like virtual desktops in GNOME. Log out and in again after changing it |
+| **Displays have separate Spaces** on, the macOS default and recommended | Each display has its own Spaces and switches alone. A fullscreen video on one display leaves the others usable |
+| **Displays have separate Spaces** off | A Space covers all displays and they switch together, like virtual desktops in GNOME. A fullscreen window on one display turns the others black. Log out and in again after changing it |
 
 - **Moving a window to another Space:** drag it in Mission Control. There is no shortcut for this, because macOS offers no supported way for one app to move another app's window between Spaces.
 - **Not finished:** arrangements are not kept for each Space yet. An app with windows on several Spaces can lose their places. Use one Space per display for now.
