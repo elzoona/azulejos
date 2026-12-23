@@ -11,22 +11,35 @@ final class Manager: ObservableObject {
   typealias Connect =
     @Sendable (_ process: ProcessIdentity, _ restoring: Bool) throws -> any WindowConnection
   private let connect: Connect
+  private let running: @MainActor () -> [AppEntry]
+  private let frontmost: @MainActor () -> ProcessIdentity?
+  private let activate: @MainActor (ProcessIdentity) -> Void
   private let screens: @MainActor () -> [Display]
 
-  @Published var apps: [ProcessIdentity: String] = [:]
-  @Published var selection: ProcessIdentity? { didSet { reset() } }
-  @Published var axis = Axis.columns { didSet { if axis != oldValue { arrange() } } }
+  /// Every app that could be tiled.
+  @Published private(set) var apps: [AppEntry] = []
+  /// Kept after an app exits, for the log.
+  private var names: [ProcessIdentity: String] = [:]
+  @Published private(set) var choice = AppChoice()
+  /// Decisions about apps without a bundle identifier.
+  @Published private var unnamed: [ProcessIdentity: Bool] = [:]
+  @Published var layout = TileLayout.dwindle { didSet { if layout != oldValue { arrange() } } }
   @Published var gap: CGFloat = 8 { didSet { if gap != oldValue { arrange() } } }
-  @Published var chosen: Set<Int> = []
-  @Published var layout = Layout()
-  @Published var tracker = WindowTracker()
-  @Published var displays: [Display] = []
-  @Published var message = "Choose an app and preview its windows."
+  /// The previewed or running session.
+  @Published private(set) var session = Automatic()
+  /// What the last preview read. Windows of excluded apps are never in it.
+  private var evidence: [(process: ProcessIdentity, evidence: Evidence)] = []
+  /// Included apps that the last preview or pass could not read.
+  @Published private(set) var unreadable: Set<ProcessIdentity> = []
+  @Published private(set) var displays: [Display] = []
+  @Published var message = "Preview to see which windows would be tiled."
   @Published var busy = false
   @Published var pending = RecoveryRecord()
   @Published var confirmed = false
-  @Published var includeNew = false
   @Published private(set) var automatic = false
+  @Published private(set) var simulated = false
+  /// Failed passes in a row of each app that fails now.
+  private var failing: [ProcessIdentity: Int] = [:]
   private var loop: ObservationLoop?
   private let worker = SerialWorker()
   private let time: any LoopTime
@@ -35,10 +48,9 @@ final class Manager: ObservableObject {
   private let locked: @MainActor () -> Bool
   private let presence: @MainActor (ProcessIdentity) -> Presence
   private let shortcuts: any ShortcutRegistration
-  private var focusStep = 0
   @Published var blocked = false
   private(set) var restoreOnQuit = false
-  @Published var hasPreview = false
+  @Published private(set) var hasPreview = false
   private var lock: Int32 = -1
   private let journal: FileJournal
   private let settings: SettingsFile
@@ -56,7 +68,10 @@ final class Manager: ObservableObject {
     shortcuts: any ShortcutRegistration = Shortcuts(),
     snapshot: @escaping Snapshot = { try Accessibility($0).evidence },
     connect: @escaping Connect = { try Accessibility($0, restoring: $1) },
-    screens: @escaping @MainActor () -> [Display] = { Manager.currentScreens() },
+    running: @escaping @MainActor () -> [AppEntry] = { Desktop.apps() },
+    frontmost: @escaping @MainActor () -> ProcessIdentity? = { Desktop.frontmost() },
+    activate: @escaping @MainActor (ProcessIdentity) -> Void = { Desktop.activate($0) },
+    screens: @escaping @MainActor () -> [Display] = { Desktop.screens() },
     time: any LoopTime = SystemTime(),
     sources: any ObservationSources = SystemSources(),
     held: @escaping @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 },
@@ -65,6 +80,9 @@ final class Manager: ObservableObject {
   ) {
     self.snapshot = snapshot
     self.connect = connect
+    self.running = running
+    self.frontmost = frontmost
+    self.activate = activate
     self.screens = screens
     self.time = time
     self.sources = sources
@@ -112,8 +130,9 @@ final class Manager: ObservableObject {
     do {
       let saved = try settings.load()
       if let saved {
-        axis = saved.axis
+        layout = saved.layout
         gap = saved.gap
+        choice = saved.choice
       }
       savesSettings = true
       if saved == nil { saveSettings() }
@@ -126,105 +145,178 @@ final class Manager: ObservableObject {
 
   private func saveSettings() {
     guard savesSettings else { return }
-    do { try settings.save(SavedSettings(axis: axis, gap: gap)) } catch {
+    do { try settings.save(SavedSettings(layout: layout, gap: gap, choice: choice)) } catch {
       activity.failure("Save settings", error)
     }
   }
 
   private func arrange() {
     saveSettings()
-    loop?.receive(.command)
+    if automatic { loop?.receive(.command) } else if hasPreview { replan() }
   }
 
+  // MARK: Apps
+
   func refreshApps() {
-    apps.removeAll()
-    for app in NSWorkspace.shared.runningApplications
-    where app.activationPolicy == .regular && app != .current {
-      if let key = ProcessIdentity(app), let name = app.localizedName { apps[key] = name }
+    let running = running()
+    guard running != apps else { return }
+    apps = running
+    names.merge(apps.map { ($0.process, $0.name) }) { _, new in new }
+    unnamed = unnamed.filter { process, _ in apps.contains { $0.process == process } }
+  }
+
+  /// Whether an app is, or would be, tiled.
+  func isIncluded(_ app: AppEntry) -> Bool {
+    app.bundle.map { choice[$0] } ?? unnamed[app.process] ?? choice.newApps
+  }
+
+  private var included: [ProcessIdentity] { apps.filter(isIncluded).map(\.process) }
+
+  func include(_ app: AppEntry, _ isIncluded: Bool) {
+    decide(app, isIncluded)
+    choiceChanged()
+  }
+
+  /// Decide about every app in the list, and about those opened later.
+  func includeAll(_ isIncluded: Bool) {
+    for app in apps { decide(app, isIncluded) }
+    choice.newApps = isIncluded
+    choiceChanged()
+  }
+
+  /// Decide about apps opened later. Those in the list stay as they are.
+  func includeNewApps(_ isIncluded: Bool) {
+    for app in apps { decide(app, self.isIncluded(app)) }
+    choice.newApps = isIncluded
+    choiceChanged()
+  }
+
+  private func decide(_ app: AppEntry, _ isIncluded: Bool) {
+    if let bundle = app.bundle {
+      choice[bundle] = isIncluded
+    } else {
+      unnamed[app.process] = isIncluded
     }
-    if let selection, apps[selection] == nil { self.selection = nil }
+  }
+
+  private func choiceChanged() {
+    saveSettings()
+    confirmed = false
+    if automatic { return loop?.receive(.apps) ?? () }
+    guard hasPreview, !simulated else { return }
+    // An app that was excluded so far has not been read yet.
+    if Set(included).isSubset(of: previewed) { replan() } else { preview() }
+  }
+
+  /// Eligible windows of an app, or nil if it was not read.
+  func windowCount(_ process: ProcessIdentity) -> Int? {
+    guard hasPreview || automatic, session.members.contains(process),
+      !unreadable.contains(process)
+    else { return nil }
+    return session.tracker.slots.count { $0.process == process && $0.binding != nil }
+  }
+
+  // MARK: Preview
+
+  private var previewed: Set<ProcessIdentity> {
+    unreadable.union(evidence.map(\.process))
   }
 
   private func reset() {
-    tracker = WindowTracker()
-    layout = Layout()
-    chosen = []
+    session = Automatic()
+    evidence = []
+    unreadable = []
     confirmed = false
-    includeNew = false
     displays = []
     hasPreview = false
-    message = "Preview to inspect the current layout."
+    simulated = false
+    message = "Preview to see which windows would be tiled."
   }
 
-  private static func currentScreens() -> [Display] {
-    let top = NSScreen.screens.first?.frame.maxY ?? 0
-    return NSScreen.screens.compactMap { screen in
-      guard
-        let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-      else { return nil }
-      var area = screen.visibleFrame
-      area.origin.y = top - area.maxY
-      return Display(id: number.uint32Value, area: area)
+  /// Arrange what the preview read, without the apps that were excluded since.
+  private func replan() {
+    let included = Set(included)
+    if !simulated {
+      evidence.removeAll { !included.contains($0.process) }
+      unreadable.formIntersection(included)
+    }
+    do {
+      session = try Automatic(
+        previewing: evidence.map { ($0.process, $0.evidence) }, displays: displays,
+        layout: layout, gap: gap)
+    } catch {
+      activity.failure("Preview", error)
+      hasPreview = false
+      message = "Could not get a complete snapshot. Open Log for details."
     }
   }
 
-  var plan: [Placement] {
-    layout.plan(
-      tracker.slots.filter { chosen.contains($0.id) }, displays: displays, axis: axis, gap: gap)
+  /// Show the layout with synthetic windows. Reads no app.
+  func simulate() {
+    guard !busy, pending.isEmpty, !blocked else { return }
+    reset()
+    activity.record("Simulation requested")
+    let frame = CGRect(x: 40, y: 60, width: 500, height: 400)
+    evidence = (UInt32(1)...3).map { id in
+      let window = WindowSample(id: id, frame: frame.offsetBy(dx: CGFloat(id) * 40, dy: 0))
+      return (
+        ProcessIdentity(pid: -Int32(id), launchedAt: 0),
+        .complete(windows: [window], focused: nil, allowsTabReplacement: false)
+      )
+    }
+    displays = screens()
+    simulated = true
+    hasPreview = true
+    message = "Simulation only. Preview to see real windows."
+    replan()
   }
 
+  /// Read the included apps and show where their windows would go. Moves nothing.
   @discardableResult
   func preview() -> Task<Void, Never>? {
-    guard !busy, pending.isEmpty, !blocked else { return nil }
-    confirmed = false
-    includeNew = false
-    chosen = []
-    hasPreview = false
-    let process = selection
-    let target = process.flatMap { apps[$0] }
+    guard !busy, !automatic, pending.isEmpty, !blocked else { return nil }
+    refreshApps()
+    reset()
+    let processes = included
     let read = snapshot
-    activity.record(process == nil ? "Simulation requested" : "Preview requested")
+    activity.record("Preview requested · \(processes.count) apps")
     busy = true
     return Task {
       defer { finish() }
-      do {
-        let evidence = try await worker.run { () -> Evidence in
-          if let process {
-            return try read(process)
-          }
-          return .complete(
-            windows: (1...3).map {
-              WindowSample(
-                id: UInt32($0), frame: CGRect(x: 40 * $0, y: 60, width: 500, height: 400))
-            }, focused: 1, allowsTabReplacement: true)
+      var results: [(process: ProcessIdentity, result: Result<Evidence, any Error>)] = []
+      for process in processes {
+        let result = await worker.run { Result { try read(process) } }
+        results.append((process, result))
+        guard case .failure(let error) = result else { continue }
+        activity.failure("Preview", target: names[process], error)
+        if (error as? any SessionError)?.endsSession == true {
+          message = "Allow Accessibility in System Settings, then preview again."
+          return
         }
-        let key = process ?? ProcessIdentity(pid: 0, launchedAt: 0)
-        displays = screens()
-        _ = try tracker.observe(
-          cycle: tracker.revision + 1,
-          applications: [(key, evidence)])
-        layout.update(tracker.slots, displays: displays, focused: evidence.focused)
-        hasPreview = true
-        activity.record(
-          ([
-            "Snapshot complete", "\(evidence.windows.count) eligible windows",
-            "\(displays.count) displays",
-          ] + Self.count(evidence.excluded.values)).joined(separator: " · "))
-        if process == nil { chosen = Set(tracker.slots.map(\.id)) }
-        message =
-          process == nil
-          ? "Simulation only. Select an app to manage real windows."
-          : (evidence.windows.isEmpty
-            ? (evidence == .hidden
-              ? "The app is hidden. Show it, then preview again." : "No eligible windows found.")
-            : "Select only disposable windows. Coordinates are in points.")
-      } catch let error as AccessError where error.isPermissionLoss {
-        activity.failure("Preview", target: target, error)
-        message = "Allow Accessibility in System Settings, then preview again."
-      } catch {
-        activity.failure("Preview", target: target, error)
-        message = "Could not get a complete snapshot. Open Log for details."
       }
+      for (process, result) in results {
+        switch result {
+        case .success(let read): evidence.append((process, read))
+        case .failure: unreadable.insert(process)
+        }
+      }
+      displays = screens()
+      hasPreview = true
+      let windows = evidence.reduce(0) { $0 + $1.evidence.windows.count }
+      message =
+        processes.isEmpty
+        ? "No app is included. Turn on the ones to tile."
+        : windows == 0
+          ? "The included apps have no windows to tile now."
+          : "\(windows) window(s) would be moved as shown."
+      if !unreadable.isEmpty {
+        message += " \(unreadable.count) app(s) could not be read. Open Log for details."
+      }
+      activity.record(
+        ([
+          "Snapshot complete", "\(windows) eligible windows", "\(displays.count) displays",
+        ] + Self.count(evidence.flatMap(\.evidence.excluded.values))).joined(separator: " · "))
+      replan()
     }
   }
 
@@ -236,70 +328,7 @@ final class Manager: ObservableObject {
     }
   }
 
-  func tile() {
-    let targets = plan
-    guard let process = selection, hasPreview, confirmed, !busy, !blocked, pending.isEmpty,
-      !targets.isEmpty, targets.count == chosen.count
-    else { return }
-    guard displays == screens(),
-      targets.allSatisfy({ item in displays.contains { $0.area.intersects(item.window.frame) } })
-    else {
-      activity.record("Tile cancelled — display or window geometry changed", isError: true)
-      message = "Displays changed. Preview again."
-      confirmed = false
-      return
-    }
-    let target = apps[process]
-    activity.record("Tile once · \(targets.count) windows")
-    busy = true
-    restoreOnQuit = true
-    hasPreview = false
-    confirmed = false
-    let batch = MoveBatch(
-      targets.map { Move(process: process, window: $0.window, target: $0.target) },
-      displays: displays)
-    let journal = journal
-    let connect = connect
-    let lease = PassLease()
-    sources.start(process) { event in
-      switch event {
-      case .displays, .sleep, .locked: lease.revoke()
-      case .changed, .command, .wake, .unlocked, .notifications: break
-      }
-    }
-    Task {
-      var interrupted = false
-      do {
-        let results = try await worker.run {
-          try batch.apply(connect: { try connect($0, false) }, journal: journal, lease: lease)
-        }
-        // The change may be visible here before its event arrives.
-        guard batch.displays == screens() else { throw Superseded() }
-        let refused = results.filter(\.refused).count
-        activity.record(
-          "Tile once completed" + (refused == 0 ? "" : " · \(refused) kept another size"))
-        message =
-          refused == 0
-          ? "Tiled. Restore before changing the layout."
-          : "Tiled, but \(refused) window(s) kept another size and may overlap. Restore before changing the layout."
-      } catch is Superseded {
-        interrupted = true
-        activity.record("Tile once stopped — displays changed, sleep or lock", isError: true)
-        message = Self.interruption
-      } catch {
-        activity.failure("Tile once", target: target, error)
-        message = "Could not tile all windows. Preview again."
-      }
-      sources.stop()
-      reload()
-      if pending.isEmpty { chosen = [] }
-      // What it moved is restored with the displays as they are now.
-      restoreOrFinish(interrupted ? Self.interruption : nil)
-    }
-  }
-
-  private static let interruption =
-    "Tiling stopped because the displays changed, or the Mac slept or was locked."
+  // MARK: Recovery
 
   /// End an operation that may leave windows to restore. A quit restores them itself.
   private func restoreOrFinish(_ reason: String?) {
@@ -340,7 +369,7 @@ final class Manager: ObservableObject {
             record, displays: screens, connect: { try connect($0, true) }, journal: journal)
         }
         for left in unrestored {
-          activity.failure("Restore", target: apps[left.process], left.error)
+          activity.failure("Restore", target: names[left.process], left.error)
         }
         if unrestored.isEmpty { activity.record("Original frames restored") }
         message = Self.outcome(unrestored.map(\.error), reason: reason)
@@ -349,7 +378,6 @@ final class Manager: ObservableObject {
         message = Self.incomplete
       }
       reload()
-      chosen = []
       confirmed = false
     }
   }
@@ -401,31 +429,23 @@ final class Manager: ObservableObject {
   }
 }
 
-/// Whether a process launch still exists. Its entries may be dropped only if it certainly does not.
-enum Presence: Sendable {
-  case running, exited, unknown
-
-  @MainActor
-  init(_ process: ProcessIdentity) {
-    if let app = NSRunningApplication(processIdentifier: process.pid) {
-      // Another launch can reuse the PID.
-      let identity = ProcessIdentity(app)
-      self = identity == nil || identity == process ? .running : .exited
-    } else {
-      self = kill(process.pid, 0) == -1 && errno == ESRCH ? .exited : .unknown
-    }
-  }
-}
+// MARK: Automatic tiling
 
 extension Manager {
   var canStart: Bool {
-    let eligible = Set(tracker.slots.filter { $0.binding != nil }.map(\.id))
-    return selection != nil && !busy && !blocked && pending.isEmpty && hasPreview && confirmed
-      && includeNew && !eligible.isEmpty && eligible == chosen && plan.count == eligible.count
+    !busy && !blocked && !automatic && pending.isEmpty && hasPreview && !simulated && confirmed
+      && !included.isEmpty && previewed == Set(included)
   }
 
   func startAutomatic() {
-    guard canStart, let process = selection else { return }
+    guard canStart else { return }
+    refreshApps()
+    guard previewed == Set(included) else {
+      activity.record("Start cancelled — the running apps changed", isError: true)
+      preview()
+      message = "The running apps changed. Check the list and confirm again."
+      return
+    }
     guard shortcuts.start({ [weak self] in self?.handle($0) }) else {
       activity.record(
         shortcuts.failureDetail ?? "Global shortcut registration failed", isError: true)
@@ -436,30 +456,29 @@ extension Manager {
     busy = true
     restoreOnQuit = true
     confirmed = false
-    includeNew = false
-    focusStep = 0
+    failing = [:]
     message = "Automatic tiling is on."
-    activity.record(message)
+    activity.record("Automatic tiling is on · \(included.count) apps")
     loop = ObservationLoop(
-      engine: Automatic(process: process, tracker: tracker, layout: layout),
-      journal: journal, connect: connect, worker: worker, time: time, sources: sources,
-      screens: screens, held: held, locked: locked,
+      engine: session, journal: journal, connect: connect, worker: worker, time: time,
+      sources: sources, screens: screens, held: held, locked: locked, presence: presence,
       request: { [weak self] in
         guard let self else { return nil }
-        defer { focusStep = 0 }
-        return .init(axis: axis, gap: gap, direction: focusStep)
+        refreshApps()
+        return .init(layout: layout, gap: gap, apps: included, frontmost: frontmost())
       },
-      report: { [weak self] in self?.handle($0, for: process) })
+      report: { [weak self] in self?.handle($0) })
   }
 
   func handle(_ command: Shortcut) {
     guard automatic else { return }
     activity.record("Shortcut · \(command)")
     switch command {
-    case .previous, .next:
-      focusStep += command == .next ? 1 : -1
-      loop?.receive(.command)
-    case .flip: axis = axis == .columns ? .rows : .columns
+    case .previous: loop?.focus(by: -1)
+    case .next: loop?.focus(by: 1)
+    case .flip:
+      let all = TileLayout.allCases
+      layout = all[((all.firstIndex(of: layout) ?? 0) + 1) % all.count]
     case .increase: gap = min(SavedSettings.gaps.upperBound, gap + 2)
     case .decrease: gap = max(SavedSettings.gaps.lowerBound, gap - 2)
     case .stop: stopAutomatic()
@@ -473,44 +492,68 @@ extension Manager {
     message = "Stopping automatic tiling…"
   }
 
-  private func handle(_ report: ObservationLoop.Report, for process: ProcessIdentity) {
-    let target = apps[process]
+  private func handle(_ report: ObservationLoop.Report) {
     switch report {
-    case .update(let update):
-      let plan = update.engine.plan
-      if update.changed {
-        activity.record(
-          "Reflow · \(plan.count) windows · \(update.request.axis.rawValue) · gap \(Int(update.request.gap)) pt"
-        )
-      }
-      if let failure = update.focusFailure {
-        activity.failure("Focus", target: target, failure)
-      } else if update.request.direction != 0,
-        let app = NSRunningApplication(processIdentifier: process.pid),
-        ProcessIdentity(app) == process
-      {
-        app.activate(options: [])
-      }
-      let aside = Self.count(update.engine.tracker.slots.compactMap(\.exclusion))
-      if aside != Self.count(tracker.slots.compactMap(\.exclusion)) {
-        activity.record(
-          aside.isEmpty
-            ? "No managed windows set aside" : "Set aside · " + aside.joined(separator: " · "))
-      }
-      tracker = update.engine.tracker
-      layout = update.engine.layout
-      chosen = Set(tracker.slots.map(\.id))
-      displays = update.displays
-      message = "Automatic tiling · \(plan.count) windows"
-    case .retry(let attempt, let error, let request):
-      focusStep += request.direction
-      activity.failure(
-        "Automatic snapshot \(attempt)/\(ObservationSchedule.attempts)", target: target, error)
-      message = "Waiting for a complete window snapshot…"
-    case .failure(let error): activity.failure("Automatic tiling", target: target, error)
-    case .polling:
-      activity.record("Some window notifications are unavailable. Checking for changes more often.")
+    case .update(let update): show(update)
+    case .failure(let error): activity.failure("Automatic tiling", error)
+    case .polling(let process):
+      activity.record(
+        "Some window notifications of \(name(process)) are unavailable. Checking it more often.")
     case .ended(let end): endAutomatic(end)
+    }
+  }
+
+  private func name(_ process: ProcessIdentity) -> String { names[process] ?? "an app" }
+
+  private func show(_ update: ObservationLoop.Update) {
+    let plan = update.engine.plan
+    let report = update.report
+    if update.changed {
+      activity.record(
+        "Reflow · \(plan.count) windows · \(update.request.layout.name) · gap \(Int(update.request.gap)) pt"
+      )
+    }
+    if let process = report.focused { activate(process) }
+    if let failure = report.focusFailure { activity.failure("Focus", failure) }
+    // A failing app is retried for as long as it runs, so only the first times are news.
+    for (process, attempt) in update.failures.sorted(by: { $0.key.pid < $1.key.pid }) {
+      guard attempt > 0, let error = report.failures[process] else { continue }
+      failing[process] = attempt
+      if attempt <= 4 {
+        activity.failure("Automatic tiling, attempt \(attempt)", target: names[process], error)
+      }
+    }
+    for process in report.read where report.failures[process] == nil {
+      if failing.removeValue(forKey: process) != nil {
+        activity.record("\(name(process)) can be tiled again")
+      }
+    }
+    for (process, error) in report.setAside {
+      failing[process] = nil
+      activity.failure(
+        "Stopped tiling this app after repeated failures", target: names[process], error)
+    }
+    for left in report.unrestored {
+      activity.failure("Restore", target: names[left.process], left.error)
+    }
+    for process in session.members.subtracting(update.engine.members)
+    where report.setAside[process] == nil {
+      failing[process] = nil
+      activity.record("\(name(process)) is no longer tiled")
+    }
+    let aside = Self.count(update.engine.tracker.slots.compactMap(\.exclusion))
+    if aside != Self.count(session.tracker.slots.compactMap(\.exclusion)) {
+      activity.record(
+        aside.isEmpty
+          ? "No managed windows set aside" : "Set aside · " + aside.joined(separator: " · "))
+    }
+    session = update.engine
+    displays = update.displays
+    unreadable = Set(failing.keys)
+    message = "Automatic tiling · \(plan.count) windows · \(session.members.count) apps"
+    if !failing.isEmpty { message += " · \(failing.count) not responding" }
+    if !session.setAside.isEmpty {
+      message += " · \(session.setAside.count) set aside after failed moves"
     }
   }
 
@@ -518,20 +561,26 @@ extension Manager {
     let reason =
       switch end {
       case .stopped: "Automatic tiling stopped."
-      case .incomplete: "Automatic tiling stopped after repeated incomplete reads."
-      case .exited: "The selected app exited."
       case .denied: "Automatic tiling stopped because Accessibility access was lost."
-      case .failed:
-        "Automatic tiling stopped. Check Accessibility and window size constraints."
+      case .failed: "Automatic tiling stopped because the recovery file could not be used."
       }
     shortcuts.stop()
     loop = nil
     automatic = false
-    hasPreview = false
-    chosen = []
+    reset()
     reload()
     activity.record(reason)
     message = reason
     restoreOrFinish(reason)
+  }
+}
+
+extension TileLayout {
+  var name: String {
+    switch self {
+    case .dwindle: "Dwindle"
+    case .columns: "Columns"
+    case .rows: "Rows"
+    }
   }
 }

@@ -1,0 +1,58 @@
+import CoreGraphics
+import SpacegauchoCore
+
+@testable import Spacegaucho
+
+/// The app of `Fake`, `Worker` and `AutomaticSession`.
+let fakeApp = ProcessIdentity(pid: 73, launchedAt: 99)
+
+/// A backend together with what a read of it reports.
+struct Listed: WindowConnection {
+  let backend: any WindowBackend
+  let evidence: Evidence
+  func exclusion(_ id: UInt32) throws -> Exclusion? { try backend.exclusion(id) }
+  func frame(_ id: UInt32) throws -> CGRect { try backend.frame(id) }
+  func move(_ id: UInt32, to frame: CGRect) throws { try backend.move(id, to: frame) }
+  func raise(_ id: UInt32) throws {}
+}
+
+extension Automatic {
+  /// One pass of a session with a single app. Throws what went wrong with it. Without a time, every
+  /// call is far enough from the last one to count.
+  @discardableResult
+  mutating func reflow(
+    _ evidence: Evidence, of process: ProcessIdentity = fakeApp, displays: [Display],
+    layout: TileLayout = .columns, gap: CGFloat, backend: any WindowBackend, journal: any Journal,
+    at time: Duration? = nil
+  ) throws -> Report {
+    let now = time ?? .seconds(10) * Int(tracker.revision)
+    var report = Report()
+    try run(
+      Request(displays: displays, layout: layout, gap: gap, apps: [process], frontmost: process),
+      journal: journal, lease: PassLease(), time: { now }, report: &report,
+      open: { _, _ in Listed(backend: backend, evidence: evidence) })
+    if let error = report.failures[process] { throw error }
+    return report
+  }
+
+  /// A read in which every window is eligible.
+  @discardableResult
+  mutating func reflow(
+    windows: [WindowSample], focused: UInt32?, displays: [Display], layout: TileLayout = .columns,
+    gap: CGFloat, backend: any WindowBackend, journal: any Journal
+  ) throws -> Report {
+    try reflow(
+      .complete(windows: windows, focused: focused, allowsTabReplacement: true),
+      displays: displays, layout: layout, gap: gap, backend: backend, journal: journal)
+  }
+
+  /// Every slot in display and tree order, whether or not its window can be shown.
+  var order: [Int] {
+    arrangement.tilings.sorted { $0.key < $1.key }.flatMap(\.value.tree.slots)
+  }
+}
+
+extension Manager {
+  var tracker: WindowTracker { session.tracker }
+  var plan: [Placement] { session.plan }
+}

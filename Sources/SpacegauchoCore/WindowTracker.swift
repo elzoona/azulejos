@@ -50,7 +50,7 @@ public enum Evidence: Equatable, Sendable {
 public struct Slot: Identifiable, Equatable, Sendable {
   public let id: Int
   public let process: ProcessIdentity
-  /// Where the window was when it was last eligible.
+  /// Where the window was when it was last eligible, or where it was put since.
   public fileprivate(set) var lastSeen: WindowSample
   /// Why the window was last not eligible. The slot keeps its identity, order and home meanwhile.
   public fileprivate(set) var exclusion: Exclusion?
@@ -118,8 +118,24 @@ public struct WindowTracker: Sendable {
     tolerance = frameTolerance
   }
 
-  /// Whether another read soon can decide something.
-  public var isSettling: Bool { !arrivals.isEmpty || slots.contains(where: \.isSettling) }
+  /// Whether another read of an app soon can decide something.
+  public func isSettling(_ process: ProcessIdentity) -> Bool {
+    arrivals[process] != nil || slots.contains { $0.process == process && $0.isSettling }
+  }
+
+  /// A confirmed write changed a window's frame. The next tab of that window appears there.
+  mutating func moved(_ window: UInt32, of process: ProcessIdentity, to frame: CGRect) {
+    for index in slots.indices
+    where slots[index].process == process && slots[index].lastSeen.id == window {
+      slots[index].lastSeen = WindowSample(id: window, frame: frame)
+    }
+  }
+
+  /// The app exited or is no longer managed.
+  mutating func forget(_ process: ProcessIdentity) {
+    slots.removeAll { $0.process == process }
+    arrivals[process] = nil
+  }
 
   /// Give every missing slot a full settle period from `now`, for example after the Mac wakes.
   public mutating func restartSettling(at now: Duration) {
@@ -143,7 +159,7 @@ public struct WindowTracker: Sendable {
   /// Observations arrive in discovery order. Reject stale cycles and malformed batches atomically.
   /// Pass the time the read took as `during`. Without it every complete miss counts.
   public mutating func observe(
-    cycle: UInt64, applications: [(ProcessIdentity, Evidence)], intendedFrames: [Int: CGRect] = [:],
+    cycle: UInt64, applications: [(ProcessIdentity, Evidence)],
     during read: ClosedRange<Duration>? = nil
   ) throws
     -> [Change]
@@ -181,7 +197,7 @@ public struct WindowTracker: Sendable {
       }
       changes += next.reconcile(
         process, windows, excluded: excluded, existing: existing,
-        focused: allowsTabs ? focused : nil, intendedFrames: intendedFrames, during: read)
+        focused: allowsTabs ? focused : nil, during: read)
     }
     next.revision = cycle
     self = next
@@ -190,8 +206,7 @@ public struct WindowTracker: Sendable {
 
   private mutating func reconcile(
     _ process: ProcessIdentity, _ windows: [WindowSample], excluded: [UInt32: Exclusion],
-    existing: Set<UInt32>, focused: UInt32?, intendedFrames: [Int: CGRect],
-    during read: ClosedRange<Duration>?
+    existing: Set<UInt32>, focused: UInt32?, during read: ClosedRange<Duration>?
   ) -> [Change] {
     // Accessibility lists only the current Space. When no eligible window is listed, those that the
     // window server still knows may be on another one. The first listed window ends the doubt.
@@ -217,7 +232,7 @@ public struct WindowTracker: Sendable {
 
     if missing.count == 1, let index = missing.first, available.count == 1,
       let candidate = available.values.first, candidate.id == focused,
-      matches(intendedFrames[slots[index].id] ?? slots[index].lastSeen.frame, candidate.frame)
+      matches(slots[index].lastSeen.frame, candidate.frame)
     {
       let previous = slots[index].lastSeen.id
       slots[index].found(candidate)

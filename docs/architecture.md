@@ -1,12 +1,12 @@
 # Swift preview architecture
 
-The root Swift package has two products. SpacegauchoCore provides the deterministic tracker, layout planner and move batches with an injectable recovery journal. Spacegaucho hosts the AppKit lifecycle and SwiftUI controls. The disposable Test Windows app is built separately by `scripts/build-preview`. Neither app depends on the Rust reference.
+The root Swift package has two products. SpacegauchoCore provides the deterministic tracker, layouts, the automatic session and move batches with an injectable recovery journal. Spacegaucho hosts the AppKit lifecycle and SwiftUI controls. The disposable Test Windows app is built separately by `scripts/build-preview`. Neither app depends on the Rust reference.
 
 ## Snapshot and layout
 
-Simulation uses three synthetic samples. Live previews read a single selected process on a background worker. The host takes its display snapshot on the main actor and converts visible frames to Accessibility coordinates using the primary screen's upper edge. AX objects stay within one synchronous worker operation. [Excluded windows](#excluded-windows) lists which windows are eligible. The adapter dynamically resolves the private `_AXUIElementGetWindow` symbol and fails closed when unavailable.
+Simulation uses three synthetic apps. Live previews read every included app, one after another, on a background worker. An app that is not included is never read. The host takes its display snapshot on the main actor and converts visible frames to Accessibility coordinates using the primary screen's upper edge. AX objects stay within one synchronous worker operation. [Excluded windows](#excluded-windows) lists which windows are eligible. The adapter dynamically resolves the private `_AXUIElementGetWindow` symbol and fails closed when unavailable.
 
-Process identity combines PID and launch time. The [Ghostty replay](../Tests/Fixtures/ghostty-tab-replacement.json) exercises a physical ID change within one slot. A unique missing slot can transfer to a unique focused candidate at matching geometry when tab matching is enabled. Incomplete observations do not advance retirement. The fourth complete miss retires a missing slot. During automatic tiling a miss counts only when its read starts at least 400 ms after the last counted one ended, so frequent reads cannot shorten this period. An explicit process termination retires its slots immediately. The host takes snapshots on demand or in a serialized loop during automatic tiling. It resets its model when the selected process changes.
+Process identity combines PID and launch time. The [Ghostty replay](../Tests/Fixtures/ghostty-tab-replacement.json) exercises a physical ID change within one slot. A unique missing slot can transfer to a unique focused candidate at matching geometry when tab matching is enabled. Incomplete observations do not advance retirement. The fourth complete miss retires a missing slot. During automatic tiling a miss counts only when its read starts at least 400 ms after the last counted one ended, so frequent reads cannot shorten this period. An explicit process termination retires its slots immediately. The host takes snapshots on demand or in a serialized loop during automatic tiling.
 
 A new window that appears exactly on a managed one waits 400 ms, because an app can list both tabs for a moment while it changes them. If the managed window leaves, the new one is its tab. If both stay, it gets its own slot. This also delays a real new window that opens at the same frame.
 
@@ -14,7 +14,7 @@ A window ID that returns within the settle period of the same process launch is 
 
 ## Excluded windows
 
-`Exclusion.classify` in the core is the only eligibility rule. The adapter reads the attributes and reports every window it can identify as eligible with a frame or excluded with a reason. A window that cannot be read fails the whole read, so it is never taken for closed or excluded. After four failed reads the session ends, as before.
+`Exclusion.classify` in the core is the only eligibility rule. The adapter reads the attributes and reports every window it can identify as eligible with a frame or excluded with a reason. A window that cannot be read fails the read of its app, so it is never taken for closed or excluded.
 
 | Reason | Source | Siblings |
 | --- | --- | --- |
@@ -25,33 +25,102 @@ A window ID that returns within the settle period of the same process launch is 
 | Modal | `AXModal` | Stay |
 | Fixed | Position or size cannot be set | Stay |
 
-A window that was never managed gets no slot, so dialogs do not disturb the tiles. A managed window that becomes excluded keeps its slot, order, weight, home display and first original. For the last three reasons it is still visible in its tile, so siblings filling that space would cover it.
+A window that was never managed gets no slot, so dialogs do not disturb the tiles. A managed window that becomes excluded keeps its slot, its place in the tree, home display and first original. For the last three reasons it is still visible in its tile, so siblings filling that space would cover it.
 
 The slot lasts as long as the window does, with no time limit. If the window then leaves every list, the usual settle period confirms the close. Accessibility lists only the current Space, so the adapter also asks the window server which windows exist (`CGWindowListCopyWindowInfo`, IDs, owners and levels only). It includes background tabs and closed windows that an app keeps, so it cannot prove a window is open. It is used in two cases: a hidden, minimized or fullscreen window that is not listed is kept, and when no eligible window is listed at all, no slot counts a miss. A window that an app keeps after closing it can therefore hold an unseen slot until another window appears. Windows split across several desktops still lose their slots after the settle period, which is W3.
 
-Excluded windows are never written. The state is read again before each write. If a window becomes excluded during a pass, the pass stops, counts as an incomplete read and runs again. Restoration skips excluded windows, keeps their entries and says so. It never unminimizes a window or leaves fullscreen. The Activity Log records a count per reason.
+Excluded windows are never written. The state is read again before each write. If a window becomes excluded during a pass, the writes to its app in that pass are undone and the app is read again soon. Restoration skips excluded windows, keeps their entries and says so. It never unminimizes a window or leaves fullscreen. The Activity Log records a count per reason.
 
 Known limits: a tab selected while its group is fullscreen returns as a new tile at the end. Browser popups that present themselves as standard windows are tiled until there are app rules (U1).
 
-The planner assigns each slot to the display with the greatest initial overlap. If that display disappears, it temporarily uses an available display and retains the home assignment. Tab replacement preserves slot order, weight and focus intent. Each display splits its usable area independently, including outer and inner gaps. The UI uses equal weights. The previous and next shortcuts choose a bound window in display and slot order, request AXRaise on the worker and activate the selected process on the main actor.
+A window outside every display that was never managed is ignored, because apps keep helper windows there.
+
+## Layout
+
+`Arrangement` keeps one requested [Tiling](../Sources/SpacegauchoCore/Tiling.swift) for each home display. A Tiling is a [split tree](../Sources/SpacegauchoCore/LayoutTree.swift) of slot IDs with learned minimum sizes beside it. The tree never sees windows, processes or displays. It holds every slot of its display, even while the window is minimized or the display is disconnected.
+
+What is on screen is derived from the requested trees and never written back. Slots that are set aside are left out. Slots whose home display is away follow the tiles of another display. So a window that returns finds its place, and a display that returns finds its tree. A slot's home is the display with the greatest overlap when the slot is new. macOS can give a reconnected display another ID, so the host maps display UUIDs to the first ID it saw.
+
+A new window goes beside the tile that had focus last on its display. If the new window itself has the focus, the one before it counts. Changing the layout rebuilds every tree in its current order. Dwindle is the default. These rules come from the Rust app:
+
+| Rule | Reason in the reference |
+| --- | --- |
+| Dwindle splits the focused tile along its longer side, using the frame it shows, not the one requested | #410 |
+| Splits that Dwindle chose are marked and may turn when their container changes shape. Splits the user made never turn | `auto_axis` |
+| A tile left alone in a split that the user made keeps that direction for the next window | #611 |
+| Columns and rows insert beside the focused tile as equal siblings | Columns layout |
+| Removing a tile gives its space to its siblings and collapses single-child splits | `retain.rs` |
+| A size the app refuses becomes the minimum of that window. Siblings give up what they can spare | #413, #492 |
+| A minimum is capped at the usable area, or it could never fit | `minimums.rs` |
+
+Frames are whole points and neighbors share exact seams. The sum of tiles and gaps equals the usable area. If minimums cannot all fit, windows stay reachable: every tile keeps its top-left corner on its display.
+
+### Refused sizes
+
+After each readback the session learns sizes larger than asked, arranges again and writes what changed. A pass does this at most `max(3, tiles + 1)` times, because each round can reveal the minimum of another window. Minimums are cleared when the displays change.
+
+`Answers` remembers what each window did with its last frame, so no window is written forever:
+
+| Case | Answer |
+| --- | --- |
+| The app keeps another size | Accepted for this target. It is not written again until the target changes |
+| A terminal rounds up to its character grid, by at most 40 points | Learned, but never a reason to stack tiles. A small overlap is better |
+| The size changes within a second, at the same position | A late answer. It is learned and not fought |
+| A window from another display arrives smaller than asked | macOS may have limited it to the old display's height (#428). It is asked again after 400 ms |
+| A window leaves its frame again after three writes in quick succession | It is left alone until five seconds pass without a write |
 
 ## Activity Log
 
-The manager sends events to a bounded main-actor log shared with a separate SwiftUI window. Failures name the selected app when known. AX failures retain the call name, requested attribute, symbolic status and raw code. The log excludes observed values, process and window IDs, paths and arbitrary error descriptions. Restore attempts all remaining windows and saves unresolved entries before surfacing the first failure. Only an explicit copy action writes to the clipboard.
+The manager sends events to a bounded main-actor log shared with a separate SwiftUI window. Failures name the app when known. A failing app is logged for its first four attempts and when it can be tiled again. AX failures retain the call name, requested attribute, symbolic status and raw code. The log excludes observed values, process and window IDs, paths and arbitrary error descriptions. Restore attempts all remaining windows and saves unresolved entries before surfacing the first failure. Only an explicit copy action writes to the clipboard.
 
 ## Automatic sessions
 
-The host requires explicit consent for all eligible windows of one process launch. It registers six Carbon hotkeys as a group before starting. A registration failure releases any partial registrations. No Dock shortcuts are disabled. The [shortcut table](../README.md#automatic-tiling-and-shortcuts) lists the bindings.
+`Automatic` in the core is the session of any number of processes. `Automatic.run` is one pass. The host requires explicit consent for the set of apps on screen. If the running apps changed since the preview, it shows the list again instead of starting. It registers six Carbon hotkeys as a group before starting. A registration failure releases any partial registrations. No Dock shortcuts are disabled. The [shortcut table](../README.md#automatic-tiling-and-shortcuts) lists the bindings.
 
-Each pass observes and reconciles the process on a worker, compares the proposed layout with current geometry and writes only changed frames. [Observation loop](#observation-loop) describes when passes run. New windows join the layout and missing slots retain their space through the settle period. The planner retains the last target for native-tab matching even across missing observations.
+### Which apps
 
-The journal keeps each window's first pre-tiling frame across reflows. Newly managed windows are added before movement. A confirmed tab replacement carries the original frame to the new physical ID. A window that first appears exactly in a tile, such as the tab left behind when another is dragged out, takes that tile's original, because its own frame is one the manager wrote. Closed, minimized, hidden and fullscreen windows can leave pending recovery entries. Show the window and retry, or clear obsolete entries only after the original app exits. Stop, quit, app exit, lost Accessibility access, four consecutive incomplete observations, a failed move or a refused size end the session and trigger restoration. A read that fails before any move, or a window that moves during the read, is an incomplete observation and is retried after 400 ms. Once a pass has moved a window, any failure counts as a failed move, including a failed readback. The engine reports a refused size as a result, and the host ends the session, because the layout cannot use minimum sizes yet. This changes with T2. A refused focus change is logged and does not end the session. Without Accessibility access restoration fails, the journal stays, and the message asks for access before a retry.
+Every regular app can be included, except this app and other copies of it. `AppChoice` holds the user's decisions by bundle identifier and whether undecided apps are included. An app without a bundle identifier can only be excluded until it exits. Every pass compares the running apps with the managed ones:
+
+| Change | Effect |
+| --- | --- |
+| Included app launches | It is read at once and its windows join the layout |
+| Managed app exits | Its slots and saved originals are dropped at once. Only a confirmed exit counts |
+| Managed app is excluded | Its windows are restored and it is never read or written again. Windows that cannot be restored keep their originals until the session ends |
+| App relaunches | A new process identity with new slots |
+
+### One pass
+
+1. Check that the record on disk names only apps of this session. Handle exits and released apps.
+2. Read each due app through its own connection. A failure concerns only that app.
+3. Save what the read says about originals before anything else, so that the tracker and the record always name the same windows.
+4. Arrange. An app whose window has to move but that was not due is read now, and then everything is arranged again. No app is written without a read in the same pass.
+5. Write one [move batch](#move-batches) for each app, all under one lease. Learn refused sizes and repeat from step 4.
+6. Raise a window if a focus shortcut was pressed. Tiles of apps that do not answer are skipped.
+
+### Failures
+
+| Failure | Effect |
+| --- | --- |
+| A read fails, or a window changed before the first write | The app keeps its slots and tiles and is not written. It is tried again after 400 ms, then after twice as long each time, up to 30 s |
+| A move fails, including its readback | The batch puts the windows of that app back. It is retried like a failed read. After three failed batches in a row the app is set aside: its windows are restored, the others take the space, and it is left alone until it is turned off and on or relaunched |
+| A window is minimized or made fullscreen during the batch | The batch is undone and tried again. It does not count toward the three |
+| Accessibility access is lost, or the recovery record cannot be read or saved | The session ends, because nothing may be moved any more |
+
+One app must not end the session of the others, and it must not be written forever either. Three attempts cover an app that is busy for a moment. Setting it aside leaves its windows where the user had them.
+
+### Originals
+
+The journal keeps each window's first pre-tiling frame across reflows. A confirmed tab replacement carries the original frame to the new physical ID. A window that first appears exactly in a tile, such as the tab left behind when another is dragged out, takes that tile's original, because its own frame is one the manager wrote. An entry is dropped when its slot retired after the settle period and the window server does not know the window either. A window that its app keeps after closing it, as many apps do, keeps its entry. Then restoration stays incomplete until the window is shown again or the app exits.
+
+Stop, quit and lost Accessibility access end the session and trigger restoration. Without access restoration fails, the journal stays, and the message asks for access before a retry. A refused focus change is logged and does not end the session.
 
 ## Observation loop
 
-`ObservationSchedule` in the core decides when a pass runs and whether its result counts. It takes events, times and outcomes as values. `ObservationLoop` drives it on the main actor. `Manager` keeps consent, shortcuts, UI state and restoration. Passes, restores, previews and one-time tiling share one serial worker queue.
+`ObservationSchedule` in the core decides when a pass runs and whether its result counts. It takes events, times and outcomes as values. `ObservationLoop` drives it on the main actor. `Manager` keeps consent, the choice of apps, shortcuts, UI state and restoration. Passes, restores and previews share one serial worker queue.
 
-Events only request a pass. They come from window notifications, app hide, unhide, activation and exit, display changes, and sleep and wake. An `AXObserver` runs on its own thread, which owns every handle it uses. If any notification cannot be registered the session continues with faster polling.
+Events only request a pass. They come from window notifications, app launch, exit, hide, unhide and activation, Space and display changes, and sleep and wake. All `AXObserver`s run on one thread, which owns every handle they use. It adds and removes them as apps come and go. An app that hangs during registration blocks that thread for its 500 ms timeout, so registration gives up at the first failure and is repeated after 500 ms, then after twice as long each time, up to a minute. Meanwhile that app is polled faster.
+
+An event reads only its app. This is safe because no app is written without a read in the same pass, and because every app is read again after a while without any event. That poll is stretched so that polling costs at most four reads a second: with 40 idle apps each one is read about every 10 s, at most eight in a pass.
 
 | Timing | Value | Reason |
 | --- | --- | --- |
@@ -59,14 +128,15 @@ Events only request a pass. They come from window notifications, app hide, unhid
 | Burst limit | 200 ms | Constant events cannot postpone a pass |
 | Rest after a pass | 200 ms | Constant events cause at most five passes a second |
 | Rest after a write | 400 ms | Our own writes send events. They cause one confirming pass, and an app that resists its frame is written no faster than by polling |
-| Retry, settling, or missing notifications | 400 ms | The original polling interval, which the settle period and the four read attempts depend on |
-| Fallback poll | 2 s | Finds changes whose notification was lost, at a fifth of the previous idle cost |
+| Settling or missing notifications | 400 ms | The settle period depends on it. Without notifications it grows by 250 ms for each such app after the first |
+| Retry | 400 ms, doubling to 30 s | A hung app costs one timeout for each try |
+| Fallback poll | 2 s, or 250 ms for each app if that is longer | Finds changes whose notification was lost, at a fifth of the previous idle cost |
 | Display settling | 500 ms, at most 2 s | Displays disappear and return in steps |
 | Held mouse button or no display | 100 ms | Checks again soon after release |
 
-Shortcuts and settings changes skip the quiet period and both rests, but not a retry delay or display settling.
+Shortcuts and settings changes skip the quiet period and both rests, but not display settling. They do not bring forward the retry of an app that failed.
 
-Each pass has a generation and a lease. Stop, a display change, sleep and wake make the pass stale and revoke its lease. The worker checks the lease before it saves the journal and before every move, so at most the move under way completes. A stale result is never committed. Frames it already changed keep their journal entries. The next pass starts from the last committed layout, plus the window identities and written frames that the stale pass left behind. Without them, a tab change before the next pass would look like a new window whose original is our own tile. Missing windows get a new settle period. The host also compares displays when a pass returns, in case the change event is late. No pass runs during sleep. After wake the first pass waits for displays to settle, reads everything again and gives missing windows a new settle period.
+Each pass has a generation and a lease. Stop, a display change, sleep and wake make the pass stale and revoke its lease. The worker checks the lease before it saves the journal and before every move, so at most the move under way completes. A stale result is never committed. Frames it already changed keep their journal entries. The next pass starts from the last committed layout, plus the window identities, written frames and released apps that the stale pass left behind. A focus step that was not carried out is kept for the next pass. Without them, a tab change before the next pass would look like a new window whose original is our own tile. Missing windows get a new settle period. The host also compares displays when a pass returns, in case the change event is late. No pass runs during sleep. After wake the first pass waits for displays to settle, reads everything again and gives missing windows a new settle period.
 
 No pass runs while the session is locked either, because reads then complete and list nothing. The host checks before and after every pass, and every 2 s while locked, so it also covers a session that starts or a Mac that wakes while locked, and a dark wake. After unlocking it waits like after a wake. `SessionState` treats any of these as locked:
 
@@ -83,17 +153,17 @@ The `com.apple.screenIsLocked` and `com.apple.screenIsUnlocked` distributed noti
 
 ### Move batches
 
-`MoveBatch` moves windows of any number of processes under one lease and one display snapshot. The host still gives it one process. One-time tiling uses it. An automatic session writes in `Automatic.reflow`, which follows the same rules for its single process but leaves restoration to the host.
+`MoveBatch` moves windows of any number of processes under one lease and one display snapshot. Every write of a session goes through it. A pass uses one batch for each process, because a batch is undone as a whole and a failing app should lose only its own changes. If windows of two apps swap places they overlap for a moment, which is harmless. A batch across processes is for actions that must happen together, such as a workspace switch.
 
-1. The record on disk must be the one the caller names, which is empty for one-time tiling. Anything else is unresolved recovery.
-2. Every process is opened by its exact launch. Every window must still be listed, eligible and at its planned frame. That frame and the target must be on a display of the snapshot. Any mismatch cancels the batch before the first save.
+1. The record on disk must be the one the caller names, which holds what the session saved so far. Anything else is unresolved recovery.
+2. Every process is opened by its exact launch. Every window must still be listed, eligible and at its planned frame. The target must be on a display of the snapshot, and so must that frame unless its original is already saved. Any mismatch cancels the batch before the first save.
 3. The originals of all windows that will move are saved at once. A window that already has an entry keeps it. A window already at its target is neither saved nor written.
 4. Each window is checked for an exclusion, written after a lease check, and read back.
 5. On failure, the batch puts each window it wrote back where it found it. It retires only the entries it added, and only for windows that were confirmed or never written.
 
-A size that the app refuses is a `MoveResult` with the actual frame. One-time tiling keeps it and says how many windows have another size. A window at another position, or one that cannot be read back, is a failure. The frame is read once, directly after the write, so an app that resizes with a delay can report a frame that is not final.
+A size that the app refuses is a `MoveResult` with the actual frame. A window more than 2 points from its position, or one that cannot be read back, is a failure. The frame is read once, directly after the write, so an app that resizes with a delay can report a frame that is not final. [Refused sizes](#refused-sizes) covers that.
 
-The lease also applies to the rollback. After a display change the old snapshot proves nothing, so the batch writes nothing more and keeps the entries. The host then restores with the current displays. During one-time tiling a display change, sleep or lock revokes the lease, and the host compares the displays again when the batch returns.
+The lease also applies to the rollback. After a display change the old snapshot proves nothing, so the batch writes nothing more and keeps the entries. The host then restores with the current displays.
 
 An app that hangs or exits fails the batch and keeps its own entries. The other apps' windows are still put back. If the save after a rollback fails, extra entries stay for windows that are already back, which is harmless.
 
@@ -109,7 +179,7 @@ The preview holds an exclusive session lock in `~/Library/Application Support/Sp
 
 A record without a version is the earlier format with one process at the top level. It is still read, and only the next ordinary save rewrites it. An earlier preview refuses the new format.
 
-The preview keeps `settings.json` beside the recovery record. Only the copy holding the session lock writes it, and an invalid file is never overwritten.
+The preview keeps `settings.json` beside the recovery record. Only the copy holding the session lock writes it, and an invalid file is never overwritten. The keys added for app choices are optional, so files of earlier previews still load.
 
 The preview does not move windows if it cannot use the record. It leaves the file unchanged, and even a save refuses to replace it. `RecoveryError` keeps the reasons apart, and the panel names each one:
 
@@ -125,8 +195,8 @@ The preview does not move windows if it cannot use the record. It leaves the fil
 
 `Moves.restore` opens each process by its exact launch. An app that cannot be opened, a window that fails, or an original on a missing display keeps its own entries. Everything else is still restored. Entries are removed in one save at the end, and only for windows whose frame was read back. Repeating it is safe, because a window that is already back is not written. It has no lease. The host passes the displays that are present when it starts.
 
-A normal quit attempts restoration of moves initiated in this run. After an interruption the next launch waits for explicit restoration. Reconnect missing displays and expose the original windows first. Restoration uses the original physical IDs. A minimized, hidden or fullscreen window keeps its entry until it is shown and restoration is repeated. If a window has closed or changed identity, its entry may remain until the original process exits. The preview does not infer a replacement during recovery. Once the process has exited, use **Clear if app exited**. It drops the entries of apps that certainly exited and keeps those of all others. Do not delete a pending journal.
+A normal quit attempts restoration of moves initiated in this run. After an interruption the next launch waits for explicit restoration. Reconnect missing displays and expose the original windows first. Restoration uses the original physical IDs. A minimized, hidden or fullscreen window keeps its entry until it is shown and restoration is repeated. If a window has closed or changed identity, its entry may remain until the original process exits. The preview does not infer a replacement during recovery. Once the process has exited, use **Clear exited apps**. It drops the entries of apps that certainly exited and keeps those of all others. Do not delete a pending journal.
 
 ## Verification and next steps
 
-Run `scripts/test` for deterministic scenarios including display reconnects, tab replacement, stale frames, partial rollback, failed saves and private journal replay. `BatchTests.swift` numbers every connection, read, save and move of a batch and a restore, then fails each one before and after its effect, and in pairs. Follow the [manual test](../README.md#test-real-windows) for isolated live qualification. The tests use fake windows and shortcut registration. Validate native key delivery, app focus and frame changes on an isolated test desktop. Workspace parking remains future work.
+Run `scripts/test` for deterministic scenarios including display reconnects, tab replacement, stale frames, partial rollback, failed saves and private journal replay. `BatchTests.swift` numbers every connection, read, save and move of a batch and a restore, then fails each one before and after its effect, and in pairs. `everyFailurePointOfATwoAppPassIsRecoverable` does the same for a whole pass. `longRandomSessionsKeepEveryInvariant` runs 300 seeded sessions with apps and displays that come and go. A failure names its seed. Follow the [manual test](../README.md#test-real-windows) for isolated live qualification. The tests use fake windows and shortcut registration. Validate native key delivery, app focus and frame changes on an isolated test desktop. Workspace parking remains future work.

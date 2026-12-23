@@ -14,17 +14,18 @@ import Testing
     snapshot: { _ in
       try AccessError.check(.cannotComplete, "AXUIElementCopyAttributeValue(AXWindows)")
       return .incomplete
-    })
-  model.apps[.init(pid: 1, launchedAt: 1)] = "Example"
-  model.selection = .init(pid: 1, launchedAt: 1)
+    },
+    running: {
+      [AppEntry(process: .init(pid: 1, launchedAt: 1), name: "Example", bundle: "test.example")]
+    }, screens: { Screen().displays })
   await model.preview()?.value
-  #expect(!model.hasPreview)
+  #expect(model.plan.isEmpty)
+  #expect(model.unreadable.count == 1)
   let line = try #require(model.activity.latestError)
   #expect(line.contains("Preview (Example) — "))
   #expect(line.contains("AXUIElementCopyAttributeValue(AXWindows)"))
   #expect(line.contains("kAXErrorCannotComplete (-25204)"))
-  model.selection = nil
-  await model.preview()?.value
+  model.simulate()
   #expect(model.activity.latestError == line)
   #expect(model.activity.transcript.contains(line))
   let board = NSPasteboard.withUniqueName()

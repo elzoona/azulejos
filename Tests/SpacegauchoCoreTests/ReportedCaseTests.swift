@@ -21,8 +21,8 @@ final class Stage: WindowBackend, Journal {
   var order: [UInt32] = []
   var focused: UInt32?
   var hidden = false
-  var axis = Axis.columns
-  var engine = Automatic(process: app)
+  var layout = TileLayout.columns
+  var engine = Automatic()
   private(set) var saved = RecoveryRecord()
   private(set) var writes: [UInt32] = []
   /// IDs that a different window took over after a close. The saved frame is still the old one.
@@ -54,13 +54,13 @@ final class Stage: WindowBackend, Journal {
   /// One pass, 400 ms after the last one, followed by the invariants.
   func pass(sourceLocation: SourceLocation = #_sourceLocation) throws {
     now += .milliseconds(400)
-    let before = engine.layout.order
+    let before = engine.order
     writes = []
     try engine.reflow(
-      evidence, displays: [screen], axis: axis, gap: 8, backend: self, journal: self,
-      during: now...now)
+      evidence, of: app, displays: [screen], layout: layout, gap: 8, backend: self, journal: self,
+      at: now)
     checkInvariants(engine, evidence, sourceLocation: sourceLocation)
-    let after = engine.layout.order
+    let after = engine.order
     #expect(
       after.filter(before.contains) == before.filter(after.contains),
       "Slots changed places", sourceLocation: sourceLocation)
@@ -104,8 +104,8 @@ func checkInvariants(
   let eligible = Set(evidence.windows.map(\.id))
   #expect(Set(slots.map(\.lastSeen.id)).count == slots.count, sourceLocation: sourceLocation)
   #expect(Set(slots.map(\.id)).count == slots.count, sourceLocation: sourceLocation)
-  #expect(Set(engine.layout.order) == Set(slots.map(\.id)), sourceLocation: sourceLocation)
-  #expect(engine.layout.order.count == slots.count, sourceLocation: sourceLocation)
+  #expect(Set(engine.order) == Set(slots.map(\.id)), sourceLocation: sourceLocation)
+  #expect(engine.order.count == slots.count, sourceLocation: sourceLocation)
   #expect(Set(plan.map(\.slot)).count == plan.count, sourceLocation: sourceLocation)
   #expect(Set(plan.map(\.window.id)).count == plan.count, sourceLocation: sourceLocation)
   #expect(plan.allSatisfy { eligible.contains($0.window.id) }, sourceLocation: sourceLocation)
@@ -236,7 +236,7 @@ extension Stage {
     }
     if let order = step.order { self.order = order }
     if let hidden = step.hidden { self.hidden = hidden }
-    if let axis = step.axis { self.axis = axis == "rows" ? .rows : .columns }
+    if let axis = step.axis { layout = axis == "rows" ? .rows : .columns }
     reused.formUnion(step.reused ?? [])
     if step.focus != nil || step.clearsFocus { focused = step.focus }
   }

@@ -1,6 +1,7 @@
 import ApplicationServices
+import SpacegauchoCore
 
-enum AccessError: Error, CustomStringConvertible {
+enum AccessError: SessionError, CustomStringConvertible {
   case denied, unsupported, exited
   case incomplete(String)
   case write(String)
@@ -14,11 +15,13 @@ enum AccessError: Error, CustomStringConvertible {
     }
   }
 
+  var endsSession: Bool { isPermissionLoss }
+
   var description: String {
     switch self {
     case .denied: "AXIsProcessTrusted() returned false"
     case .unsupported: "_AXUIElementGetWindow is unavailable"
-    case .exited: "The selected process exited or its launch identity changed"
+    case .exited: "The process exited or its launch identity changed"
     case .incomplete(let detail), .write(let detail), .disabled(let detail): detail
     }
   }

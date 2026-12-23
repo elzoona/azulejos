@@ -22,6 +22,9 @@ final class ActivityLog: ObservableObject {
 
   // Never copy arbitrary NSError descriptions, domains or userInfo into the clipboard.
   func failure(_ operation: String, target: String? = nil, _ error: Error) {
+    if let error = error as? JournalError {
+      return failure("\(operation) · recovery record", target: target, error.underlying)
+    }
     let detail: String
     switch error {
     case let error as AccessError: detail = error.description

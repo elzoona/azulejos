@@ -19,23 +19,22 @@ import os
       ])
   ])
   do {
-    let manager = Manager(folder: folder)
+    let manager = Manager(folder: folder, running: { [] }, screens: { Screen().displays })
     #expect(!manager.blocked)
-    await manager.preview()?.value
+    manager.simulate()
     #expect(manager.hasPreview)
-    #expect(manager.chosen.count == 3)
-    manager.displays = [Display(id: 1, area: CGRect(x: 0, y: 0, width: 900, height: 600))]
     #expect(manager.plan.count == 3)
     manager.confirmed = true
-    manager.tile()
+    #expect(!manager.canStart)
+    manager.startAutomatic()
     #expect(!manager.busy)
     #expect(try journal.load().isEmpty)
     try journal.save(session)
-    let duplicate = Manager(folder: folder)
+    let duplicate = Manager(folder: folder, running: { [] })
     #expect(duplicate.blocked)
     withExtendedLifetime(manager) {}
   }
-  let restarted = Manager(folder: folder)
+  let restarted = Manager(folder: folder, running: { [] })
   #expect(!restarted.blocked)
   #expect(restarted.pending == session)
   #expect(!restarted.restoreOnQuit)
@@ -61,34 +60,38 @@ final class FakeKeys: ShortcutRegistration {
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: folder) }
   let keys = FakeKeys()
-  let manager = Manager(folder: folder, shortcuts: keys)
   let process = ProcessIdentity(pid: 123, launchedAt: 1)
-  manager.selection = process
   let frame = CGRect(x: 0, y: 0, width: 1000, height: 600)
-  manager.displays = [Display(id: 1, area: frame)]
-  _ = try manager.tracker.observe(
-    cycle: 1,
-    applications: [
-      (
-        process,
-        .complete(
-          windows: [WindowSample(id: 1, frame: frame)], focused: 1, allowsTabReplacement: true)
-      )
-    ])
-  manager.layout.update(manager.tracker.slots, displays: manager.displays, focused: 1)
-  manager.hasPreview = true
-  manager.chosen = [1]
+  let manager = Manager(
+    folder: folder, shortcuts: keys,
+    snapshot: { _ in
+      .complete(
+        windows: [WindowSample(id: 1, frame: frame)], focused: 1, allowsTabReplacement: true)
+    },
+    connect: { _, _ in throw AccessError.exited },
+    running: { [AppEntry(process: process, name: "Fake App", bundle: "test.fake")] },
+    frontmost: { process }, activate: { _ in },
+    screens: { [Display(id: 1, area: frame)] }, sources: FakeSources(), held: { false },
+    locked: { false }, presence: { _ in .running })
   manager.confirmed = true
-  #expect(!manager.canStart)
-  manager.includeNew = true
+  #expect(!manager.canStart, "Nothing was shown yet")
+  await manager.preview()?.value
+  #expect(!manager.canStart, "A preview needs its own confirmation")
+  manager.startAutomatic()
+  #expect(!manager.automatic)
+  manager.confirmed = true
   #expect(manager.canStart)
   manager.startAutomatic()
   #expect(!manager.automatic)
   keys.available = true
   manager.startAutomatic()
   #expect(manager.automatic)
-  keys.action?(.flip)
-  #expect(manager.axis == .rows)
+  var layouts: [TileLayout] = [manager.layout]
+  for _ in 0..<3 {
+    keys.action?(.flip)
+    layouts.append(manager.layout)
+  }
+  #expect(layouts == [.dwindle, .columns, .rows, .dwindle])
   for _ in 0..<32 { keys.action?(.increase) }
   #expect(manager.gap == 48)
   for _ in 0..<32 { keys.action?(.decrease) }
@@ -261,21 +264,23 @@ final class ManualTime: LoopTime, @unchecked Sendable {
 @MainActor
 final class FakeSources: ObservationSources {
   private(set) var starts = 0
+  private(set) var watched: Set<ProcessIdentity> = []
   private(set) var receive: (@MainActor @Sendable (ObservationEvent) -> Void)?
-  func start(
-    _ process: ProcessIdentity, _ receive: @escaping @MainActor @Sendable (ObservationEvent) -> Void
-  ) {
+  func start(_ receive: @escaping @MainActor @Sendable (ObservationEvent) -> Void) {
     starts += 1
     self.receive = receive
   }
+  func watch(_ processes: Set<ProcessIdentity>) { watched = processes }
   func stop() { receive = nil }
 }
 
 /// What the main actor would read from AppKit.
 @MainActor
-final class Desktop {
+final class Screen {
   var held = false
   var locked = false
+  var presence = Presence.running
+  var activated: [ProcessIdentity] = []
   /// Goes up whenever a pass is due.
   private(set) var reads = 0
   func read() -> [Display] {
@@ -295,12 +300,13 @@ struct AutomaticSession {
   let keys = FakeKeys()
   let time = ManualTime()
   let sources = FakeSources()
-  let desktop = Desktop()
+  let desktop = Screen()
   let journal: FileJournal
   private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
     UUID().uuidString)
   private let worker: Worker
 
+  /// Most tests expect the frames of columns.
   init(_ worker: Worker) async throws {
     self.worker = worker
     journal = FileJournal(directory: folder)
@@ -310,12 +316,15 @@ struct AutomaticSession {
       folder: folder, shortcuts: keys,
       snapshot: { _ in worker.evidence },
       connect: { _, restoring in try worker.connect(restoring: restoring) },
+      running: {
+        desktop.presence == .running
+          ? [AppEntry(process: fakeApp, name: "Fake App", bundle: "test.fake")] : []
+      },
+      frontmost: { fakeApp }, activate: { desktop.activated.append($0) },
       screens: { desktop.read() }, time: time, sources: sources, held: { desktop.held },
-      locked: { desktop.locked })
-    manager.selection = ProcessIdentity(pid: 73, launchedAt: 99)
+      locked: { desktop.locked }, presence: { _ in desktop.presence })
+    manager.layout = .columns
     await manager.preview()?.value
-    manager.chosen = Set(manager.tracker.slots.map(\.id))
-    manager.includeNew = true
     manager.confirmed = true
     try #require(manager.canStart)
     manager.startAutomatic()
@@ -359,7 +368,8 @@ func stopDuringTickReleasesShortcutsThenRestoresAfterTheWorkerFinishes() async t
   try #require(await worker.reached() == .restore)
   #expect(worker.fake.moved == [1, 2])
   #expect(!manager.automatic)
-  #expect(manager.pending == saved)
+  // Window 3 was never written and needs no entry.
+  #expect(manager.pending.originals == Array(saved.originals[...1]))
   await session.releaseAndFinish()
   #expect(worker.steps == [.tick, .move(2), .restore])
   #expect(worker.fake.frames == Fake().frames)

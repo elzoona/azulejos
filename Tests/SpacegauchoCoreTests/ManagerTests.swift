@@ -22,45 +22,60 @@ private func observe(
     applications: [(key, .complete(windows: windows, focused: focus, allowsTabReplacement: true))])
 }
 
+private func complete(_ windows: [WindowSample], _ focus: UInt32? = nil) -> Evidence {
+  .complete(windows: windows, focused: focus, allowsTabReplacement: true)
+}
+
 @Test func displaysReconnectAndTabKeepsWeightedSlot() throws {
   var tracker = WindowTracker()
   try observe(&tracker, windows)
-  var layout = Layout()
-  layout.update(tracker.slots, displays: [left, right], focused: 2)
-  layout.weights[2] = 2
-  func plan(_ displays: [Display]) -> [Placement] {
-    layout.plan(tracker.slots, displays: displays, axis: .columns, gap: 10)
+  var arrangement = Arrangement()
+  func update(_ displays: [Display], focused: Int? = nil) {
+    arrangement.update(
+      tracker.slots, displays: displays, layout: .columns, gap: 10, focused: focused)
   }
-  let original = plan([left, right])
+  var plan: [Placement] { arrangement.plan(tracker.slots) }
+  update([left, right], focused: 2)
+  // The first of the two tiles there takes more than its half.
+  let isNews = arrangement.learn(
+    2, asked: plan[1].target, got: CGRect(x: 0, y: 0, width: 780, height: 880))
+  #expect(isNews)
+  let original = plan
   #expect(original.map(\.display) == [1, 2, 2])
   #expect(original[1].target.width == 780)
   #expect(original[2].target.maxX == 1190)
   #expect(original[0].target.minX == -990)
-  layout.update(tracker.slots, displays: [right], focused: nil)
-  #expect(plan([right]).map(\.display) == [2, 2, 2])
+  let trees = arrangement.tilings.mapValues(\.tree)
+  update([right])
+  #expect(plan.map(\.display) == [2, 2, 2])
+  #expect(arrangement.tilings.mapValues(\.tree) == trees)
   try observe(&tracker, [windows[2], windows[0], WindowSample(id: 4, frame: windows[1].frame)], 4)
-  layout.update(tracker.slots, displays: [left, right], focused: nil)
-  #expect(layout.focus == 2)
-  #expect(plan([left, right]).map(\.target) == original.map(\.target))
-  #expect(plan([left, right]).map { $0.window.id } == [1, 4, 3])
+  update([left, right])
+  #expect(arrangement.focus == 2)
+  // The size was learned before the displays changed, so it is not trusted any more.
+  #expect(plan[1].target.width == 585)
+  #expect(plan.map(\.window.id) == [1, 4, 3])
+  let halves = plan
   try observe(&tracker, [windows[0], windows[2]])
-  #expect(plan([left, right]).map(\.slot) == [1, 3])
-  #expect(plan([left, right]).last?.target == original.last?.target)
+  #expect(plan.map(\.slot) == [1, 3])
+  #expect(plan.last?.target == halves.last?.target)
   _ = try tracker.observe(cycle: 4, applications: [(key, .terminated)])
-  layout.update(tracker.slots, displays: [left, right], focused: nil)
-  #expect(layout.order.isEmpty)
-  #expect(layout.focus == nil)
+  update([left, right])
+  #expect(arrangement.tilings.isEmpty)
+  #expect(arrangement.focus == nil)
 }
 
+/// Three rows.
 private func makeBatch() throws -> MoveBatch {
   var tracker = WindowTracker()
   try observe(&tracker, windows)
-  var layout = Layout()
-  layout.update(tracker.slots, displays: [right], focused: nil)
-  #expect(layout.plan(tracker.slots, displays: [right], axis: .rows, gap: 300).isEmpty)
-  let plan = layout.plan(tracker.slots, displays: [right], axis: .rows, gap: 0)
+  var arrangement = Arrangement()
+  arrangement.update(tracker.slots, displays: [right], layout: .rows, gap: 0)
   return MoveBatch(
-    plan.map { Move(process: key, window: $0.window, target: $0.target) }, displays: [left, right])
+    arrangement.plan(tracker.slots).map {
+      Move(process: key, window: $0.window, target: $0.target)
+    },
+    displays: [left, right])
 }
 
 extension MoveBatch {
@@ -76,6 +91,8 @@ final class Fake: WindowBackend, Journal {
   var failMove: UInt32?
   /// Accept the write but land one point short, like an app with its own size constraints.
   var constrain: UInt32?
+  /// The smallest widths that windows accept.
+  var minimums: [UInt32: CGFloat] = [:]
   /// Windows that are open but must never be written.
   var excluded: [UInt32: Exclusion] = [:]
   var moved: [UInt32] = []
@@ -85,6 +102,8 @@ final class Fake: WindowBackend, Journal {
   func move(_ id: UInt32, to frame: CGRect) throws {
     moved.append(id)
     if id == failMove { throw MoveError.failed }
+    var frame = frame
+    frame.size.width = max(frame.width, minimums[id] ?? 0)
     frames[id] =
       id == constrain
       ? CGRect(x: frame.minX, y: frame.minY, width: frame.width - 1, height: frame.height) : frame
@@ -111,18 +130,6 @@ extension Moves {
 extension RecoveryRecord {
   /// Entries of every process.
   var originals: [WindowSample] { sessions.flatMap(\.originals) }
-}
-
-extension Automatic {
-  /// A read in which every window is eligible.
-  mutating func reflow(
-    windows: [WindowSample], focused: UInt32?, displays: [Display], axis: Axis, gap: CGFloat,
-    backend: WindowBackend, journal: Journal
-  ) throws {
-    try reflow(
-      .complete(windows: windows, focused: focused, allowsTabReplacement: true),
-      displays: displays, axis: axis, gap: gap, backend: backend, journal: journal)
-  }
 }
 
 @Test func staleOrUnsavedPlanNeverMoves() throws {
@@ -193,12 +200,13 @@ extension Automatic {
 
 @Test func automaticReflowsNewWindowsAndRestoresFirstFrames() throws {
   let fake = Fake()
-  var engine = Automatic(process: key)
-  func tick(_ ids: [UInt32], _ axis: Axis = .columns) throws {
+  var engine = Automatic()
+  func tick(_ ids: [UInt32], _ layout: TileLayout = .columns) throws {
     let samples = try ids.map { WindowSample(id: $0, frame: try fake.frame($0)) }
+    // The app keeps the third window after closing it, so it keeps its original.
     try engine.reflow(
-      windows: samples, focused: 2, displays: [left, right], axis: axis,
-      gap: 8, backend: fake, journal: fake)
+      .complete(windows: samples, existing: [3], focused: 2, allowsTabReplacement: true),
+      displays: [left, right], layout: layout, gap: 8, backend: fake, journal: fake)
   }
   try tick([1, 2])
   let moves = fake.moves
@@ -206,9 +214,6 @@ extension Automatic {
   #expect(fake.moves == moves)
   try tick([3, 2, 1])
   #expect(engine.plan.map { $0.window.id } == [1, 2, 3])
-  #expect(engine.neighbor(of: 1, offset: -1) == 3)
-  #expect(engine.neighbor(of: 3, offset: 1) == 1)
-  #expect(engine.neighbor(of: 2, offset: 2) == 1)
   let width = engine.plan[1].target.width
   try tick([1, 2, 3], .rows)
   #expect(engine.plan[1].target.width > width)
@@ -225,17 +230,18 @@ extension Automatic {
 
 @Test func replacementUsesIntendedFrameEvenImmediatelyAfterWrite() throws {
   let fake = Fake()
-  var engine = Automatic(process: key)
+  var engine = Automatic()
   try engine.reflow(
-    windows: [windows[1]], focused: 2, displays: [right], axis: .columns, gap: 10, backend: fake,
+    windows: [windows[1]], focused: 2, displays: [right], layout: .columns, gap: 10, backend: fake,
     journal: fake)
   let target = try fake.frame(2)
   fake.frames[2] = nil
   fake.frames[9] = target
   try engine.reflow(
-    windows: [], focused: nil, displays: [right], axis: .rows, gap: 4, backend: fake, journal: fake)
+    windows: [], focused: nil, displays: [right], layout: .rows, gap: 4, backend: fake,
+    journal: fake)
   try engine.reflow(
-    windows: [WindowSample(id: 9, frame: target)], focused: 9, displays: [right], axis: .rows,
+    windows: [WindowSample(id: 9, frame: target)], focused: 9, displays: [right], layout: .rows,
     gap: 4, backend: fake, journal: fake)
   #expect(engine.plan.first?.slot == 1)
   let saved = fake.saved
@@ -246,78 +252,63 @@ extension Automatic {
 
 @Test func automaticFailedAdmissionPreservesPriorSessionAndRevision() throws {
   let fake = Fake()
-  var engine = Automatic(process: key)
+  var engine = Automatic()
   try engine.reflow(
-    windows: [windows[1]], focused: 2, displays: [right], axis: .columns, gap: 8, backend: fake,
+    windows: [windows[1]], focused: 2, displays: [right], layout: .columns, gap: 8, backend: fake,
     journal: fake)
   let first = fake.saved
   let moves = fake.moves
   fake.failSave = true
   let snapshot = [WindowSample(id: 2, frame: try fake.frame(2)), windows[2]]
-  #expect(throws: MoveError.failed) {
+  #expect(throws: JournalError.self) {
     try engine.reflow(
-      windows: snapshot, focused: 2, displays: [right], axis: .columns, gap: 8, backend: fake,
+      windows: snapshot, focused: 2, displays: [right], layout: .columns, gap: 8, backend: fake,
       journal: fake)
   }
   #expect(fake.saved == first)
   #expect(fake.moves == moves)
-  #expect(engine.tracker.revision == 1)
-}
-
-/// The engine reports a refused size. Whether the session goes on is up to the host.
-@Test func reflowReportsARefusedSize() throws {
-  let fake = Fake()
-  var engine = Automatic(process: key)
-  fake.constrain = 2
-  let results = try engine.reflow(
-    .complete(windows: windows, focused: 2, allowsTabReplacement: true),
-    displays: [left, right], axis: .columns, gap: 8, backend: fake, journal: fake)
-  #expect(results.map(\.refused) == [false, true, false])
-  #expect(results.map(\.frame) == [fake.frames[1], fake.frames[2], fake.frames[3]])
-  #expect(engine.tracker.revision == 1)
+  #expect(engine.plan.first?.slot == 1)
 }
 
 @Test func reflowFailsWhenAWindowStaysWhereItWas() throws {
   let fake = Fake()
-  var engine = Automatic(process: key)
+  var engine = Automatic()
   #expect(throws: MoveError.failed) {
     try engine.reflow(
-      .complete(windows: windows, focused: 2, allowsTabReplacement: true),
-      displays: [left, right], axis: .columns, gap: 8, backend: Stuck(window: fake), journal: fake)
+      complete(windows, 2), displays: [left, right], gap: 8, backend: Stuck(window: fake),
+      journal: fake)
   }
-  #expect(engine.tracker.revision == 0)
-  #expect(fake.saved.count == 3)
+  #expect(engine.tracker.slots.map(\.lastSeen) == windows)
+  // It never moved, so nothing is left to restore.
+  #expect(fake.frames == Fake().frames)
 }
 
-@Test func failedReflowCommitsNothingAndRetryRestoresOnlyOutstandingWindows() throws {
+@Test func failedReflowUndoesItsOwnMovesAndKeepsTheFirstOriginals() throws {
   let fake = Fake()
-  var engine = Automatic(process: key)
+  var engine = Automatic()
   func tick(_ ids: [UInt32]) throws {
     let samples = try ids.map { WindowSample(id: $0, frame: try fake.frame($0)) }
     try engine.reflow(
-      windows: samples, focused: 2, displays: [left, right], axis: .columns,
-      gap: 8, backend: fake, journal: fake)
+      windows: samples, focused: 2, displays: [left, right], gap: 8, backend: fake, journal: fake)
   }
   try tick([1, 2])
-  let committed = engine
+  let tiled = fake.frames
+  let session = fake.saved
   fake.moved = []
-  // Admitting window 3 resizes 2, then fails on the second write.
+  // Admitting window 3 resizes 2, then fails on the second write. Window 2 goes back to its tile.
   fake.failMove = 3
   #expect(throws: MoveError.failed) { try tick([1, 2, 3]) }
-  #expect(fake.moved == [2, 3])
-  #expect(engine.tracker.revision == committed.tracker.revision)
-  #expect(engine.tracker.slots == committed.tracker.slots)
-  #expect(engine.plan == committed.plan)
-  #expect(engine.layout.order == committed.layout.order)
-  let session = fake.saved
-  #expect(session == RecoveryRecord([Session(process: key, originals: windows)]))
+  #expect(fake.moved == [2, 3, 2])
+  #expect(fake.frames == tiled)
+  #expect(engine.tracker.slots.map(\.lastSeen.frame) == [1, 2, 3].map { tiled[$0]! })
+  #expect(session == RecoveryRecord([Session(process: key, originals: Array(windows[...1]))]))
+  #expect(fake.saved == session)
 
   fake.failMove = 2
   #expect(throws: MoveError.failed) { try Moves.restore(session, backend: fake, journal: fake) }
   let outstanding = fake.saved
   #expect(outstanding == RecoveryRecord([Session(process: key, originals: [windows[1]])]))
   #expect(fake.frames[1] == windows[0].frame)
-  #expect(fake.frames[3] == windows[2].frame)
 
   fake.failMove = nil
   fake.moved = []
@@ -329,7 +320,7 @@ extension Automatic {
 
 @MainActor
 @Test(.timeLimit(.minutes(1)))
-func managerCleansUpFailedReflowAndRetriesOnlyOutstandingWindows() async throws {
+func failedMovesUndoOnlyTheirPassAndARestoreCanBeRepeated() async throws {
   let worker = Worker(visible: [1, 2])
   let session = try await AutomaticSession(worker)
   defer { session.remove() }
@@ -341,31 +332,31 @@ func managerCleansUpFailedReflowAndRetriesOnlyOutstandingWindows() async throws 
   session.keys.action?(.next)
   worker.release()
   try #require(await worker.reached() == .tick)
-  let revision = manager.tracker.revision
-  let slots = manager.tracker.slots
-  #expect(slots.map(\.id) == [1, 2])
+  let tiled = fake.frames
+  #expect(manager.tracker.slots.map(\.id) == [1, 2])
   worker.visible = [1, 2, 3]
   fake.moved = []
   fake.failMove = 3
   worker.release()
+  #expect(await session.time.idle() == .milliseconds(400))
+  #expect(fake.moved == [2, 3, 2])
+  #expect(fake.frames == tiled)
+  #expect(manager.automatic)
+  #expect(manager.activity.latestError?.contains("MoveError.failed") == true)
+  #expect(
+    try session.journal.load()
+      == RecoveryRecord([Session(process: key, originals: Array(windows[...1]))]))
 
-  try #require(await worker.reached() == .restore)
-  #expect(fake.moved == [2, 3])
-  #expect(session.keys.action == nil)
-  #expect(!manager.automatic)
-  #expect(manager.busy)
-  #expect(manager.tracker.revision == revision)
-  #expect(manager.tracker.slots == slots)
-  #expect(manager.pending == RecoveryRecord([Session(process: key, originals: windows)]))
-  #expect(try session.journal.load() == manager.pending)
   fake.failMove = 2
+  session.keys.action?(.stop)
+  try #require(await worker.reached() == .restore)
   await session.releaseAndFinish()
-
   let outstanding = RecoveryRecord([Session(process: key, originals: [windows[1]])])
   #expect(!manager.busy)
   #expect(manager.pending == outstanding)
   #expect(try session.journal.load() == outstanding)
-  #expect(manager.activity.latestError?.contains("Restore — MoveError.failed") == true)
+  #expect(
+    manager.activity.latestError?.hasSuffix("Restore (Fake App) — MoveError.failed") == true)
 
   fake.failMove = nil
   fake.moved = []

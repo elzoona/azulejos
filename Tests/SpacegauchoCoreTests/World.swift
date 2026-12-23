@@ -1,0 +1,225 @@
+import CoreGraphics
+import SpacegauchoCore
+import Testing
+
+func ms(_ value: Int) -> Duration { .milliseconds(value) }
+
+func app(_ number: Int, launch: UInt64 = 1) -> ProcessIdentity {
+  ProcessIdentity(pid: Int32(number), launchedAt: launch)
+}
+
+/// Any number of fake apps on any displays, and a session that manages them. Every write is checked
+/// as it happens: its original is on disk, the lease holds and the window may be moved.
+final class World: Journal, @unchecked Sendable {
+  struct Window {
+    var frame: CGRect
+    /// Where the user had it, or its tab group, before it was first tiled.
+    var home: CGRect
+    var minimum = CGSize.zero
+    var maximum = CGSize(width: CGFloat.infinity, height: CGFloat.infinity)
+    /// The app rounds sizes up to this, like a terminal.
+    var grid: CGSize?
+    var exclusion: Exclusion?
+    var listed = true
+  }
+  struct App {
+    var windows: [UInt32: Window] = [:]
+    var order: [UInt32] = []
+    var focused: UInt32?
+    var hidden = false
+    /// Every call fails, as after a timeout.
+    var hangs = false
+    /// Moves of these fail.
+    var stuck: Set<UInt32> = []
+  }
+  struct Timeout: Error {}
+
+  var apps: [ProcessIdentity: App] = [:]
+  var displays = [
+    Display(id: 1, area: CGRect(x: 0, y: 0, width: 1200, height: 800)),
+    Display(id: 2, area: CGRect(x: 1200, y: 0, width: 1000, height: 900)),
+  ]
+  var engine = Automatic()
+  var layout = TileLayout.dwindle
+  var gap: CGFloat = 8
+  var frontmost: ProcessIdentity?
+  var lease = PassLease()
+  /// Processes that the session may write or restore now.
+  var allowed: Set<ProcessIdentity> = []
+  /// Runs before every write.
+  var beforeMove: ((ProcessIdentity, UInt32) -> Void)?
+  /// The host keeps its record in a file.
+  var file: FileJournal?
+  private var memory = RecoveryRecord()
+  var record: RecoveryRecord { file.flatMap { try? $0.load() } ?? memory }
+  private(set) var saves = 0
+  /// What the current or latest pass did.
+  private(set) var writes: [UInt32] = []
+  private(set) var reads: [ProcessIdentity] = []
+  private(set) var raised: [UInt32] = []
+  var now = Duration.zero
+
+  func open(
+    _ id: UInt32, in process: ProcessIdentity, at frame: CGRect, home: CGRect? = nil,
+    change: (inout Window) -> Void = { _ in }
+  ) {
+    var window = Window(frame: frame, home: home ?? frame)
+    change(&window)
+    apps[process, default: App()].windows[id] = window
+    apps[process]?.order.append(id)
+  }
+
+  func close(_ id: UInt32, in process: ProcessIdentity) {
+    apps[process]?.windows[id] = nil
+    apps[process]?.order.removeAll { $0 == id }
+    if apps[process]?.focused == id { apps[process]?.focused = nil }
+  }
+
+  func window(_ id: UInt32) -> Window? { apps.values.lazy.compactMap { $0.windows[id] }.first }
+  func frame(_ id: UInt32) -> CGRect? { window(id)?.frame }
+
+  /// The apps by PID, which is the order in which they are managed.
+  var all: [ProcessIdentity] { apps.keys.sorted { $0.pid < $1.pid } }
+
+  /// One pass, 500 ms after the last one.
+  @discardableResult
+  func pass(
+    _ managed: [ProcessIdentity]? = nil, reads due: Set<ProcessIdentity>? = nil,
+    resting: Set<ProcessIdentity> = [], exited: Set<ProcessIdentity> = [],
+    released: Set<ProcessIdentity> = [], steps: Int = 0
+  ) throws -> Automatic.Report {
+    now += ms(500)
+    let managed = managed ?? all
+    allowed = Set(managed).union(released)
+    (writes, reads, raised) = ([], [], [])
+    var report = Automatic.Report()
+    try engine.run(
+      .init(
+        displays: displays, layout: layout, gap: gap, apps: managed, reads: due, resting: resting,
+        exited: exited, released: released, frontmost: frontmost, steps: steps),
+      journal: self, lease: lease, time: { self.now }, report: &report,
+      open: { process, restoring in try self.connect(process) })
+    return report
+  }
+
+  /// Passes until nothing is written any more.
+  func settle(_ managed: [ProcessIdentity]? = nil, limit: Int = 8) throws {
+    for _ in 0..<limit {
+      try pass(managed)
+      if writes.isEmpty { return }
+    }
+    Issue.record("Windows are still being written after \(limit) passes")
+  }
+
+  func connect(_ process: ProcessIdentity) throws -> any WindowConnection {
+    #expect(allowed.contains(process), "\(process.pid) must not be read")
+    reads.append(process)
+    guard let app = apps[process], !app.hangs else { throw Timeout() }
+    let listed = app.order.filter { app.windows[$0]?.listed == true }
+    let excluded = listed.reduce(into: [:]) { $0[$1] = app.windows[$1]?.exclusion }
+    return Connection(
+      world: self, process: process,
+      evidence: app.hidden
+        ? .hidden
+        : .complete(
+          windows: listed.filter { excluded[$0] == nil }.map {
+            WindowSample(id: $0, frame: app.windows[$0]!.frame)
+          }, excluded: excluded, existing: Set(app.windows.keys), focused: app.focused,
+          allowsTabReplacement: true))
+  }
+
+  private struct Connection: WindowConnection {
+    let world: World
+    let process: ProcessIdentity
+    let evidence: Evidence
+    private func reach(_ id: UInt32) throws -> Window {
+      guard let app = world.apps[process], !app.hangs, let window = app.windows[id],
+        window.listed
+      else { throw Timeout() }
+      return window
+    }
+    func exclusion(_ id: UInt32) throws -> Exclusion? {
+      let window = try reach(id)
+      return world.apps[process]?.hidden == true ? .hidden : window.exclusion
+    }
+    func frame(_ id: UInt32) throws -> CGRect { try reach(id).frame }
+    func raise(_ id: UInt32) throws {
+      _ = try reach(id)
+      world.raised.append(id)
+      world.frontmost = process
+      world.apps[process]?.focused = id
+    }
+    func move(_ id: UInt32, to frame: CGRect) throws {
+      world.beforeMove?(process, id)
+      var window = try reach(id)
+      #expect(world.allowed.contains(process), "\(process.pid) must not be written")
+      #expect(window.exclusion == nil && world.apps[process]?.hidden == false)
+      #expect(
+        world.record[process].first { $0.id == id }?.frame == window.home,
+        "Window \(id) moves without its first original on disk")
+      world.writes.append(id)
+      if world.apps[process]?.stuck.contains(id) == true { throw Timeout() }
+      window.frame = window.answer(to: frame)
+      world.apps[process]?.windows[id] = window
+    }
+  }
+
+  func load() throws -> RecoveryRecord { memory }
+  func save(_ next: RecoveryRecord) throws {
+    #expect(next.isValid)
+    memory = next
+    saves += 1
+  }
+
+  /// End the session as the host does, with the displays as they are now.
+  @discardableResult
+  func stop() throws -> [Unrestored] {
+    allowed = Set(record.sessions.map(\.process))
+    return try Moves.restore(record, displays: displays, connect: connect, journal: self)
+  }
+
+  /// Holds after every pass that ran to its end.
+  func check(_ label: Comment? = nil, sourceLocation: SourceLocation = #_sourceLocation) {
+    let slots = engine.tracker.slots
+    let plan = engine.plan
+    func identity(_ process: ProcessIdentity, _ id: UInt32) -> String {
+      "\(process.pid).\(process.launchedAt).\(id)"
+    }
+    #expect(
+      Set(slots.map { identity($0.process, $0.lastSeen.id) }).count == slots.count,
+      "A window has two slots", sourceLocation: sourceLocation)
+    #expect(Set(slots.map(\.process)).isSubset(of: engine.members), label)
+    #expect(
+      engine.order.sorted() == slots.map(\.id).sorted(), label, sourceLocation: sourceLocation)
+    #expect(Set(plan.map(\.slot)).count == plan.count, label, sourceLocation: sourceLocation)
+    for (index, tile) in plan.enumerated() {
+      let area = displays.first { $0.id == tile.display }?.area
+      #expect(area?.contains(tile.target.origin) == true, label, sourceLocation: sourceLocation)
+      for other in plan[(index + 1)...] where other.display == tile.display {
+        let shared = tile.target.intersection(other.target)
+        #expect(shared.isNull || shared.isEmpty, "Tiles overlap", sourceLocation: sourceLocation)
+      }
+    }
+    for session in record.sessions {
+      for entry in session.originals {
+        guard let window = apps[session.process]?.windows[entry.id] else { continue }
+        #expect(
+          entry.frame == window.home, "Window \(entry.id) lost its first original",
+          sourceLocation: sourceLocation)
+      }
+    }
+  }
+}
+
+extension World.Window {
+  fileprivate func answer(to frame: CGRect) -> CGRect {
+    var size = frame.size
+    if let grid {
+      size.width = (size.width / grid.width).rounded(.up) * grid.width
+      size.height = (size.height / grid.height).rounded(.up) * grid.height
+    }
+    size.width = min(max(size.width, minimum.width), maximum.width)
+    size.height = min(max(size.height, minimum.height), maximum.height)
+    return CGRect(origin: frame.origin, size: size)
+  }
+}
