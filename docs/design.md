@@ -31,18 +31,26 @@ All of them can be changed or turned off in the settings. The defaults come from
 
 | Default | Action | In Rectangle |
 | --- | --- | --- |
-| ⌃⌥ and an arrow | Move the tile that way, also onto the next display | Halves |
+| ⌃⌥ and an arrow | Move the tile that way | Halves |
 | ⌃⌥⌘← / ⌃⌥⌘→ | Send the window to the previous or next display. Focus goes with it | The same |
 | ⌃⌥↩ | Fullscreen Layout on and off | Maximize |
 | ⌃⌥= / ⌃⌥- | Make the tile larger or smaller | The same |
 | ⌃⌥⌫ | Balance the split | Restore |
-| ⌃⌥⇧ and an arrow | Focus that way, also onto the next display | None, except ⌃⌥⇧↑ for maximum height |
+| ⌃⌥⇧ and an arrow | Focus that way | None, except ⌃⌥⇧↑ for maximum height |
 
 Floating, pinning, turning a split, choosing a layout, the gap and stopping also need defaults that do not collide with these.
 
 ## Workspaces
 
-Each display has one fixed workspace. An option joins all displays into one big workspace. How windows spread over them is not decided.
+Each display has one fixed workspace. A window never changes display on its own. It moves only when the user moves it, or while its display is disconnected, and then it returns. Opening or closing a window rearranges only the display it is on.
+
+An option, off by default, joins all displays into one big workspace. It changes only how far commands reach:
+
+| Command | Off | On |
+| --- | --- | --- |
+| Focus or move in a direction | Stops at the edge of the display | Continues on the next display that way |
+| Cycle the focus | Windows of this display | Windows of all displays |
+| Send to a display | Always works | Always works |
 
 ## Testing on real windows
 

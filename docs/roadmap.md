@@ -70,7 +70,7 @@ The owner chose one fixed workspace per display on 2026-12-23. No window is ever
 
 - [x] W1 — Give each display one fixed workspace. It keeps its tiles while the display is disconnected.
   - Evidence: [Arrangement](../Sources/SpacegauchoCore/Arrangement.swift), `treesReturnAfterADisplayWasAway` and `longRandomSessionsKeepEveryInvariant`. Real displays remain T4.
-- [ ] W2 — Add an option that joins all displays into one big workspace. The owner still has to say how windows spread over the displays. Test turning it on and off, a display that leaves and returns, and mixed sizes.
+- [ ] W2 — Add an option, off by default, that joins all displays into one big workspace. It changes only [how far commands reach](design.md#workspaces). Do it after T3, which builds the commands. Test that no window changes display when others open or close, when the option is turned on or off, or when the layout changes. Only a command, a drag or a missing display may move one.
 - [ ] W3 — Hold changes while macOS Spaces move or Mission Control is open, and keep layouts of windows on another Space. Study `spaces.rs` and `space_transition.rs` in the reference. No window may be moved during either.
 - [ ] W4 — Put windows back where they were after an app or the Mac restarts: display, place in the tree, size, float and pin. Save no window titles or document paths.
 
