@@ -84,7 +84,7 @@ final class Stage: WindowBackend, Journal {
 
   func exclusion(_ id: UInt32) throws -> Exclusion? { try hidden ? .hidden : reach(id).exclusion }
   func frame(_ id: UInt32) throws -> CGRect { try reach(id).frame }
-  func move(_ id: UInt32, to frame: CGRect) throws {
+  func move(_ id: UInt32, to frame: CGRect, within area: CGRect?) throws {
     let window = try reach(id)
     #expect(!hidden && window.exclusion == nil, "Window \(id) must not be written")
     windows[id]?.frame = frame

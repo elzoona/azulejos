@@ -30,7 +30,7 @@ Files of earlier previews lack some of these keys and still load. A shortcut ent
 
 ## Inspect a failure
 
-Click **Log** beside **Accessibility…** or press **⇧⌘L**. Retry **Preview** and choose **Copy latest error**. Errors name the app when it is known. A failed Accessibility call includes its operation, attribute where applicable, symbolic error and numeric code. The window number is its position in that observation.
+Click **Log** beside **Accessibility…** or press **⇧⌘L**. Retry **Preview** and choose **Copy latest error**. Errors name the app when it is known. If a window did not end up where it should, the error gives the wanted and the actual size and position. A failed Accessibility call includes its operation, attribute where applicable, symbolic error and numeric code. The window number is its position in that observation.
 
 The Activity Log keeps the latest 200 events in memory, newest first. Use **Errors only**, select text, copy an individual entry, or choose **Copy all** for the complete history including hidden rows. **Clear** removes the history. Closing the log preserves entries until you quit. No log file is written.
 

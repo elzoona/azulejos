@@ -249,21 +249,7 @@ final class Accessibility: WindowConnection {
     AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
   }
 
-  /// The display that most of a window's title bar is on. Can be read from any thread.
-  private static func display(holding frame: CGRect) -> CGRect? {
-    var count: UInt32 = 0
-    var ids = [CGDirectDisplayID](repeating: 0, count: 32)
-    guard CGGetActiveDisplayList(UInt32(ids.count), &ids, &count) == .success else { return nil }
-    let displays = ids.prefix(Int(count)).map { CGDisplayBounds($0) }
-    let title = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: 1)
-    func shared(_ display: CGRect) -> CGFloat {
-      let part = display.intersection(title)
-      return part.isNull ? 0 : part.width
-    }
-    return displays.filter { shared($0) > 0 }.max { shared($0) < shared($1) }
-  }
-
-  func move(_ id: UInt32, to frame: CGRect) throws {
+  func move(_ id: UInt32, to frame: CGRect, within area: CGRect?) throws {
     try validate()
     guard let window = handles[id] else {
       throw AccessError.incomplete("No eligible binding for the requested window")
@@ -274,7 +260,7 @@ final class Accessibility: WindowConnection {
       let dimensions = AXValueCreate(.cgSize, &size)
     else { throw AccessError.write("AXValueCreate failed for target frame") }
     try Moves.place(
-      frame, on: Self.display(holding: frame),
+      frame, within: area,
       resize: { _ in
         try AccessError.check(
           AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, dimensions),

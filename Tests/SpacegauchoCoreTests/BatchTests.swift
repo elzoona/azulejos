@@ -174,7 +174,7 @@ final class Desk: Journal, @unchecked Sendable {
     func frame(_ id: UInt32) throws -> CGRect {
       try desk.perform(process, id) { try window(id).frame }
     }
-    func move(_ id: UInt32, to frame: CGRect) throws {
+    func move(_ id: UInt32, to frame: CGRect, within area: CGRect?) throws {
       let window = try window(id)
       let saved = desk.record[process].first { $0.id == id }?.frame
       #expect(saved == window.home, "Window \(id) moves without its original on disk")
@@ -279,15 +279,17 @@ struct Stuck: WindowBackend {
   let window: any WindowBackend
   func exclusion(_ id: UInt32) throws -> Exclusion? { try window.exclusion(id) }
   func frame(_ id: UInt32) throws -> CGRect { try window.frame(id) }
-  func move(_ id: UInt32, to frame: CGRect) throws {
+  func move(_ id: UInt32, to frame: CGRect, within area: CGRect?) throws {
     let old = try window.frame(id)
-    try window.move(id, to: CGRect(origin: old.origin, size: frame.size))
+    try window.move(id, to: CGRect(origin: old.origin, size: frame.size), within: area)
   }
 }
 
 @Test func refusedPositionIsAFailure() throws {
   let desk = Desk()
-  #expect(throws: MoveError.failed) {
+  let wanted = CGRect(x: 500, y: 0, width: 500, height: 400)
+  let got = CGRect(x: 50, y: 500, width: 500, height: 400)
+  #expect(throws: MoveError.misplaced(wanted: wanted, got: got, area: screen.area)) {
     try MoveBatch(desk.moves(), displays: [screen]).apply(
       connect: { process -> any WindowBackend in
         let window = try desk.connect(process)
@@ -532,7 +534,7 @@ private struct Plain: WindowBackend {
   let write: (UInt32, CGRect) throws -> Void
   func exclusion(_ id: UInt32) throws -> Exclusion? { nil }
   func frame(_ id: UInt32) throws -> CGRect { read(id) }
-  func move(_ id: UInt32, to frame: CGRect) throws { try write(id, frame) }
+  func move(_ id: UInt32, to frame: CGRect, within area: CGRect?) throws { try write(id, frame) }
 }
 
 // MARK: Leases, launches and displays
@@ -574,7 +576,12 @@ private struct Plain: WindowBackend {
   let upper = Display(id: 1, area: CGRect(x: 0, y: 0, width: 1000, height: 400))
   let left = try desk.restore(displays: [upper])
   #expect(left.map(\.process) == [notes])
-  #expect(left.first.map { "\($0.error)" } == "displayMissing")
+  // Each window has its own reason, with the frame that cannot be reached.
+  #expect(
+    left.first?.errors.map { $0 as? MoveError } == [
+      .displayMissing(CGRect(x: 50, y: 500, width: 300, height: 200)),
+      .displayMissing(CGRect(x: 600, y: 550, width: 300, height: 200)),
+    ])
   #expect(desk.record.sessions.map(\.process) == [notes])
   #expect(try desk.restore().isEmpty)
   #expect(desk.frames == Desk().frames)

@@ -320,10 +320,10 @@ public final class LeasedBackend: WindowBackend {
     return frame
   }
 
-  public func move(_ id: UInt32, to frame: CGRect) throws {
+  public func move(_ id: UInt32, to frame: CGRect, within area: CGRect?) throws {
     try lease.check()
     moves += 1
-    try backend.move(id, to: frame)
+    try backend.move(id, to: frame, within: area)
     frames[id] = frame
   }
 }

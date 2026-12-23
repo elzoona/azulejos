@@ -208,7 +208,7 @@ func excludedSlotLastsAsLongAsItsWindow(_ reason: Exclusion) throws {
   ])
   fake.saved = session
   fake.excluded = [1: .minimized, 3: .fullscreen]
-  #expect(throws: MoveError.excluded) {
+  #expect(throws: MoveError.excluded(.minimized)) {
     try Moves.restore(session, backend: fake, journal: fake)
   }
   #expect(fake.moved == [2])
@@ -218,7 +218,7 @@ func excludedSlotLastsAsLongAsItsWindow(_ reason: Exclusion) throws {
   // A real failure is reported first, and still leaves the excluded window alone.
   fake.excluded = [1: .hidden]
   fake.failMove = 3
-  #expect(throws: MoveError.failed) { try Moves.restore(left, backend: fake, journal: fake) }
+  #expect(throws: Failure.failed) { try Moves.restore(left, backend: fake, journal: fake) }
   #expect(fake.saved == left)
   #expect(fake.frames[1] == tiled)
 
@@ -235,8 +235,8 @@ private final class Changing: WindowBackend, Journal {
   var trigger: (after: UInt32, exclude: UInt32)?
   func exclusion(_ id: UInt32) throws -> Exclusion? { try fake.exclusion(id) }
   func frame(_ id: UInt32) throws -> CGRect { try fake.frame(id) }
-  func move(_ id: UInt32, to frame: CGRect) throws {
-    try fake.move(id, to: frame)
+  func move(_ id: UInt32, to frame: CGRect, within area: CGRect?) throws {
+    try fake.move(id, to: frame, within: area)
     if let trigger, trigger.after == id { fake.excluded[trigger.exclude] = .minimized }
   }
   func load() throws -> RecoveryRecord { try fake.load() }
@@ -263,7 +263,7 @@ private final class Changing: WindowBackend, Journal {
   #expect(backend.fake.moves == 0)
   backend.fake.excluded = [:]
   backend.trigger = (after: 1, exclude: 2)
-  #expect(throws: MoveError.excluded) {
+  #expect(throws: MoveError.excluded(.minimized)) {
     try batch.apply(backend: backend, journal: backend)
   }
   #expect(backend.fake.moved == [1, 1])

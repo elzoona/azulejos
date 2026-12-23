@@ -28,14 +28,14 @@ final class ActivityLog: ObservableObject {
     let detail: String
     switch error {
     case let error as AccessError: detail = error.description
-    case let error as MoveError: detail = "MoveError.\(error)"
-    case let error as RecoveryError: detail = "RecoveryError.\(error)"
-    case let error as ObservationError: detail = "ObservationError.\(error)"
+    case let error as MoveError: detail = error.description
+    case let error as RecoveryError: detail = Manager.explain(error)
+    case let error as ObservationError: detail = error.description
     default:
       let native = error as NSError
       let domain =
         [NSCocoaErrorDomain, NSPOSIXErrorDomain, NSOSStatusErrorDomain].contains(native.domain)
-        ? native.domain : "Error"
+        ? native.domain : "Unexpected error of type \(type(of: error))"
       detail = "\(domain) (\(native.code))"
     }
     let subject = target.map { "\(operation) (\($0))" } ?? operation

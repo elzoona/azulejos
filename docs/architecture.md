@@ -137,7 +137,7 @@ Secure input is checked at every pass. While it is on, macOS may withhold keys, 
 
 ## Activity Log
 
-The manager sends events to a bounded main-actor log shared with a separate SwiftUI window. Failures name the app when known. A failing app is logged for its first four attempts and when it can be tiled again. AX failures retain the call name, requested attribute, symbolic status and raw code. The log excludes observed values, process and window IDs, paths and arbitrary error descriptions. Restore attempts all remaining windows and saves unresolved entries before surfacing the first failure. Only an explicit copy action writes to the clipboard.
+The manager sends events to a bounded main-actor log shared with a separate SwiftUI window. Failures name the app when known. A failing app is logged for its first four attempts and when it can be tiled again. AX failures retain the call name, requested attribute, symbolic status and raw code. A failed move gives the wanted frame, the actual frame and the usable area of the display. The log excludes window titles, process and window IDs, paths and arbitrary error descriptions. An error of an unknown kind gives only its type and code. Restore attempts all remaining windows, saves unresolved entries and then reports each window that failed, with its reason. Only an explicit copy action writes to the clipboard.
 
 ## Automatic sessions
 
@@ -233,7 +233,7 @@ The lease also applies to the rollback. After a display change the old snapshot 
 
 An app that hangs or exits fails the batch and keeps its own entries. The other apps' windows are still put back. If the save after a rollback fails, extra entries stay for windows that are already back, which is harmless.
 
-Each write resizes, positions and resizes the window again. See [macOS behavior](macos-behavior.md#moving-and-resizing) for what was measured. The second resize is needed because macOS limits the first to the space available at the old position. An original that hangs off the bottom of its display would be cut off there too, so the window gets its size at the top of the display and is moved down last. A window taller than its display cannot get its full height back this way. Its entry stays unresolved.
+Each write resizes, positions and resizes the window again. See [macOS behavior](macos-behavior.md#moving-and-resizing) for what was measured. The second resize is needed because macOS limits the first to the space available at the old position. An original that reaches below the usable area would be cut off there too, so `putBack` passes that area, and the window gets its size at the top of it and is moved down last. Tiles never need this, because they are inside the area. A window that filled the area comes back one point short and counts as restored. One that is taller cannot get its height back, and its entry stays unresolved.
 
 ### Recovery record
 

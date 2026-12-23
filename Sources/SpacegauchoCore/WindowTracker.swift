@@ -269,6 +269,14 @@ public struct WindowTracker: Sendable {
   }
 }
 
-public enum ObservationError: Error {
+public enum ObservationError: Error, CustomStringConvertible {
   case staleCycle, duplicateProcess, duplicateWindow
+
+  public var description: String {
+    switch self {
+    case .staleCycle: "An older reading arrived after a newer one and was ignored"
+    case .duplicateProcess: "One app was read twice in the same pass"
+    case .duplicateWindow: "Two apps or two entries reported the same window"
+    }
+  }
 }

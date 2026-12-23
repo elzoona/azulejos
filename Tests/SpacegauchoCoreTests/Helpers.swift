@@ -7,13 +7,18 @@ import Testing
 /// The app of `Fake`, `Worker` and `AutomaticSession`.
 let fakeApp = ProcessIdentity(pid: 73, launchedAt: 99)
 
+/// A call of a fake that was told to fail.
+enum Failure: Error { case failed }
+
 /// A backend together with what a read of it reports.
 struct Listed: WindowConnection {
   let backend: any WindowBackend
   let evidence: Evidence
   func exclusion(_ id: UInt32) throws -> Exclusion? { try backend.exclusion(id) }
   func frame(_ id: UInt32) throws -> CGRect { try backend.frame(id) }
-  func move(_ id: UInt32, to frame: CGRect) throws { try backend.move(id, to: frame) }
+  func move(_ id: UInt32, to frame: CGRect, within area: CGRect?) throws {
+    try backend.move(id, to: frame, within: area)
+  }
   func raise(_ id: UInt32) throws {}
 }
 

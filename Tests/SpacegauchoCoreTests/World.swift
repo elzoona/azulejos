@@ -184,7 +184,7 @@ final class World: Journal, @unchecked Sendable {
       world.frontmost = process
       world.apps[process]?.focused = id
     }
-    func move(_ id: UInt32, to frame: CGRect) throws {
+    func move(_ id: UInt32, to frame: CGRect, within area: CGRect?) throws {
       world.beforeMove?(process, id)
       var window = try reach(id)
       #expect(world.allowed.contains(process), "\(process.pid) must not be written")

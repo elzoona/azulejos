@@ -29,8 +29,9 @@ For each change, add the regression, run the [checks](../AGENTS.md#verification)
 - [x] B12 — `scripts/build-preview` signs both apps with hardened runtime. Verified the runtime flag and a permission-check launch on an isolated ad hoc build.
 
 - [x] B13 — **Simulate** is removed, since the preview shows real windows. The [diagram](../Sources/Spacegaucho/Diagram.swift) labels each display with its name and each tile with its app, never with a window title. See `theDiagramNamesDisplaysAndAppsOnly`.
-- [x] B14 — A window that hung off the bottom of its display gets its full height back on restore. Before, macOS cut it off, its entry never resolved and tiling could not start again. The new order was confirmed on a disposable window. See `aWindowThatHungOffTheBottomIsRestoredWhole`. Confirmation with the preview remains P2.
-- [ ] B15 — A window taller than its display cannot get its full height back, so its entry blocks tiling. Decide with the owner how to let the user accept the frame it has. Never drop the entry silently.
+- [x] B14 — A window that reached below the Dock or the bottom of its display gets its full height back on restore. Before, macOS cut it off, its entry never resolved and tiling could not start again. The first fix missed the Dock, and the owner's window stayed 7 points short. A window that filled its display is accepted one point short, which is the most macOS allows. The order of calls was confirmed on a disposable window. See `aWindowBelowTheUsableAreaIsRestoredWhole` and `aWindowThatFilledItsDisplayIsRestoredOnePointShort`. Confirmation with the preview remains P2.
+- [ ] B15 — A window taller than the usable area cannot get its full height back, so its entry blocks tiling. The log says so. This can also happen when the Dock moves to its display. Decide with the owner how to accept the frame it has. Never drop the entry silently.
+- [x] B16 — Errors in the Activity Log say what went wrong in words. A failed move gives the wanted frame, the actual one and the usable area. A restore reports every window it could not put back, and how many are left per app. See `aWindowTallerThanItsDisplayKeepsItsEntryAndSaysWhy` and `missingDisplayKeepsOnlyItsOwnEntries`.
 
 ## 1 · Qualify the preview
 

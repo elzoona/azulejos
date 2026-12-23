@@ -608,7 +608,7 @@ extension Automatic {
     // Without the lease some windows may not have been tried.
     try lease.check()
     for left in left {
-      try Self.check(left.error, lease)
+      for error in left.errors { try Self.check(error, lease) }
       report.unrestored.append(left)
     }
     pass.connections[process] = nil

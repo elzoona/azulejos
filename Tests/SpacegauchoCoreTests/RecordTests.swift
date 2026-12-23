@@ -132,7 +132,7 @@ func unusableRecordBlocksMovesAndStaysUntouched(_ index: Int) throws {
   manager.clearExited()
   #expect(!manager.busy)
   #expect(manager.message == Manager.explain(expected))
-  #expect(manager.activity.latestError?.contains("RecoveryError.") == true)
+  #expect(manager.activity.latestError?.hasSuffix(Manager.explain(expected)) == true)
   #expect(try String(contentsOf: folder.file, encoding: .utf8) == text)
 }
 

@@ -348,13 +348,13 @@ private func missing(
   #expect(backend.moves == 0)
   fake.failMove = 2
   // A move that fails may still have changed the window.
-  #expect(throws: MoveError.failed) { try backend.move(2, to: target) }
+  #expect(throws: Failure.failed) { try backend.move(2, to: target, within: nil) }
   #expect(backend.moves == 1)
   lease.revoke()
-  #expect(throws: Superseded.self) { try backend.move(1, to: target) }
+  #expect(throws: Superseded.self) { try backend.move(1, to: target, within: nil) }
   #expect(fake.moved == [2])
   let stale = LeasedBackend(fake, lease: lease)
-  #expect(throws: Superseded.self) { try stale.move(1, to: target) }
+  #expect(throws: Superseded.self) { try stale.move(1, to: target, within: nil) }
   #expect(stale.moves == 0)
 }
 

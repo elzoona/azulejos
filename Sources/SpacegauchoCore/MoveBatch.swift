@@ -63,9 +63,9 @@ public struct MoveBatch: Sendable {
         guard move.window.frame != move.target, let backend = backends[move.process] else {
           return MoveResult(move: move, frame: move.window.frame)
         }
-        guard try backend.exclusion(move.window.id) == nil else { throw MoveError.excluded }
+        if let reason = try backend.exclusion(move.window.id) { throw MoveError.excluded(reason) }
         started.append(move)
-        return MoveResult(move: move, frame: try Self.write(move, backend))
+        return MoveResult(move: move, frame: try write(move, backend))
       }
     } catch {
       undo(started, saved, continuing: record, backends, journal)
@@ -103,15 +103,18 @@ public struct MoveBatch: Sendable {
     displays.contains { $0.area.intersects(frame) }
   }
 
-  private static func write(_ move: Move, _ backend: any WindowBackend) throws -> CGRect {
-    try backend.move(move.window.id, to: move.target)
+  private func write(_ move: Move, _ backend: any WindowBackend) throws -> CGRect {
+    try backend.move(move.window.id, to: move.target, within: nil)
     let frame = try backend.frame(move.window.id)
     guard frame != move.target else { return frame }
     // The user may have minimized it or made it fullscreen during the write.
-    guard try backend.exclusion(move.window.id) == nil else { throw MoveError.excluded }
+    if let reason = try backend.exclusion(move.window.id) { throw MoveError.excluded(reason) }
     guard abs(frame.minX - move.target.minX) <= Self.rounding,
       abs(frame.minY - move.target.minY) <= Self.rounding
-    else { throw MoveError.failed }
+    else {
+      throw MoveError.misplaced(
+        wanted: move.target, got: frame, area: displays.area(holding: move.target))
+    }
     return frame
   }
   /// An app may round a position. More than this is another position.
@@ -128,7 +131,7 @@ public struct MoveBatch: Sendable {
     for move in moves {
       if started.contains(move) {
         guard let backend = backends[move.process],
-          (try? Moves.putBack(move.window, backend)) != nil
+          (try? Moves.putBack(move.window, backend, displays)) != nil
         else { continue }
       }
       // An older entry holds the first original, which is not where this batch found the window.

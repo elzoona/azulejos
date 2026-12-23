@@ -66,21 +66,70 @@ public enum RecoveryError: Error, Equatable {
   case unknownVersion(Int)
 }
 
-public enum MoveError: Error {
-  case pending, stale, failed, invalid
+/// The descriptions are for the Activity Log. They give frames, but nothing that names a window.
+public enum MoveError: Error, Equatable, CustomStringConvertible {
+  case pending, stale, invalid
   /// Minimized, hidden, fullscreen or otherwise excluded. It has to be shown before it can move.
-  case excluded
+  case excluded(Exclusion)
   /// The original frame is on a display that is not connected.
-  case displayMissing
-  /// The app kept another size than the one it was given.
-  case refused
+  case displayMissing(CGRect)
+  /// The calls succeeded, but the window is somewhere else or has another size. `area` is the usable
+  /// part of the display that the wanted frame is on.
+  case misplaced(wanted: CGRect, got: CGRect, area: CGRect?)
+
+  public var description: String {
+    switch self {
+    case .pending: return "Windows of an earlier session have not been restored yet"
+    case .stale:
+      return "A window or the recovery file changed between reading and writing. Nothing was moved"
+    case .invalid: return "The planned positions cannot be used. Nothing was moved"
+    case .excluded(let reason):
+      return "A window was left alone because it is \(reason.explanation)"
+    case .displayMissing(let frame):
+      return "The original frame, \(frame.readable), is on no connected display"
+    case .misplaced(let wanted, let got, let area):
+      var text = "A window should be \(wanted.readable), but is \(got.readable) after the move"
+      if let area {
+        text += ". The usable part of its display is \(area.readable)"
+        if wanted.height > area.height { text += ", which is too short for this window" }
+      }
+      return text
+    }
+  }
+}
+
+extension Exclusion {
+  fileprivate var explanation: String {
+    switch self {
+    case .hidden: "hidden with its app"
+    case .minimized: "minimized"
+    case .fullscreen: "in fullscreen"
+    case .auxiliary: "a dialog, panel or overlay now"
+    case .modal: "a modal dialog now"
+    case .fixed: "not movable or resizable now"
+    }
+  }
+}
+
+extension CGRect {
+  /// For example `1506 × 888 at (6, 43)`.
+  public var readable: String {
+    func number(_ value: CGFloat) -> String {
+      value == value.rounded() && abs(value) < 1e9
+        ? String(Int(value)) : String(format: "%.1f", Double(value))
+    }
+    return
+      "\(number(size.width)) × \(number(size.height)) at (\(number(origin.x)), \(number(origin.y)))"
+  }
 }
 
 public protocol WindowBackend {
   /// Read again just before a write. A window with an exclusion must not be moved.
   func exclusion(_ id: UInt32) throws -> Exclusion?
   func frame(_ id: UInt32) throws -> CGRect
-  func move(_ id: UInt32, to frame: CGRect) throws
+  /// `area` is given when the frame has to be reached exactly, even if part of it is below the
+  /// usable `area` of its display. See `Moves.place`.
+  func move(_ id: UInt32, to frame: CGRect, within area: CGRect?) throws
 }
 
 public protocol Journal {
@@ -101,26 +150,28 @@ public protocol WindowConnection: WindowBackend {
 /// Open the windows of exactly this launch, or throw.
 public typealias Connect = (ProcessIdentity) throws -> any WindowBackend
 
-/// A process with windows that were not put back, and the first reason. Their entries are kept.
+/// A process with windows that were not put back. Their entries are kept.
 public struct Unrestored: Sendable {
   public let process: ProcessIdentity
-  /// `MoveError.excluded` means that nothing else went wrong.
-  public let error: any Error
+  /// One per window, or a single one if the app could not be opened. Never empty.
+  public let errors: [any Error]
 }
 
 public enum Moves {
-  /// macOS limits a resize to the space between the window's current position and the bottom of the
-  /// display. Shrink before moving so the window fits, then set the size again once it has arrived.
+  /// macOS limits a resize to the space between the window's current position and the Dock or the
+  /// bottom of the display. Shrink before moving so the window fits, then set the size again once it
+  /// has arrived.
   ///
-  /// The user can drag a window partly below the bottom of its `display`. Setting its size there
-  /// would cut it off, so it gets that at the top and is moved down last.
+  /// A window can reach below that, for example when it was dragged there or when the Dock moved to
+  /// its display. Setting its size there would cut it off, so it gets that at the top of the usable
+  /// `area` and is moved down last. The limit is one point above the end of the area.
   public static func place(
-    _ frame: CGRect, on display: CGRect? = nil, resize: (CGSize) throws -> Void,
+    _ frame: CGRect, within area: CGRect? = nil, resize: (CGSize) throws -> Void,
     reposition: (CGPoint) throws -> Void
   ) throws {
     try resize(frame.size)
-    if let display, frame.maxY > display.maxY {
-      try reposition(CGPoint(x: frame.minX, y: display.minY))
+    if let area, frame.maxY > area.maxY - 1 {
+      try reposition(CGPoint(x: frame.minX, y: area.minY))
       try resize(frame.size)
       try reposition(frame.origin)
     } else {
@@ -143,22 +194,21 @@ public enum Moves {
     var remaining = record
     var unrestored: [Unrestored] = []
     for session in record.sessions where process == nil || session.process == process {
-      var failure: (any Error)?
-      var excluded = false
+      var errors: [any Error] = []
       do {
         let backend = try connect(session.process)
         for window in session.originals {
           do {
             guard displays.contains(where: { $0.area.intersects(window.frame) }) else {
-              throw MoveError.displayMissing
+              throw MoveError.displayMissing(window.frame)
             }
-            try putBack(window, backend)
+            try putBack(window, backend, displays)
             remaining[session.process].removeAll { $0.id == window.id }
-          } catch MoveError.excluded { excluded = true } catch { failure = failure ?? error }
+          } catch { errors.append(error) }
         }
-      } catch { failure = error }
-      if let error = failure ?? (excluded ? MoveError.excluded : nil) {
-        unrestored.append(Unrestored(process: session.process, error: error))
+      } catch { errors = [error] }
+      if !errors.isEmpty {
+        unrestored.append(Unrestored(process: session.process, errors: errors))
       }
     }
     if remaining != record { try journal.save(remaining) }
@@ -166,12 +216,37 @@ public enum Moves {
   }
 
   /// Returns only once a read confirms the frame.
-  static func putBack(_ window: WindowSample, _ backend: any WindowBackend) throws {
-    guard try backend.exclusion(window.id) == nil else { throw MoveError.excluded }
+  static func putBack(
+    _ window: WindowSample, _ backend: any WindowBackend, _ displays: [Display]
+  ) throws {
+    if let reason = try backend.exclusion(window.id) { throw MoveError.excluded(reason) }
     guard try backend.frame(window.id) != window.frame else { return }
     // Reading the frame takes time, and nothing may come between this check and the write.
-    guard try backend.exclusion(window.id) == nil else { throw MoveError.excluded }
-    try backend.move(window.id, to: window.frame)
-    guard try backend.frame(window.id) == window.frame else { throw MoveError.failed }
+    if let reason = try backend.exclusion(window.id) { throw MoveError.excluded(reason) }
+    let area = displays.area(holding: window.frame)
+    try backend.move(window.id, to: window.frame, within: area)
+    let frame = try backend.frame(window.id)
+    guard isBack(frame, window.frame) else {
+      throw MoveError.misplaced(wanted: window.frame, got: frame, area: area)
+    }
+  }
+
+  /// A window that filled its display cannot get its last point of height back, because macOS stops
+  /// a resize one point early.
+  private static func isBack(_ frame: CGRect, _ original: CGRect) -> Bool {
+    frame.origin == original.origin && frame.width == original.width
+      && (0...1).contains(original.height - frame.height)
+  }
+}
+
+extension [Display] {
+  /// The usable area of the display that most of a window's title bar is on.
+  func area(holding frame: CGRect) -> CGRect? {
+    let title = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: 1)
+    func shared(_ display: Display) -> CGFloat {
+      let part = display.bounds.intersection(title)
+      return part.isNull ? 0 : part.width
+    }
+    return filter { shared($0) > 0 }.max { shared($0) < shared($1) }?.area
   }
 }

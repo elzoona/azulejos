@@ -208,10 +208,10 @@ final class Worker: @unchecked Sendable {
       let frame = try worker.fake.frame(id)
       return id == worker.disturb && !restoring ? frame.offsetBy(dx: 1, dy: 0) : frame
     }
-    func move(_ id: UInt32, to frame: CGRect) throws {
+    func move(_ id: UInt32, to frame: CGRect, within area: CGRect?) throws {
       if !restoring && id == worker.holdMove { worker.block(at: .move(id)) }
       if !restoring { moved.insert(id) }
-      try worker.fake.move(id, to: frame)
+      try worker.fake.move(id, to: frame, within: area)
     }
     func raise(_ id: UInt32) throws {
       if let failure = worker.failRaise { throw failure }

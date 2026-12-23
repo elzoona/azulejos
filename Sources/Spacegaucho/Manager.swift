@@ -465,7 +465,7 @@ final class Manager: ObservableObject {
     let connect = connect
     restoreOnQuit = true
     let screens = screens()
-    activity.record("Restore requested · \(record.count) windows")
+    activity.record("Restore requested · " + Self.count(record, names))
     busy = true
     Task {
       defer { finish() }
@@ -474,18 +474,31 @@ final class Manager: ObservableObject {
           try Moves.restore(
             record, displays: screens, connect: { try connect($0, true) }, journal: journal)
         }
-        for left in unrestored {
-          activity.failure("Restore", target: names[left.process], left.error)
-        }
+        unrestored.forEach(show)
         if unrestored.isEmpty { activity.record("Original frames restored") }
-        message = Self.outcome(unrestored.map(\.error), reason: reason)
+        message = Self.outcome(unrestored.flatMap(\.errors), reason: reason)
       } catch {
         activity.failure("Restore", error)
         message = Self.incomplete
       }
       reload()
+      if !pending.isEmpty, !blocked {
+        activity.record("Still to be restored · " + Self.count(pending, names))
+      }
       confirmed = false
     }
+  }
+
+  /// For example `iTerm2 2 · Notes 1`, in windows.
+  private static func count(_ record: RecoveryRecord, _ names: [ProcessIdentity: String]) -> String
+  {
+    record.sessions.map { "\(names[$0.process] ?? "an app") \($0.originals.count)" }
+      .joined(separator: " · ")
+  }
+
+  /// Every window that was not put back, each with its own reason.
+  private func show(_ left: Unrestored) {
+    for error in left.errors { activity.failure("Restore", target: names[left.process], error) }
   }
 
   private static let incomplete =
@@ -500,8 +513,13 @@ final class Manager: ObservableObject {
         "Accessibility access is off. Original frames are saved. Allow access in System Settings, then restore."
     }
     let excluded = errors.allSatisfy { if case MoveError.excluded = $0 { true } else { false } }
-    return excluded
-      ? "Some windows are minimized, hidden or in fullscreen and were left alone. Their frames are saved. Show them, then restore."
+    if excluded {
+      return
+        "Some windows are minimized, hidden or in fullscreen and were left alone. Their frames are saved. Show them, then restore."
+    }
+    let misplaced = errors.contains { if case MoveError.misplaced = $0 { true } else { false } }
+    return misplaced
+      ? "Some windows did not get their original size or position back. Their frames are saved. The log shows what was wanted and what they got."
       : incomplete
   }
 
@@ -629,9 +647,7 @@ extension Manager {
       activity.failure(
         "Stopped tiling this app after repeated failures", target: names[process], error)
     }
-    for left in report.unrestored {
-      activity.failure("Restore", target: names[left.process], left.error)
-    }
+    report.unrestored.forEach(show)
     for process in session.members.subtracting(update.engine.members)
     where report.setAside[process] == nil {
       failing[process] = nil
