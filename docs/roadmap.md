@@ -66,11 +66,12 @@ For each change, add the regression, run the [checks](../AGENTS.md#verification)
 
 ## 4 · Workspaces
 
-The owner chose one fixed workspace per display on 2026-12-23. No window is ever hidden, so parking and switching are not needed. The model of numbered workspaces that was built for W1 is kept on the branch `t3/pure-workspace-model` and is not part of the app.
+The owner chose one fixed workspace per display on 2026-12-23. In this mode no window is ever hidden. Only the option in W2 could need parking. The model of numbered workspaces that was built for W1 is kept on the branch `t3/pure-workspace-model` and is not part of the app.
 
 - [x] W1 — Give each display one fixed workspace. It keeps its tiles while the display is disconnected.
   - Evidence: [Arrangement](../Sources/SpacegauchoCore/Arrangement.swift), `treesReturnAfterADisplayWasAway` and `longRandomSessionsKeepEveryInvariant`. Real displays remain T4.
-- [ ] W2 — Add an option, off by default, that joins all displays into one big workspace. It changes only [how far commands reach](design.md#workspaces). Do it after T3, which builds the commands. Test that no window changes display when others open or close, when the option is turned on or off, or when the layout changes. Only a command, a drag or a missing display may move one.
+- [ ] W2 — Add an option, off by default, for [shared workspaces](design.md#workspaces) that span all displays, like virtual desktops in GNOME. Switching changes all displays at once. The owner still has to choose between our own workspaces and macOS Spaces. Test that commands are the same in both modes, that every window returns to its display and place, and that turning the option off shows every window. If we hide windows ourselves, first add a parked entry to the recovery record and inject a failure at every step of a switch.
+- Rule for all modes: a window changes display only by a command, a drag or while its display is missing. Opening and closing others, changing the layout or the mode never moves one to another display.
 - [ ] W3 — Hold changes while macOS Spaces move or Mission Control is open, and keep layouts of windows on another Space. Study `spaces.rs` and `space_transition.rs` in the reference. No window may be moved during either.
 - [ ] W4 — Put windows back where they were after an app or the Mac restarts: display, place in the tree, size, float and pin. Save no window titles or document paths.
 

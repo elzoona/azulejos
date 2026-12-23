@@ -8,7 +8,7 @@ The Rust app is the source for macOS behavior. Read the code and its [reported c
 
 1. T3 and the rest of T2: directional navigation, shortcuts, floats and Fullscreen Layout in the host. Then T4 on two displays.
 2. W3 and W4: Spaces, Mission Control and remembered places.
-3. W2: one big workspace over all displays.
+3. W2: shared workspaces that span all displays.
 
 Every write to a window goes through a [move batch](architecture.md#move-batches).
 
@@ -31,12 +31,12 @@ All of them can be changed or turned off in the settings. The defaults come from
 
 | Default | Action | In Rectangle |
 | --- | --- | --- |
-| ⌃⌥ and an arrow | Move the tile that way | Halves |
+| ⌃⌥ and an arrow | Move the tile that way, also onto the next display | Halves |
 | ⌃⌥⌘← / ⌃⌥⌘→ | Send the window to the previous or next display. Focus goes with it | The same |
 | ⌃⌥↩ | Fullscreen Layout on and off | Maximize |
 | ⌃⌥= / ⌃⌥- | Make the tile larger or smaller | The same |
 | ⌃⌥⌫ | Balance the split | Restore |
-| ⌃⌥⇧ and an arrow | Focus that way | None, except ⌃⌥⇧↑ for maximum height |
+| ⌃⌥⇧ and an arrow | Focus that way, also onto the next display | None, except ⌃⌥⇧↑ for maximum height |
 
 Floating, pinning, turning a split, choosing a layout, the gap and stopping also need defaults that do not collide with these.
 
@@ -44,13 +44,11 @@ Floating, pinning, turning a split, choosing a layout, the gap and stopping also
 
 Each display has one fixed workspace. A window never changes display on its own. It moves only when the user moves it, or while its display is disconnected, and then it returns. Opening or closing a window rearranges only the display it is on.
 
-An option, off by default, joins all displays into one big workspace. It changes only how far commands reach:
+Commands are the same in every mode. Focusing, moving and cycling continue onto the next display.
 
-| Command | Off | On |
-| --- | --- | --- |
-| Focus or move in a direction | Stops at the edge of the display | Continues on the next display that way |
-| Cycle the focus | Windows of this display | Windows of all displays |
-| Send to a display | Always works | Always works |
+An option, off by default, replaces the fixed workspaces with shared ones that work like virtual desktops in GNOME. A shared workspace spans all displays, and there are several. Switching changes the windows on all displays at once, and each window returns to the display it was on. Displays never switch separately.
+
+Not decided: whether Spacegaucho hides the windows of other workspaces itself, which needs parking, or follows macOS Spaces with "Displays have separate Spaces" turned off.
 
 ## Testing on real windows
 
