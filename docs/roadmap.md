@@ -76,7 +76,7 @@ The owner chose one fixed workspace per display on 2026-12-23. No window is ever
 
 ## 5 · Product experience and migration
 
-Settings design can start after P3. 
+Settings design can start after P3.
 
 - [ ] U1 — Define validated preferences, app rules, workspace routing and shortcut overrides. Test defaults, conflict reporting, atomic saves, reload and invalid input retaining the last good configuration.
   - Partial: `settings.json` saves the layout, the gap and which apps are tiled. See `settingsStartWithDefaultsAndSurviveRelaunch` and `invalidSettingsUseDefaultsAndStayUntouched`. Rules, routing, shortcuts and live reload remain.
