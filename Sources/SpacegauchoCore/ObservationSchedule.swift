@@ -6,8 +6,10 @@ import os
 public enum ObservationEvent: Equatable, Sendable {
   /// A window of one app changed, or the app was shown, hidden or activated.
   case app(ProcessIdentity)
-  /// Any app may have changed, for example after switching Spaces.
+  /// Any app may have changed.
   case changed
+  /// A display shows another Space, or is about to.
+  case space
   /// An app was launched or exited, or the user changed which ones are managed.
   case apps
   /// A keyboard command is waiting for a pass.
@@ -45,7 +47,10 @@ public struct ObservationSchedule: Sendable {
   /// Displays often disappear and return in steps after a wake or reconnection.
   public static let displayQuiet = Duration.milliseconds(500)
   public static let displayLimit = Duration.seconds(2)
-  /// How often to check again while a mouse button is down or no display is available.
+  /// macOS reports a Space change while the slide still runs. The Rust app found this long enough.
+  public static let slide = Duration.milliseconds(700)
+  /// How often to check again while a mouse button is down, a Space slides, Mission Control is
+  /// open or no display is available.
   public static let hold = Duration.milliseconds(100)
 
   public struct Pass: Equatable, Sendable {
@@ -106,6 +111,8 @@ public struct ObservationSchedule: Sendable {
   public private(set) var locked = false
   private var roster: Burst?
   private var displays: Burst?
+  /// When a Space changed last, until the next pass.
+  private var slide: Duration?
   private var command = false
   /// When the latest pass ended, or nil before the first.
   private var finished: Duration?
@@ -136,6 +143,7 @@ public struct ObservationSchedule: Sendable {
     if let displays {
       return max(earliest, displays.due(quiet: Self.displayQuiet, limit: Self.displayLimit))
     }
+    if let slide { return max(earliest, slide + Self.slide) }
     if command { return earliest }
     guard let finished else { return earliest }
     let polls = polls
@@ -172,6 +180,10 @@ public struct ObservationSchedule: Sendable {
     switch event {
     case .app(let process): change(process, at: now)
     case .changed: changeAll(at: now)
+    case .space:
+      generation += 1
+      slide = now
+      changeAll(at: now)
     case .apps: Burst.extend(&roster, at: now)
     case .command: command = true
     case .notifications(let process, let working):
@@ -246,6 +258,7 @@ public struct ObservationSchedule: Sendable {
     running = true
     roster = nil
     displays = nil
+    slide = nil
     command = false
     for process in reads { apps[process]?.changes = nil }
     return Pass(generation: generation, reads: reads, resting: resting)

@@ -47,7 +47,7 @@ Commands are the same in every mode. Focusing, moving and cycling continue onto 
 
 Shared workspaces that span all displays, like virtual desktops in GNOME, are macOS Spaces with "Displays have separate Spaces" turned off. The owner chose this on 2026-12-23 to keep the manager simple. Spacegaucho has no workspace mode of its own, hides nothing and needs no parking. The owner keeps separate Spaces on, because otherwise a fullscreen video turns the other displays black. That is the main setup to build and test for. Its part is:
 
-1. Each Space keeps its own arrangement on every display. Leaving a Space never retires, moves or restores its windows, and returning changes nothing. This holds with separate Spaces on or off.
+1. Each Space keeps its own arrangement on every display (W3). Leaving a Space never retires, moves or restores its windows, and returning changes nothing. This holds with separate Spaces on or off.
 2. Nothing is written while a Space is changing or Mission Control is open.
 
 Sending a window to another Space has no public API, so there is no command for it. The user drags the window in Mission Control. See D2 in the [roadmap](roadmap.md#deferred-candidates).

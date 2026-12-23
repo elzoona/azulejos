@@ -1,6 +1,6 @@
 # Spacegaucho Swift roadmap
 
-**Next task — P2 and T4, which the owner tests with a few everyday apps. Then W3.** See the [order of work](design.md#order-of-work). Read [AGENTS.md](../AGENTS.md) and [architecture](architecture.md) first.
+**Next task — P2 and T4, which the owner tests with a few everyday apps, now with several Spaces. Then W4.** See the [order of work](design.md#order-of-work). Read [AGENTS.md](../AGENTS.md) and [architecture](architecture.md) first.
 
 **Proposed 1.0 outcome.** A macOS 14+ user can install a signed Swift app, grant Accessibility access, tile multiple apps across displays, navigate workspaces, configure rules and shortcuts, and recover every managed window after interruption. The app remains usable without Screen Recording, SIP changes or telemetry. The Rust app supplies behavior examples and migration cases. Decide feature parity explicitly in P3.
 
@@ -29,7 +29,7 @@ For each change, add the regression, run the [checks](../AGENTS.md#verification)
 - [x] B12 — `scripts/build-preview` signs both apps with hardened runtime. Verified the runtime flag and a permission-check launch on an isolated ad hoc build.
 
 - [x] B13 — **Simulate** is removed, since the preview shows real windows. The [diagram](../Sources/Spacegaucho/Diagram.swift) labels each display with its name and each tile with its app, never with a window title. See `theDiagramNamesDisplaysAndAppsOnly`.
-- [x] B14 — A window that reached below the Dock or the bottom of its display gets its full height back on restore. Before, macOS cut it off, its entry never resolved and tiling could not start again. It took three fixes. The first looked only at the bottom of the display and not at the Dock. In both of the first two the Accessibility adapter ignored the position on the way and always wrote the final one, which the tests with a fake backend could not see. `Accessibility.place` was then run on a disposable window from the owner's exact frames. See `aWindowBelowTheUsableAreaIsRestoredWhole` and `aWindowThatFilledItsDisplayIsRestoredOnePointShort`. Confirmation with the preview remains P2.
+- [x] B14 — A window that reached below the Dock or the bottom of its display gets its full height back on restore. Before, macOS cut it off, its entry never resolved and tiling could not start again. It took three fixes. The first looked only at the bottom of the display and not at the Dock. In both of the first two the Accessibility adapter ignored the position on the way and always wrote the final one, which the tests with a fake backend could not see. `Accessibility.place` was then run on a disposable window from the owner's exact frames. See `aWindowBelowTheUsableAreaIsRestoredWhole` and `aWindowThatFilledItsDisplayIsRestoredOnePointShort`. The owner confirmed the restore with the preview on 2026-12-23.
 - [x] B15 — A window taller than the usable area is restored as tall as macOS allows. The log gives both sizes and the entry is dropped, so it no longer blocks tiling. Decided by the owner on 2026-12-23. The original height is then forgotten. See `aWindowTallerThanItsDisplayIsRestoredAsTallAsPossible`.
 - [x] B16 — Errors in the Activity Log say what went wrong in words. A failed restore lists the frame after each call. A failed move gives the wanted frame, the actual one and the usable area. A restore reports every window it could not put back, and how many are left per app. See `aWindowThatStaysTooShortKeepsItsEntryAndSaysWhy` and `missingDisplayKeepsOnlyItsOwnEntries`.
 
@@ -71,6 +71,7 @@ For each change, add the regression, run the [checks](../AGENTS.md#verification)
   - Not checked without a real desktop: delivery of the keys, conflicts with other apps, secure input and dragging. They are part of P2. There is no preview while dragging.
 - [x] T5 — Take a tile to an edge of a display with the pointer to give it that half, or all of the display at the top, as in Rectangle. See [pointer](architecture.md#pointer), `aTileTakenToAnEdgeGetsThatHalf`, `anEdgeOfAnotherDisplayTakesTheTileThere`, `edgesAreThoseOfTheWholeDisplay`, `aSnapSurvivesADiscardedPass` and `theLastPointerWithTheButtonDownDecidesASnap`. Real dragging is part of P2.
 - [ ] T6 — Show where a dragged tile will land before the button is released, for edges, docks and swaps.
+- [ ] T7 — Choose the layout for each display, such as columns on a wide one and dwindle on the laptop. Asked for by the owner on 2026-12-23. Today one layout applies everywhere. The shortcut would change the display with focus only. Decide whether the Spaces of a display share its layout, save it by display UUID, and keep the current setting as the default for new displays.
 - [ ] T4 — Repeat P2 with two disposable processes and two displays. Verify manual changes settle without oscillation, inactive apps do not steal focus and disconnect/reconnect preserves placement. Record results in the compatibility matrix.
 
 ## 4 · Workspaces
@@ -81,7 +82,9 @@ The owner chose one fixed workspace per display on 2026-12-23. Shared workspaces
   - Evidence: [Arrangement](../Sources/SpacegauchoCore/Arrangement.swift), `treesReturnAfterADisplayWasAway` and `longRandomSessionsKeepEveryInvariant`. Real displays remain T4.
 - W2 — Moved to D2. Its ID is not used again.
 - Rule for all modes: a window changes display only by a command, a drag or while its display is missing. Opening and closing others, changing the layout or the mode never moves one to another display.
-- [ ] W3 — Keep one arrangement per macOS Space on every display, with "Displays have separate Spaces" on and off. Hold changes while a Space changes or Mission Control is open. Study `spaces.rs` and `space_transition.rs` in the reference. Test apps with windows on several Spaces, a display that leaves on another Space, and stopping while windows are on another Space. No window may be moved during a change, and none may lose its tile or its saved original.
+- [x] W3 — Keep one arrangement per macOS Space on every display, with "Displays have separate Spaces" on and off. Hold changes while a Space changes or Mission Control is open. Study `spaces.rs` and `space_transition.rs` in the reference. Test apps with windows on several Spaces, a display that leaves on another Space, and stopping while windows are on another Space. No window may be moved during a change, and none may lose its tile or its saved original.
+  - Evidence: [Spaces](architecture.md#spaces) and `SpaceTests.swift`. `longRandomSessionsAcrossSpacesKeepEveryInvariant` runs 300 seeded sessions with Space switches, fullscreen windows, Mission Control and displays that leave. `aRestoreGoesOnWhenTheSpaceIsShown` and `aRestoreWaitsForTheDesktopOfItsDisplay` cover stopping.
+  - Not checked on a real desktop: switching Spaces, dragging in Mission Control, fullscreen video and a display that leaves on another Space. They are part of P2 and T4. A window on a Space that was not shown since tiling started joins when that Space is shown.
 - [ ] W4 — Put windows back where they were after an app or the Mac restarts: display, place in the tree, size, float and pin. Save no window titles or document paths.
 
 ## 5 · Product experience and migration
@@ -97,7 +100,7 @@ Settings design can start after P3.
 
 ## 6 · Release and support
 
-- [ ] Q1 — Add CI coverage for Swift tests, packaging and a clean build without the reference tree. Verify minimum and current supported macOS versions. Test missing private AX symbols and document degraded behavior.
+- [ ] Q1 — Add CI coverage for Swift tests, packaging and a clean build without the reference tree. Verify minimum and current supported macOS versions. Test missing private AX and window server symbols and document degraded behavior.
 - [ ] Q2 — Establish measured budgets for idle CPU, memory, new-window latency and switching on named test hardware. Run a sustained churn and recovery test. Record baselines, thresholds and regressions without private window data.
 - [ ] Q3 — Build a release bundle with stable identity, signing, notarization and verification. Rehearse clean install, upgrade, failed upgrade and rollback on an isolated Mac. Document a manual update path and test signature rejection if adding automatic updates.
 - [ ] Q4 — Run a release candidate through P2, T4, W3, W4 and U4. Publish the qualification record in the repo with known limitations. Block release on data exposure, lost recovery, stranded windows or unexplained writes. Resolve every required P3 row and run `scripts/check`.

@@ -6,12 +6,16 @@ public enum Exclusion: String, CaseIterable, Sendable {
   case modal
   /// The app does not let it be moved or resized.
   case fixed
+  /// On a Space that no display shows now. Accessibility cannot reach it there.
+  case elsewhere = "on another Space"
+  /// Assigned to all Spaces, so it belongs to no single arrangement.
+  case everywhere = "on every Space"
 
   /// Siblings fill the space of a window that left the desktop. A window that is still in its tile
   /// keeps the space, because siblings would cover it.
   public var freesTile: Bool {
     switch self {
-    case .hidden, .minimized, .fullscreen: true
+    case .hidden, .minimized, .fullscreen, .elsewhere, .everywhere: true
     case .auxiliary, .modal, .fixed: false
     }
   }

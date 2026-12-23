@@ -134,7 +134,7 @@ public struct CommandQueue: Sendable {
   public enum Refusal: String, Sendable {
     case noWindow = "no managed window has focus"
     case nothingThere = "nothing is that way"
-    case noDisplay = "there is no other display"
+    case noDisplay = "no other display shows a desktop"
     case floating = "the window floats"
     case pinned = "the window is pinned"
     case fullscreen = "Fullscreen Layout is on"

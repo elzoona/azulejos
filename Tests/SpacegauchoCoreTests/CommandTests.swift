@@ -592,12 +592,13 @@ private func drag(
   world.heldAt = world.now + ms(450)
   world.gap = 10
   try world.pass()
-  let before = world.engine.arrangement.tilings[1]?.tree
+  let main = Home(display: 1, space: 0)
+  let before = world.engine.arrangement.tilings[main]?.tree
   world.apps[one]?.windows[11]?.frame.size.width += 60
   try world.pass()
-  #expect(world.engine.arrangement.tilings[1]?.tree == before)
+  #expect(world.engine.arrangement.tilings[main]?.tree == before)
   let slot = try slot(11, world)
-  #expect(world.engine.arrangement.tilings[1]?.minimums[slot] != nil, "It cannot be smaller")
+  #expect(world.engine.arrangement.tilings[main]?.minimums[slot] != nil, "It cannot be smaller")
 }
 
 @Test(arguments: 0...3)

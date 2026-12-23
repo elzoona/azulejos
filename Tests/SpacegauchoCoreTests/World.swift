@@ -21,6 +21,8 @@ final class World: Journal, @unchecked Sendable {
     var grid: CGSize?
     var exclusion: Exclusion?
     var listed = true
+    /// The Space it is on. Nil in worlds where macOS does not say.
+    var space: UInt64?
   }
   struct App {
     var windows: [UInt32: Window] = [:]
@@ -69,6 +71,7 @@ final class World: Journal, @unchecked Sendable {
     change: (inout Window) -> Void = { _ in }
   ) {
     var window = Window(frame: frame, home: home ?? frame)
+    window.space = space(at: frame)
     change(&window)
     apps[process, default: App()].windows[id] = window
     apps[process]?.order.append(id)
@@ -79,6 +82,31 @@ final class World: Journal, @unchecked Sendable {
     apps[process]?.order.removeAll { $0 == id }
     if apps[process]?.focused == id { apps[process]?.focused = nil }
   }
+
+  /// The Space that is shown where most of a frame is, in worlds that have them.
+  func space(at frame: CGRect) -> UInt64? {
+    func overlap(_ display: Display) -> CGFloat {
+      let shared = display.area.intersection(frame)
+      return shared.isNull ? 0 : shared.width * shared.height
+    }
+    let space = displays.max { overlap($0) < overlap($1) }?.space
+    return space == 0 ? nil : space
+  }
+
+  /// Show other Spaces, in the order of the displays.
+  func show(_ spaces: UInt64...) {
+    displays = zip(displays, spaces).map {
+      Display(id: $0.id, area: $0.area, bounds: $0.bounds, space: $1, desktops: $0.desktops)
+    }
+  }
+
+  /// Accessibility lists only what is on screen.
+  func isShown(_ window: Window) -> Bool {
+    window.space.map { space in displays.contains { $0.space == space } } ?? true
+  }
+
+  /// Mission Control was open since the last pass.
+  var overview = false
 
   func window(_ id: UInt32) -> Window? { apps.values.lazy.compactMap { $0.windows[id] }.first }
   func frame(_ id: UInt32) -> CGRect? { window(id)?.frame }
@@ -132,7 +160,7 @@ final class World: Journal, @unchecked Sendable {
       .init(
         displays: displays, layout: layout, gap: gap, apps: managed, reads: due, resting: resting,
         exited: exited, released: released, frontmost: frontmost,
-        commands: queue.entries, heldAt: heldAt, pointer: pointer),
+        commands: queue.entries, heldAt: heldAt, pointer: pointer, overview: overview),
       journal: self, lease: lease, time: { self.now }, report: &report,
       open: { process, restoring in try self.connect(process) })
   }
@@ -150,7 +178,10 @@ final class World: Journal, @unchecked Sendable {
     #expect(allowed.contains(process), "\(process.pid) must not be read")
     reads.append(process)
     guard let app = apps[process], !app.hangs else { throw Timeout() }
-    let listed = app.order.filter { app.windows[$0]?.listed == true }
+    let listed = app.order.filter { app.windows[$0].map { $0.listed && isShown($0) } == true }
+    let spaces = app.windows.compactMapValues { window in
+      window.space.map { WindowSpace(id: $0, isShown: isShown(window)) }
+    }
     let excluded = listed.reduce(into: [:]) { $0[$1] = app.windows[$1]?.exclusion }
     return Connection(
       world: self, process: process,
@@ -159,7 +190,8 @@ final class World: Journal, @unchecked Sendable {
         : .complete(
           windows: listed.filter { excluded[$0] == nil }.map {
             WindowSample(id: $0, frame: app.windows[$0]!.frame)
-          }, excluded: excluded, existing: Set(app.windows.keys), focused: app.focused,
+          }, excluded: excluded, existing: Set(app.windows.keys), spaces: spaces,
+          focused: app.focused.flatMap { listed.contains($0) ? $0 : nil },
           allowsTabReplacement: true))
   }
 
@@ -169,11 +201,16 @@ final class World: Journal, @unchecked Sendable {
     let evidence: Evidence
     private func reach(_ id: UInt32) throws -> Window {
       guard let app = world.apps[process], !app.hangs, let window = app.windows[id],
-        window.listed
+        window.listed, world.isShown(window)
       else { throw Timeout() }
       return window
     }
     func exclusion(_ id: UInt32) throws -> Exclusion? {
+      if let app = world.apps[process], !app.hangs, let window = app.windows[id],
+        !world.isShown(window)
+      {
+        return .elsewhere
+      }
       let window = try reach(id)
       return world.apps[process]?.hidden == true ? .hidden : window.exclusion
     }
@@ -195,6 +232,13 @@ final class World: Journal, @unchecked Sendable {
       world.writes.append(id)
       if world.apps[process]?.stuck.contains(id) == true { throw Timeout() }
       window.frame = window.answer(to: frame)
+      // A window that is moved to another display joins the Space that it shows.
+      if window.space != nil {
+        window.space = world.space(at: window.frame)
+        #expect(
+          world.displays.contains { $0.space == window.space && $0.showsDesktop },
+          "Window \(id) is moved behind a fullscreen window")
+      }
       world.apps[process]?.windows[id] = window
     }
   }

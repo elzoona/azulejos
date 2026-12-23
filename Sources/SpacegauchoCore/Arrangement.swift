@@ -6,10 +6,47 @@ public struct Display: Equatable, Sendable {
   public let area: CGRect
   /// With them. The pointer can go there.
   public let bounds: CGRect
-  public init(id: UInt32, area: CGRect, bounds: CGRect? = nil) {
+  /// The macOS Space it shows. 0 if macOS does not say.
+  public let space: UInt64
+  /// Its desktops. Without "Displays have separate Spaces" all displays have the same ones.
+  public let desktops: [UInt64]
+
+  public init(
+    id: UInt32, area: CGRect, bounds: CGRect? = nil, space: UInt64 = 0, desktops: [UInt64]? = nil
+  ) {
     self.id = id
     self.area = area
     self.bounds = bounds ?? area
+    self.space = space
+    self.desktops = desktops ?? [space]
+  }
+
+  /// False while it shows a fullscreen window. No tile can be there then.
+  public var showsDesktop: Bool { desktops.contains(space) }
+}
+
+extension [Display] {
+  /// Whether these are the same displays in the same places, whatever Spaces they show.
+  public func isPlaced(like other: [Display]) -> Bool {
+    count == other.count
+      && zip(self, other).allSatisfy {
+        $0.id == $1.id && $0.area == $1.area && $0.bounds == $1.bounds
+      }
+  }
+}
+
+/// A desktop of a display. Each has its own tiles.
+public struct Home: Hashable, Comparable, Sendable {
+  public let display: UInt32
+  public let space: UInt64
+
+  public init(display: UInt32, space: UInt64) {
+    self.display = display
+    self.space = space
+  }
+
+  public static func < (a: Home, b: Home) -> Bool {
+    (a.display, a.space) < (b.display, b.space)
   }
 }
 
@@ -28,21 +65,23 @@ public struct Placement: Equatable, Sendable {
 
 /// Which slot is tiled where, on every display.
 ///
-/// Each display has one requested tiling with every slot that belongs there, even while its window
-/// is minimized or the display is disconnected. What is on screen is derived from it every time and
-/// never written back. So a window that returns finds its place, and a display that returns finds
-/// its tree.
+/// Each desktop of a display has one requested tiling with every slot that belongs there, even while
+/// its window is minimized, another Space is shown or the display is disconnected. What is on screen
+/// is derived from it every time and never written back. So a window that returns finds its place,
+/// and a Space or a display that returns finds its tree.
 public struct Arrangement: Sendable {
-  /// The requested tiling of each home display, connected or not.
-  public internal(set) var tilings: [UInt32: Tiling] = [:]
+  /// The requested tiling of each desktop, shown or not, connected or not.
+  public internal(set) var tilings: [Home: Tiling] = [:]
   /// Only of slots with a tile.
-  public internal(set) var homes: [Int: UInt32] = [:]
+  public internal(set) var homes: [Int: Home] = [:]
   /// Slots without a tile.
   public internal(set) var floats: [Int: FloatingWindow] = [:]
   /// Where a slot stays while its home display is away. Kept, so that it does not wander.
-  var hosts: [Int: UInt32] = [:]
-  /// Displays with guests that the user edited. See `reshape`.
-  var edited: [UInt32: Tiling] = [:]
+  var hosts: [Int: Home] = [:]
+  /// Desktops with guests that the user edited. See `reshape`.
+  var edited: [Home: Tiling] = [:]
+  /// The Space of each window as of the latest update.
+  private var spaces: [Int: UInt64] = [:]
   /// Slots by last focus, the most recent first.
   public private(set) var recency: [Int] = []
   /// Slots whose window left the desktop. Their siblings fill the space.
@@ -58,15 +97,22 @@ public struct Arrangement: Sendable {
 
   public var focus: Int? { recency.first }
 
-  /// Whether these are the displays of the latest update.
-  func isCurrent(_ displays: [Display]) -> Bool { displays == given }
+  /// Whether these are the displays of the latest update. They may show other Spaces.
+  func isCurrent(_ displays: [Display]) -> Bool { displays.isPlaced(like: given) }
+
+  /// The desktop that a display shows.
+  func home(on display: UInt32) -> Home {
+    Home(display: display, space: displays.first { $0.id == display }?.space ?? 0)
+  }
 
   /// Take over the slots of the latest read. New ones go beside the tile that had focus last on
-  /// their display. `focused` may itself be new, and then the one before it counts.
+  /// their desktop. `focused` may itself be new, and then the one before it counts. After
+  /// `overview`, which is Mission Control, a window on another display was taken there by the user.
   public mutating func update(
-    _ slots: [Slot], displays: [Display], layout: TileLayout, gap: CGFloat, focused: Int? = nil
+    _ slots: [Slot], displays: [Display], layout: TileLayout, gap: CGFloat, focused: Int? = nil,
+    overview: Bool = false
   ) {
-    let changed = displays != given
+    let changed = !isCurrent(displays)
     if changed {
       keepEdits()
       // A size refused on one display says nothing about another one.
@@ -88,12 +134,14 @@ public struct Arrangement: Sendable {
 
     let tiled = slots.filter { floats[$0.id] == nil }
     aside = Set(tiled.filter { !$0.keepsTile }.map(\.id))
-    let seen = Dictionary(uniqueKeysWithValues: self.displays.map { ($0.id, view($0.id).tree) })
+    followSpaces(tiled, afterOverview: overview && !changed)
+    let seen = Dictionary(
+      uniqueKeysWithValues: self.displays.map { (home(on: $0.id), view($0.id).tree) })
     for slot in tiled where homes[slot.id] == nil {
-      homes[slot.id] = nearest(to: slot.lastSeen.frame)
+      homes[slot.id] = self.home(for: slot)
     }
     for id in Set(homes.values).union(tilings.keys) {
-      guard let room = rooms[id] else { continue }
+      guard let room = rooms[id.display] else { continue }
       var tiling = tilings[id] ?? Tiling()
       let members = tiled.map(\.id).filter { homes[$0] == id }
       let visible = tiling.tree.slots.filter { !aside.contains($0) && present.contains($0) }
@@ -110,12 +158,12 @@ public struct Arrangement: Sendable {
     let before = hosts
     hosts = [:]
     for slot in tiled {
-      guard let home = homes[slot.id], !connected.contains(home) else { continue }
-      let host = before[slot.id].flatMap { connected.contains($0) ? $0 : nil }
-      hosts[slot.id] = host ?? nearest(to: slot.lastSeen.frame)
+      guard let home = homes[slot.id], !connected.contains(home.display) else { continue }
+      hosts[slot.id] = self.home(for: slot, preferring: before[slot.id]?.display)
     }
-    for (id, var tiling) in edited {
-      guard let room = rooms[id] else { continue }
+    // The tiles of a Space that is not shown are out of sight, not gone.
+    for (id, var tiling) in edited where id == self.home(on: id.display) {
+      guard let room = rooms[id.display] else { continue }
       let old = tiling.tree.slots.filter(present.contains)
       tiling.sync(
         shown(on: id), beside: recency.first(where: old.contains) ?? old.last, layout: layout,
@@ -128,7 +176,7 @@ public struct Arrangement: Sendable {
   /// tiles of a display meanwhile stays.
   private mutating func keepEdits() {
     for (id, var tiling) in edited {
-      guard let room = rooms[id], tilings[id] != nil else { continue }
+      guard let room = rooms[id.display], tilings[id] != nil else { continue }
       tiling.sync(
         tiling.tree.slots.filter { homes[$0] == id }, beside: nil, layout: layout ?? .dwindle,
         in: room)
@@ -139,10 +187,10 @@ public struct Arrangement: Sendable {
 
   /// Arrange every display again in its current order.
   private mutating func rebuild(_ layout: TileLayout) {
-    func rebuilt(_ all: [UInt32: Tiling]) -> [UInt32: Tiling] {
+    func rebuilt(_ all: [Home: Tiling]) -> [Home: Tiling] {
       var all = all
       for (id, old) in all {
-        guard let room = rooms[id] else { continue }
+        guard let room = rooms[id.display] else { continue }
         // This leaves Fullscreen Layout, where the choice could not be seen.
         var tiling = Tiling()
         tiling.sync(old.tree.slots, beside: nil, layout: layout, in: room)
@@ -160,8 +208,65 @@ public struct Arrangement: Sendable {
     recency.insert(slot, at: 0)
   }
 
+  /// Give every tile the desktop that its window is on. Tiles never change display by this, except
+  /// when the user moved the window in Mission Control. While their display is away they keep their
+  /// desktop.
+  private mutating func followSpaces(_ slots: [Slot], afterOverview: Bool) {
+    let old = spaces
+    spaces = [:]
+    var moves: [(slot: Int, from: Home, to: Home)] = []
+    for slot in slots {
+      spaces[slot.id] = slot.space
+      guard let home = homes[slot.id], let display = display(home.display) else { continue }
+      var to = home
+      if let space = slot.space, display.desktops.contains(space) {
+        to = Home(display: display.id, space: space)
+      } else if let space = slot.space,
+        let owner = displays.first(where: { $0.desktops.contains(space) })
+      {
+        let shown = self.home(on: display.id)
+        if afterOverview && old[slot.id] != space || slot.exclusion == .elsewhere {
+          // Only the user can take a window to a Space that is not shown.
+          to = Home(display: owner.id, space: space)
+        } else if home != shown {
+          // It is on screen, but its own Space is not, and no app can take it out of that. So the
+          // user did, unless its display was away and has just come back.
+          let returns = hosts[slot.id] != nil && display.showsDesktop
+          to = returns ? shown : Home(display: owner.id, space: space)
+        }
+        // Otherwise its app may have moved it, and it is put back.
+      } else if !display.desktops.contains(home.space) {
+        // The Space is gone. macOS moves its windows to another one.
+        let space = display.showsDesktop ? display.space : display.desktops.first
+        to = Home(display: display.id, space: space ?? display.space)
+      }
+      if to != home { moves.append((slot.id, home, to)) }
+    }
+    for (from, group) in Dictionary(grouping: moves, by: \.from) {
+      // A Space can get another ID. Its tiles then keep their arrangement.
+      if let to = group.first?.to, group.allSatisfy({ $0.to == to }), tilings[to] == nil,
+        to.display == from.display,
+        Set(tilings[from]?.tree.slots ?? []).isSubset(of: group.map(\.slot))
+      {
+        tilings[to] = tilings.removeValue(forKey: from)
+      }
+      for move in group { homes[move.slot] = move.to }
+    }
+  }
+
+  /// Where a window without a home here should be: on its Space if macOS says which one that is.
+  private func home(for slot: Slot, preferring preferred: UInt32? = nil) -> Home? {
+    let owners = displays.filter { display in slot.space.map(display.desktops.contains) ?? false }
+    let choices = owners.isEmpty ? displays : owners
+    let id =
+      choices.first { $0.id == preferred }?.id ?? nearest(to: slot.lastSeen.frame, of: choices)
+    return id.map { id in
+      owners.isEmpty ? home(on: id) : Home(display: id, space: slot.space ?? 0)
+    }
+  }
+
   /// The display showing most of a frame. A window left outside every display goes to the closest.
-  private func nearest(to frame: CGRect) -> UInt32? {
+  private func nearest(to frame: CGRect, of displays: [Display]) -> UInt32? {
     func overlap(_ area: CGRect) -> CGFloat {
       let shared = area.intersection(frame)
       return shared.isNull ? 0 : shared.width * shared.height
@@ -176,22 +281,24 @@ public struct Arrangement: Sendable {
     }?.id
   }
 
-  /// The slots with a tile on a connected display. Guests from displays that are away follow its own.
-  private func shown(on display: UInt32) -> [Int] {
-    let guests = tilings.keys.sorted().filter { $0 != display }.flatMap { id in
-      tilings[id]?.tree.slots.filter { hosts[$0] == display } ?? []
+  /// The slots with a tile on a desktop that is shown. Guests from displays that are away follow
+  /// its own.
+  private func shown(on home: Home) -> [Int] {
+    let guests = tilings.keys.sorted().filter { $0 != home }.flatMap { id in
+      tilings[id]?.tree.slots.filter { hosts[$0] == home } ?? []
     }
-    return ((tilings[display]?.tree.slots ?? []) + guests).filter { !aside.contains($0) }
+    return ((tilings[home]?.tree.slots ?? []) + guests).filter { !aside.contains($0) }
   }
 
   /// The tiles on a connected display.
   public func view(_ display: UInt32) -> Tiling {
-    let own = tilings[display] ?? Tiling()
-    let slots = shown(on: display)
-    guard let room = rooms[display], edited[display] != nil || slots != own.tree.slots else {
+    let home = self.home(on: display)
+    let own = tilings[home] ?? Tiling()
+    let slots = shown(on: home)
+    guard let room = rooms[display], edited[home] != nil || slots != own.tree.slots else {
       return own
     }
-    var view = edited[display] ?? own
+    var view = edited[home] ?? own
     view.sync(slots, beside: nil, layout: layout ?? .dwindle, in: room)
     let shown = Set(slots)
     view.minimums = tilings.values.reduce(into: [:]) { all, tiling in
@@ -204,7 +311,7 @@ public struct Arrangement: Sendable {
   public func plan(_ slots: [Slot]) -> [Placement] {
     let slots = Dictionary(uniqueKeysWithValues: slots.map { ($0.id, $0) })
     return displays.flatMap { display -> [Placement] in
-      guard let room = rooms[display.id] else { return [] }
+      guard display.showsDesktop, let room = rooms[display.id] else { return [] }
       return view(display.id).frames(in: room).compactMap { tile in
         guard let slot = slots[tile.slot], let window = slot.binding else { return nil }
         return Placement(
@@ -223,9 +330,11 @@ public struct Arrangement: Sendable {
   /// reason to stack two of them. A small overlap is better.
   public mutating func learn(_ slot: Int, asked target: CGRect, got actual: CGRect) -> Bool {
     guard let home = homes[slot], tilings[home] != nil else { return false }
-    let display = hosts[slot] ?? home
+    let display = (hosts[slot] ?? home).display
     guard let room = rooms[display] else { return false }
     let before = view(display)
+    // Its Space may not be the one that is shown.
+    guard before.tree.slots.contains(slot) else { return false }
     var after = before
     guard after.learn(slot, asked: target, got: actual, in: room) else { return false }
     let small =

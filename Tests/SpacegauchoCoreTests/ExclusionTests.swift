@@ -30,7 +30,10 @@ private struct Unreadable: Error {}
     let expected = reasons.first { $0.0 }?.1
     #expect(answer == expected)
   }
-  #expect(Exclusion.allCases.filter(\.freesTile) == [.hidden, .minimized, .fullscreen])
+  #expect(
+    Exclusion.allCases.filter(\.freesTile) == [
+      .hidden, .minimized, .fullscreen, .elsewhere, .everywhere,
+    ])
 }
 
 @Test func unreadableAttributesFailTheReadUnlessTheyCannotMatter() throws {
@@ -335,7 +338,7 @@ func stopLeavesAMinimizedWindowAloneAndItsFrameSaved() async throws {
   #expect(worker.fake.moved == [1, 3])
   #expect(worker.fake.frames[2] == tiled[2])
   #expect(session.manager.pending.originals == [WindowSample(id: 2, frame: originals[2]!)])
-  #expect(session.manager.message.contains("minimized, hidden or in fullscreen"))
+  #expect(session.manager.message.contains("minimized, hidden, in fullscreen"))
   worker.fake.excluded = [:]
   session.manager.restore()
   try await session.expectRestored(worker)

@@ -37,13 +37,15 @@ public struct Automatic: Sendable {
     public var heldAt: Duration?
     /// Where the pointer was then.
     public var pointer: CGPoint?
+    /// Mission Control was open since the last pass that counts.
+    public var overview: Bool
 
     public init(
       displays: [Display], layout: TileLayout = .dwindle, gap: CGFloat, apps: [ProcessIdentity],
       reads: Set<ProcessIdentity>? = nil, resting: Set<ProcessIdentity> = [],
       exited: Set<ProcessIdentity> = [], released: Set<ProcessIdentity> = [],
       frontmost: ProcessIdentity? = nil, commands: [CommandQueue.Entry] = [],
-      heldAt: Duration? = nil, pointer: CGPoint? = nil
+      heldAt: Duration? = nil, pointer: CGPoint? = nil, overview: Bool = false
     ) {
       self.displays = displays
       self.layout = layout
@@ -57,6 +59,7 @@ public struct Automatic: Sendable {
       self.commands = commands
       self.heldAt = heldAt
       self.pointer = pointer
+      self.overview = overview
     }
   }
 
@@ -170,7 +173,7 @@ public struct Automatic: Sendable {
   private mutating func arrange(_ request: Request, focused: Int? = nil) {
     arrangement.update(
       tracker.slots, displays: request.displays, layout: request.layout, gap: request.gap,
-      focused: focused)
+      focused: focused, overview: request.overview)
     plan = arrangement.plan(tracker.slots)
   }
 
@@ -198,13 +201,14 @@ public struct Automatic: Sendable {
     _ evidence: Evidence, _ displays: [Display], isManaged: (WindowSample) -> Bool
   ) -> Evidence {
     guard
-      case .complete(let windows, let excluded, let existing, let focused, let allowsTabs) =
+      case .complete(
+        let windows, let excluded, let existing, let spaces, let focused, let allowsTabs) =
         evidence
     else { return evidence }
     return .complete(
       windows: windows.filter { window in
         isManaged(window) || displays.contains { $0.area.intersects(window.frame) }
-      }, excluded: excluded, existing: existing, focused: focused,
+      }, excluded: excluded, existing: existing, spaces: spaces, focused: focused,
       allowsTabReplacement: allowsTabs)
   }
 }
@@ -277,7 +281,7 @@ extension Automatic {
       throw MoveError.pending
     }
     pointer = Pointer()
-    if request.displays != displays { answers.clear() }
+    if !request.displays.isPlaced(like: displays) { answers.clear() }
     displays = request.displays
 
     for process in request.exited {
@@ -425,7 +429,7 @@ extension Automatic {
     }
     var record = pass.record
     record[process] = originals(record[process], after: changes, from: before, now: after)
-    if case .complete(let windows, let excluded, let existing, _, _) = evidence,
+    if case .complete(let windows, let excluded, let existing, _, _, _) = evidence,
       !tracker.isSettling(process)
     {
       // The slot retired after enough reads, and the window server does not know the window

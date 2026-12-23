@@ -73,6 +73,8 @@ public enum MoveError: Error, Equatable, CustomStringConvertible {
   case excluded(Exclusion)
   /// The original frame is on a display that is not connected.
   case displayMissing(CGRect)
+  /// It is on a display that shows a fullscreen window now.
+  case displayCovered(CGRect)
   /// The calls succeeded, but the window is somewhere else or has another size. `area` is the usable
   /// part of the display that the wanted frame is on.
   /// `steps` is where it was after each call, if that is known.
@@ -88,6 +90,8 @@ public enum MoveError: Error, Equatable, CustomStringConvertible {
       return "A window was left alone because it is \(reason.explanation)"
     case .displayMissing(let frame):
       return "The original frame, \(frame.readable), is on no connected display"
+    case .displayCovered(let frame):
+      return "The original frame, \(frame.readable), is on a display that shows a fullscreen window"
     case .misplaced(let wanted, let got, let area, let steps):
       var text = "A window should be \(wanted.readable), but is \(got.readable) after the move"
       if let area {
@@ -109,6 +113,7 @@ extension Exclusion {
     case .auxiliary: "a dialog, panel or overlay now"
     case .modal: "a modal dialog now"
     case .fixed: "not movable or resizable now"
+    case .elsewhere, .everywhere: rawValue
     }
   }
 }
@@ -222,6 +227,9 @@ public enum Moves {
             guard displays.contains(where: { $0.area.intersects(window.frame) }) else {
               throw MoveError.displayMissing(window.frame)
             }
+            guard displays.display(holding: window.frame)?.showsDesktop != false else {
+              throw MoveError.displayCovered(window.frame)
+            }
             try putBack(window, backend, displays)
             remaining[session.process].removeAll { $0.id == window.id }
           } catch MoveError.misplaced(let wanted, let got, let area?, let steps)
@@ -275,12 +283,14 @@ public enum Moves {
 
 extension [Display] {
   /// The usable area of the display that most of a window's title bar is on.
-  func area(holding frame: CGRect) -> CGRect? {
+  func area(holding frame: CGRect) -> CGRect? { display(holding: frame)?.area }
+
+  func display(holding frame: CGRect) -> Display? {
     let title = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: 1)
     func shared(_ display: Display) -> CGFloat {
       let part = display.bounds.intersection(title)
       return part.isNull ? 0 : part.width
     }
-    return filter { shared($0) > 0 }.max { shared($0) < shared($1) }?.area
+    return filter { shared($0) > 0 }.max { shared($0) < shared($1) }
   }
 }

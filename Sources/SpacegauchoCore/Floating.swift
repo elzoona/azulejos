@@ -56,7 +56,7 @@ extension Arrangement {
   /// Where a slot is on screen now.
   func shownDisplay(of slot: Int) -> UInt32? {
     if let float = floats[slot] { return display(float.home)?.id ?? float.host }
-    return hosts[slot] ?? homes[slot]
+    return (hosts[slot] ?? homes[slot])?.display
   }
 
   /// Displays came, went or changed. macOS moves windows itself then, so frames show no wish of the
@@ -100,7 +100,9 @@ extension Arrangement {
   func strays(_ slots: [Slot]) -> [Placement] {
     slots.compactMap { slot in
       guard let target = floats[slot.id]?.pending, let window = slot.binding,
-        let display = shownDisplay(of: slot.id)
+        let display = shownDisplay(of: slot.id),
+        // Behind a fullscreen window it could not be seen. It waits for the desktop.
+        self.display(display)?.showsDesktop == true
       else { return nil }
       return Placement(
         slot: slot.id, process: slot.process, display: display, window: window, target: target)

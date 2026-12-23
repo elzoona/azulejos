@@ -104,8 +104,8 @@ Each display has one fixed workspace and no window is ever hidden. See [decision
 | Independent display layouts | Each display has its own tiles | Supported | B1 | `displaysReconnectAndTabKeepsWeightedSlot` |
 | Unplug and reconnect | Windows fall back to the main display and return | Partial | T4 | Trees return unchanged. The fallback is the display with the best overlap instead of main. Live check in T4. `treesReturnAfterADisplayWasAway` |
 | Pause on the built-in display | `pause_on_builtin_display` stops tiling without an external display | Unassigned | None | |
-| macOS Spaces | Assumes one Space per display. Holds changes while Spaces move and restores layouts on return. | Planned | W3 | |
-| Mission Control | Holds changes while it is open. Parked windows can shrink its thumbnails. | Planned | W3 | |
+| macOS Spaces | Assumes one Space per display. Holds changes while Spaces move and restores layouts on return. | Supported | W3 | Each Space has its own tiles on every display. Not tried on a real desktop. `longRandomSessionsAcrossSpacesKeepEveryInvariant` |
+| Mission Control | Holds changes while it is open. Parked windows can shrink its thumbnails. | Supported | W3 | Nothing is written while it is open, and nothing is parked. A window dragged to another Space or display there stays there. Not tried on a real desktop |
 
 ## Rules and configuration
 

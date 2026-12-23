@@ -18,7 +18,7 @@ private struct Simulation {
   private var nextApp = 1
   private var lastDisplays: [Display] = []
 
-  init(seed: UInt64) {
+  init(seed: UInt64, spaces: Bool = false) {
     dice = Dice(state: seed)
     // Also displays above and to the left of the main one, and areas that end between points.
     if seed % 3 == 1 {
@@ -26,6 +26,13 @@ private struct Simulation {
     }
     if seed % 3 == 2 {
       world.displays[0] = Display(id: 1, area: CGRect(x: 0, y: 24.5, width: 1199.5, height: 775))
+    }
+    if spaces {
+      world.displays = world.displays.map {
+        let first = UInt64($0.id * 10)
+        return Display(
+          id: $0.id, area: $0.area, bounds: $0.bounds, space: first, desktops: [first, first + 1])
+      }
     }
     displays = world.displays
     for _ in 0..<3 { launch() }
@@ -44,7 +51,7 @@ private struct Simulation {
 
   private mutating func open(in process: ProcessIdentity) {
     guard world.apps.values.reduce(0, { $0 + $1.windows.count }) < 14,
-      let area = world.displays.randomElement(using: &dice)?.area
+      let area = world.displays.filter(\.showsDesktop).randomElement(using: &dice)?.area
     else { return }
     // Sizes that every kind of window below accepts, or it could not be restored. The position is
     // never that of a tile.
@@ -64,6 +71,9 @@ private struct Simulation {
   /// A window without an entry has not been moved by the session, so this is where the user has it.
   private func moved(_ id: UInt32, in process: ProcessIdentity, to frame: CGRect) {
     world.apps[process]?.windows[id]?.frame = frame
+    if let window = world.window(id), window.space != nil, world.isShown(window) {
+      world.apps[process]?.windows[id]?.space = world.space(at: frame)
+    }
     if !world.record[process].contains(where: { $0.id == id }) {
       world.apps[process]?.windows[id]?.home = frame
     }
@@ -76,7 +86,86 @@ private struct Simulation {
     return windows.randomElement(using: &dice)
   }
 
+  // MARK: Spaces
+
+  private var hasSpaces: Bool { displays[0].space != 0 }
+
+  /// Windows of these Spaces go with them to another display.
+  private func carry(_ spaces: [UInt64], from old: CGRect, to new: CGRect) {
+    for process in world.all {
+      for (id, window) in world.apps[process]!.windows where spaces.contains(window.space ?? 0) {
+        let frame = CGRect(
+          x: new.minX + min(max(0, window.frame.minX - old.minX), new.width - 100),
+          y: new.minY + min(max(0, window.frame.minY - old.minY), new.height - 100),
+          width: window.frame.width, height: window.frame.height)
+        world.apps[process]?.windows[id]?.frame = frame
+        if !world.record[process].contains(where: { $0.id == id }) {
+          world.apps[process]?.windows[id]?.home = frame
+        }
+      }
+    }
+  }
+
+  /// macOS gives the Spaces of a display that leaves to the other one.
+  private mutating func plug() {
+    if world.displays.count == 2 {
+      let gone = world.displays.remove(at: Int.random(in: 0...1, using: &dice))
+      let rest = world.displays[0]
+      world.displays = [
+        Display(
+          id: rest.id, area: rest.area, bounds: rest.bounds, space: rest.space,
+          desktops: rest.desktops + gone.desktops)
+      ]
+      carry(gone.desktops, from: gone.area, to: rest.area)
+    } else {
+      let rest = world.displays[0]
+      world.displays = displays
+      for back in displays where back.id != rest.id {
+        carry(back.desktops, from: rest.area, to: back.area)
+      }
+    }
+  }
+
+  private mutating func show() {
+    let index = world.displays.indices.randomElement(using: &dice)!
+    let old = world.displays[index]
+    let space = chance(20) ? UInt64(900 + old.id) : old.desktops.randomElement(using: &dice)!
+    world.displays[index] = Display(
+      id: old.id, area: old.area, bounds: old.bounds, space: space, desktops: old.desktops)
+    log.append("show \(space) on \(old.id)")
+  }
+
+  /// The user drags a window to a Space in Mission Control.
+  private mutating func take() {
+    guard let (process, id) = anyWindow(), let window = world.window(id),
+      let owner = world.displays.randomElement(using: &dice),
+      let space = owner.desktops.randomElement(using: &dice)
+    else { return }
+    world.overview = true
+    world.apps[process]?.windows[id]?.space = space
+    if !owner.area.contains(window.frame.origin) {
+      let frame = CGRect(
+        x: owner.area.minX + CGFloat(id) * 7 + 2, y: owner.area.minY + 40,
+        width: window.frame.width, height: window.frame.height)
+      world.apps[process]?.windows[id]?.frame = frame
+      if !world.record[process].contains(where: { $0.id == id }) {
+        world.apps[process]?.windows[id]?.home = frame
+      }
+    }
+    log.append("take \(id) to \(space)")
+  }
+
+  /// Every Space, two at a time.
+  private func eachPair(_ body: () throws -> Void) rethrows {
+    guard hasSpaces else { return try body() }
+    for index in 0...1 {
+      world.show(displays[0].desktops[index], displays[1].desktops[index])
+      try body()
+    }
+  }
+
   private mutating func change() throws {
+    if hasSpaces, chance(25) { return chance(60) ? show() : take() }
     let process = world.all.randomElement(using: &dice)
     switch Int.random(in: 0..<23, using: &dice) {
     case 0:
@@ -116,7 +205,9 @@ private struct Simulation {
         old == nil ? Exclusion.allCases.dropFirst().randomElement(using: &dice) : nil
       log.append("exclusion of \(id)")
     case 12, 13:
-      if world.displays.count == 2 {
+      if hasSpaces {
+        plug()
+      } else if world.displays.count == 2 {
         let gone = world.displays.remove(at: Int.random(in: 0...1, using: &dice))
         let shift = world.displays[0].area.minX - gone.area.minX
         for process in world.all {
@@ -132,13 +223,17 @@ private struct Simulation {
       }
       log.append("displays \(world.displays.map(\.id))")
     case 14:
-      guard let (process, id) = anyWindow(), let area = world.displays.first?.area else { return }
+      guard let (process, id) = anyWindow(), let area = world.displays.first?.area,
+        world.displays[0].showsDesktop, world.window(id).map(world.isShown) == true
+      else { return }
       let origin = CGPoint(x: area.minX + CGFloat(id) * 11 + 3, y: area.minY + 5)
       moved(id, in: process, to: CGRect(origin: origin, size: CGSize(width: 405, height: 304)))
       log.append("move \(id)")
     case 20...22:
       // The user drags an edge or the whole window.
-      guard let (process, id) = anyWindow(), var frame = world.frame(id) else { return }
+      guard let (process, id) = anyWindow(), var frame = world.frame(id),
+        world.window(id).map(world.isShown) == true
+      else { return }
       let isEdge = chance(50)
       let (x, y) = (
         CGFloat(Int.random(in: -300...300, using: &dice)),
@@ -153,7 +248,11 @@ private struct Simulation {
         frame.origin = CGPoint(x: area.midX - frame.width / 2 + x, y: area.midY - 200 + y)
       }
       frame = world.window(id)!.answer(to: frame)
-      guard world.displays.contains(where: { $0.area.intersects(frame) }) else { return }
+      guard world.displays.contains(where: { $0.area.intersects(frame) }),
+        world.space(at: frame).map({ space in
+          world.displays.contains { $0.space == space && $0.showsDesktop }
+        }) ?? true
+      else { return }
       moved(id, in: process, to: frame)
       world.heldAt = world.now + ms(400)
       // Often at an edge.
@@ -227,6 +326,7 @@ private struct Simulation {
       }
     }
     lastDisplays = world.displays
+    world.overview = false
     world.check("After \(log.suffix(10).joined(separator: ", "))")
     let writable = world.engine.members.union(released)
     #expect(world.record.sessions.allSatisfy { world.apps[$0.process] != nil })
@@ -239,6 +339,7 @@ private struct Simulation {
       try pass(chance(12))
     }
     // Everything answers again, so everything can be tiled and then restored.
+    if hasSpaces, world.displays.count == 1 { plug() }
     world.displays = displays
     for process in world.all {
       world.apps[process]?.hangs = false
@@ -246,23 +347,34 @@ private struct Simulation {
       world.apps[process]?.stuck = []
       for id in world.apps[process]!.order { world.apps[process]?.windows[id]?.exclusion = nil }
     }
-    var quiet = 0
-    for _ in 0..<30 where quiet < 5 {
-      try pass(false, all: true)
-      quiet = world.writes.isEmpty ? quiet + 1 : 0
-      world.now += .seconds(6)
+    var placed: Set<UInt32> = []
+    for index in 0...(hasSpaces ? 1 : 0) {
+      if hasSpaces { world.show(displays[0].desktops[index], displays[1].desktops[index]) }
+      var quiet = 0
+      for _ in 0..<30 where quiet < 5 {
+        try pass(false, all: true)
+        quiet = world.writes.isEmpty ? quiet + 1 : 0
+        world.now += .seconds(6)
+      }
+      #expect(
+        quiet == 5, "Windows are written without end: \(log.suffix(40).joined(separator: "\n"))")
+      placed.formUnion(world.engine.plan.map(\.window.id))
     }
-    #expect(
-      quiet == 5, "Windows are written without end: \(log.suffix(40).joined(separator: "\n"))")
+    if hasSpaces {
+      world.show(displays[0].desktops[0], displays[1].desktops[0])
+      try pass(false, all: true)
+      #expect(world.writes.isEmpty, "Coming back changes something: \(log.suffix(20))")
+    }
     let floating = world.engine.tracker.slots.filter {
       world.engine.arrangement.floats[$0.id] != nil
     }
-    let tiled = Set(world.engine.plan.map(\.window.id)).union(floating.map(\.lastSeen.id))
+    let tiled = placed.union(floating.map(\.lastSeen.id))
     for process in managed where !world.engine.setAside.contains(process) {
       #expect(Set(world.apps[process]!.order).isSubset(of: tiled), "A window has no tile")
     }
     let forgotten = world.engine.unrestored
-    let left = try world.stop()
+    var left: [Unrestored] = []
+    try eachPair { left = try world.stop() }
     // Nobody reads an app that was released, so a window closed there keeps its entry.
     #expect(Set(left.map(\.process)).isSubset(of: forgotten))
     for session in world.record.sessions {
@@ -281,6 +393,15 @@ private struct Simulation {
 @Test(arguments: 0..<300 as Range<UInt64>)
 func longRandomSessionsKeepEveryInvariant(seed: UInt64) throws {
   var simulation = Simulation(seed: seed)
+  do { try simulation.run(steps: 80) } catch {
+    Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
+  }
+}
+
+/// The same with two Spaces on every display, fullscreen windows and Mission Control.
+@Test(arguments: 0..<300 as Range<UInt64>)
+func longRandomSessionsAcrossSpacesKeepEveryInvariant(seed: UInt64) throws {
+  var simulation = Simulation(seed: seed, spaces: true)
   do { try simulation.run(steps: 80) } catch {
     Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
   }

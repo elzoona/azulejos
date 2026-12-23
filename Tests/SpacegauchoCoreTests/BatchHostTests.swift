@@ -39,6 +39,7 @@ private final class Host {
     snapshot: { [desk] in try desk.connect($0).evidence },
     connect: { [desk] process, _ in try desk.connect(process) }, running: { [] },
     screens: { [unowned self] in displays }, sources: sources, held: { false }, locked: { false },
+    transition: { _ in nil },
     presence: { [unowned self] in presence[$0] ?? .running })
 
   func idle() async { while manager.busy { await Task.yield() } }

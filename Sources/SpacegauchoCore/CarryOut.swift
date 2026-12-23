@@ -139,7 +139,7 @@ extension Automatic {
 
   private var navigation: Navigation {
     let windows = Dictionary(uniqueKeysWithValues: tracker.slots.map { ($0.id, $0.lastSeen.frame) })
-    let displays = arrangement.displays
+    let displays = arrangement.displays.filter(\.showsDesktop)
     return Navigation(
       displays: displays,
       tiles: plan.map {
@@ -155,7 +155,8 @@ extension Automatic {
   ) -> CommandQueue.Refusal? {
     if let float = arrangement.floats[slot] {
       guard !float.isPinned else { return .pinned }
-      let others = Navigation(displays: arrangement.displays, tiles: [])
+      let others = Navigation(
+        displays: arrangement.displays.filter { $0.showsDesktop || $0.id == display }, tiles: [])
       let area = arrangement.display(display)?.area ?? .zero
       guard
         case .emptyDisplay(let next) = others.destination(
@@ -179,7 +180,7 @@ extension Automatic {
     _ slot: Int, from display: UInt32, by step: Int, _ pass: inout Pass
   ) -> CommandQueue.Refusal? {
     guard arrangement.floats[slot]?.isPinned != true else { return .pinned }
-    let displays = arrangement.displays.sorted {
+    let displays = arrangement.displays.filter { $0.showsDesktop || $0.id == display }.sorted {
       ($0.area.minX, $0.area.minY) < ($1.area.minX, $1.area.minY)
     }
     guard displays.count > 1, let index = displays.firstIndex(where: { $0.id == display }) else {

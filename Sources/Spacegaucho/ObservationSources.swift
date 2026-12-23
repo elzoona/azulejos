@@ -59,7 +59,7 @@ final class SystemSources: ObservationSources {
       (workspace, NSWorkspace.sessionDidResignActiveNotification, .locked),
       (workspace, NSWorkspace.sessionDidBecomeActiveNotification, .unlocked),
       // Windows on the Space that was left disappear from Accessibility.
-      (workspace, NSWorkspace.activeSpaceDidChangeNotification, .changed),
+      (workspace, NSWorkspace.activeSpaceDidChangeNotification, .space),
       (application, NSApplication.didChangeScreenParametersNotification, .displays),
     ]
     for (center, name, event) in events {

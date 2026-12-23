@@ -20,6 +20,19 @@ public struct WindowSample: Codable, Equatable, Sendable {
   }
 }
 
+/// Where the window server says a window is.
+public struct WindowSpace: Equatable, Sendable {
+  /// Nil for a Space that is no desktop, such as that of a fullscreen window.
+  public let id: UInt64?
+  /// Whether a display showed that Space during the read.
+  public let isShown: Bool
+
+  public init(id: UInt64?, isShown: Bool) {
+    self.id = id
+    self.isShown = isShown
+  }
+}
+
 /// What one read established about a process.
 public enum Evidence: Equatable, Sendable {
   case terminated
@@ -30,20 +43,21 @@ public enum Evidence: Equatable, Sendable {
   /// Every window the app listed. `windows` are eligible. `excluded` are present but not tiled.
   /// `existing` are those the window server still knows, including windows on other Spaces, native
   /// tabs in the background and closed windows the app keeps, so it never proves a window is open.
+  /// `spaces` has those that are on a Space. Tabs in the background and most closed windows are not.
   case complete(
     windows: [WindowSample], excluded: [UInt32: Exclusion] = [:], existing: Set<UInt32> = [],
-    focused: UInt32?, allowsTabReplacement: Bool)
+    spaces: [UInt32: WindowSpace] = [:], focused: UInt32?, allowsTabReplacement: Bool)
 
   public var windows: [WindowSample] {
-    if case .complete(let windows, _, _, _, _) = self { windows } else { [] }
+    if case .complete(let windows, _, _, _, _, _) = self { windows } else { [] }
   }
 
   public var excluded: [UInt32: Exclusion] {
-    if case .complete(_, let excluded, _, _, _) = self { excluded } else { [:] }
+    if case .complete(_, let excluded, _, _, _, _) = self { excluded } else { [:] }
   }
 
   public var focused: UInt32? {
-    if case .complete(_, _, _, let focused, _) = self { focused } else { nil }
+    if case .complete(_, _, _, _, let focused, _) = self { focused } else { nil }
   }
 }
 
@@ -54,6 +68,8 @@ public struct Slot: Identifiable, Equatable, Sendable {
   public fileprivate(set) var lastSeen: WindowSample
   /// Why the window was last not eligible. The slot keeps its identity, order and home meanwhile.
   public fileprivate(set) var exclusion: Exclusion?
+  /// The desktop its window was last known to be on. Nil if macOS does not say.
+  public fileprivate(set) var space: UInt64?
   /// Whether the latest complete read listed the window.
   fileprivate var listed = true
   fileprivate var misses = 0
@@ -188,7 +204,8 @@ public struct WindowTracker: Sendable {
         continue
       }
       guard
-        case .complete(let windows, let excluded, let existing, let focused, let allowsTabs) =
+        case .complete(
+          let windows, let excluded, let existing, let spaces, let focused, let allowsTabs) =
           evidence
       else { continue }
       let ids = Set(windows.map(\.id))
@@ -196,7 +213,7 @@ public struct WindowTracker: Sendable {
         throw ObservationError.duplicateWindow
       }
       changes += next.reconcile(
-        process, windows, excluded: excluded, existing: existing,
+        process, windows, excluded: excluded, existing: existing, spaces: spaces,
         focused: allowsTabs ? focused : nil, during: read)
     }
     next.revision = cycle
@@ -206,19 +223,24 @@ public struct WindowTracker: Sendable {
 
   private mutating func reconcile(
     _ process: ProcessIdentity, _ windows: [WindowSample], excluded: [UInt32: Exclusion],
-    existing: Set<UInt32>, focused: UInt32?, during read: ClosedRange<Duration>?
+    existing: Set<UInt32>, spaces: [UInt32: WindowSpace], focused: UInt32?,
+    during read: ClosedRange<Duration>?
   ) -> [Change] {
-    // Accessibility lists only the current Space. When no eligible window is listed, those that the
-    // window server still knows may be on another one. The first listed window ends the doubt.
+    // Accessibility lists only the Spaces on screen. If macOS does not say where a window is and no
+    // eligible one is listed, those that still exist may be on another Space.
     let elsewhere = windows.isEmpty
     var available = Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0) })
     var missing: [Int] = []
     for index in slots.indices where slots[index].process == process {
       let id = slots[index].lastSeen.id
+      slots[index].space = spaces[id]?.id ?? slots[index].space
       if let sample = available.removeValue(forKey: id) {
         slots[index].found(sample)
       } else if let reason = excluded[id] {
         slots[index].setAside(reason, listed: true)
+      } else if spaces[id]?.isShown == false {
+        let reason = slots[index].keepsTile ? .elsewhere : slots[index].exclusion
+        slots[index].setAside(reason, listed: false)
       } else if existing.contains(id),
         elsewhere || !slots[index].keepsTile && !slots[index].isSettling
       {
@@ -236,6 +258,7 @@ public struct WindowTracker: Sendable {
     {
       let previous = slots[index].lastSeen.id
       slots[index].found(candidate)
+      slots[index].space = spaces[candidate.id]?.id ?? slots[index].space
       arrivals[process] = nil
       return [.replaced(slot: slots[index].id, previous: previous, current: candidate.id)]
     }
@@ -256,7 +279,8 @@ public struct WindowTracker: Sendable {
         if read.lowerBound - since < Self.settleSpacing { continue }
       }
       waiting[window.id] = nil
-      slots.append(Slot(id: nextID, process: process, lastSeen: window))
+      slots.append(
+        Slot(id: nextID, process: process, lastSeen: window, space: spaces[window.id]?.id))
       changes.append(.inserted(slot: nextID, window: window.id))
       nextID += 1
     }

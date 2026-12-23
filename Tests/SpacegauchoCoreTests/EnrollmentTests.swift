@@ -51,7 +51,7 @@ private final class Session {
     activate: { [unowned self] in activated.append($0) },
     screens: { [unowned self] in displays }, time: time, sources: sources,
     held: { [unowned self] in held }, pointer: { [unowned self] in pointer },
-    locked: { [unowned self] in locked },
+    locked: { [unowned self] in locked }, transition: { _ in nil },
     presence: { [unowned self] process in
       running.contains { $0.process == process } ? .running : .exited
     })

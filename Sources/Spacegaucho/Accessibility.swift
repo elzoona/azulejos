@@ -48,6 +48,7 @@ final class Accessibility: WindowConnection {
   private let app: AXUIElement
   private var handles: [UInt32: AXUIElement] = [:]
   private var levels: [UInt32: Int] = [:]
+  private var spaces: [UInt32: WindowSpace] = [:]
   private(set) var evidence = Evidence.incomplete
   private(set) var steps: [String] = []
 
@@ -187,12 +188,24 @@ final class Accessibility: WindowConnection {
         }
       }
     }
+    let located = Spaces.locate(Set(levels.filter { $0.value == 0 }.keys).union(handles.keys))
+    spaces = located.single
+    // One that is on every Space, or beside a fullscreen window, is left where it is.
+    for id in samples.map(\.id) {
+      if located.everywhere.contains(id) {
+        excluded[id] = .everywhere
+      } else if let space = spaces[id], space.id == nil {
+        excluded[id] = .fullscreen
+      }
+    }
+    samples.removeAll { excluded[$0.id] != nil }
     // Hiding during the read could make windows look closed or eligible.
     evidence =
       try isHidden()
       ? .hidden
       : .complete(
-        windows: samples, excluded: excluded, existing: Set(levels.keys), focused: focused,
+        windows: samples, excluded: excluded, existing: Set(levels.keys), spaces: spaces,
+        focused: focused,
         allowsTabReplacement: true)
     try validate()
   }
@@ -200,6 +213,7 @@ final class Accessibility: WindowConnection {
   func exclusion(_ id: UInt32) throws -> Exclusion? {
     if try isHidden() { return .hidden }
     guard let window = handles[id] else {
+      if spaces[id]?.isShown == false { return .elsewhere }
       throw AccessError.incomplete("No binding for the requested window")
     }
     return try Self.exclusion(

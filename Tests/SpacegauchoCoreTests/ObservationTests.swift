@@ -656,7 +656,7 @@ func systemNotificationsBecomeEvents() async throws {
     locks.post(name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
   }
   let system: [ObservationEvent] = [
-    .sleep, .wake, .sleep, .wake, .displays, .locked, .unlocked, .changed, .locked, .unlocked,
+    .sleep, .wake, .sleep, .wake, .displays, .locked, .unlocked, .space, .locked, .unlocked,
   ]
   let expected = [.apps, .apps] + Array(repeating: .app(process), count: 3) + system
   sources.start { received.add($0) }

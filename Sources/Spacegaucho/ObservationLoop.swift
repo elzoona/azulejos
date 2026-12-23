@@ -94,6 +94,8 @@ final class ObservationLoop {
   private let pointer: @MainActor () -> CGPoint
   /// Whether windows can be read reliably now. Events only make the answer arrive sooner.
   private let locked: @MainActor () -> Bool
+  /// Whether a Space slides or Mission Control is open. Windows are neither read nor written then.
+  private let transition: @MainActor ([Display]) -> Spaces.Transition?
   private let presence: @MainActor (ProcessIdentity) -> Presence
   private let request: @MainActor () -> Request?
   private let report: @MainActor (Report) -> Void
@@ -112,6 +114,9 @@ final class ObservationLoop {
   private var heldAt: Duration?
   /// Where the pointer was then.
   private var heldPointer: CGPoint?
+  /// Mission Control was open since the last pass that counts.
+  private var overview = false
+  private var inTransition = false
   private var stopping = false
   private var ended = false
 
@@ -122,6 +127,7 @@ final class ObservationLoop {
     screens: @escaping @MainActor () -> [Display], held: @escaping @MainActor () -> Bool,
     pointer: @escaping @MainActor () -> CGPoint,
     locked: @escaping @MainActor () -> Bool,
+    transition: @escaping @MainActor ([Display]) -> Spaces.Transition?,
     presence: @escaping @MainActor (ProcessIdentity) -> Presence,
     request: @escaping @MainActor () -> Request?, report: @escaping @MainActor (Report) -> Void
   ) {
@@ -136,6 +142,7 @@ final class ObservationLoop {
     self.held = held
     self.pointer = pointer
     self.locked = locked
+    self.transition = transition
     self.presence = presence
     self.request = request
     self.report = report
@@ -214,7 +221,16 @@ final class ObservationLoop {
       return wait(until: schedule.deadline ?? now)
     }
     let displays = screens()
-    guard !isHeld(at: now), !displays.isEmpty else {
+    let transition = transition(displays)
+    if transition == .overview { overview = true }
+    if inTransition, transition == nil {
+      // Windows still zoom back into place.
+      inTransition = false
+      schedule.receive(.space, at: now)
+      return wait(until: schedule.deadline ?? now)
+    }
+    inTransition = transition != nil
+    guard transition == nil, !isHeld(at: now), !displays.isEmpty else {
       schedule.hold(at: now)
       return wait(until: schedule.deadline ?? now)
     }
@@ -236,7 +252,7 @@ final class ObservationLoop {
         displays: displays, layout: settings.layout, gap: settings.gap, apps: apps,
         reads: pass.reads, resting: pass.resting, exited: exited, released: released,
         frontmost: request.frontmost, commands: commands.entries, heldAt: heldAt,
-        pointer: heldPointer),
+        pointer: heldPointer, overview: overview),
       lease: lease, connect: connect, journal: journal, time: time)
     let worker = worker
     Task {
@@ -277,7 +293,12 @@ final class ObservationLoop {
     }
     if stopping { return end(.stopped) }
     // The change may be visible here before its event arrives.
-    if screens() != displays { schedule.receive(.displays, at: time.now) }
+    let after = screens()
+    if !after.isPlaced(like: displays) {
+      schedule.receive(.displays, at: time.now)
+    } else if after != displays || transition(after) != nil {
+      schedule.receive(.space, at: time.now)
+    }
     if locked() { schedule.receive(.locked, at: time.now) }
     let done = result.report
     var outcome: ObservationSchedule.Outcome?
@@ -293,6 +314,7 @@ final class ObservationLoop {
     switch decision {
     case .commit:
       engine = result.engine
+      overview = false
       for entry in commands.entries {
         guard let outcome = done.outcomes[entry.id], outcome != .waiting else { continue }
         settings.apply(entry.command)

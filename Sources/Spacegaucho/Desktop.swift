@@ -64,12 +64,18 @@ enum Desktop {
       bounds.origin.y = top - bounds.maxY
       return (number.uint32Value, area, bounds)
     }
-    let ids = identities.stable(
-      screens.map { screen in
-        let uuid = CGDisplayCreateUUIDFromDisplayID(screen.id)?.takeRetainedValue()
-        return (screen.id, uuid.flatMap { CFUUIDCreateString(nil, $0) as String? })
-      })
-    return zip(ids, screens).map { Display(id: $0, area: $1.area, bounds: $1.bounds) }
+    let uuids = screens.map { screen in
+      let uuid = CGDisplayCreateUUIDFromDisplayID(screen.id)?.takeRetainedValue()
+      return uuid.flatMap { CFUUIDCreateString(nil, $0) as String? }
+    }
+    let ids = identities.stable(zip(screens, uuids).map { ($0.id, $1) })
+    let shown = Spaces.shown()
+    return screens.indices.map { index in
+      let spaces = Spaces.entry(for: uuids[index], in: shown)
+      return Display(
+        id: ids[index], area: screens[index].area, bounds: screens[index].bounds,
+        space: spaces?.current ?? 0, desktops: spaces?.desktops)
+    }
   }
 
   /// In the same coordinates.

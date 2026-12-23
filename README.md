@@ -61,7 +61,8 @@ Start with a few everyday apps whose work is saved.
 3. Click **Include none**, then turn on two or three apps. The list shows how many windows of each will be tiled. Apps that are turned off are never read or moved. **Include none** also turns off **Also tile apps that are opened later**.
 4. Click **Preview** if windows changed since. The diagram shows where they will go.
 5. Confirm **Other window managers are off** and click **Start automatic tiling**. The windows of the listed apps are moved and resized now. If the running apps changed meanwhile, the list is shown again and needs another confirmation.
-6. Click **Stop and restore** and check that every window is back. Then include more apps.
+6. Try several Spaces. Switch between them, drag a window to another one in Mission Control and play a video in fullscreen on one display. Each Space should keep its tiles, and nothing should move during a change.
+7. Click **Stop and restore** and check that every window is back, also those on other Spaces once you go there. Then include more apps.
 
 To try it without everyday apps, run `open ".build/preview/Test Windows.app"`. It opens three disposable windows, and ⌘N adds one.
 
@@ -135,7 +136,9 @@ Workspaces are macOS Spaces. Spacegaucho adds none of its own.
 | **Displays have separate Spaces** off | A Space covers all displays and they switch together, like virtual desktops in GNOME. A fullscreen window on one display turns the others black. Log out and in again after changing it |
 
 - **Moving a window to another Space:** drag it in Mission Control. There is no shortcut for this, because macOS offers no supported way for one app to move another app's window between Spaces.
-- **Not finished:** arrangements are not kept for each Space yet. An app with windows on several Spaces can lose their places. Use one Space per display for now.
+- **Each Space has its own tiles.** They stay as they are while you are on another one. Nothing moves while Spaces slide or Mission Control is open.
+- **Stopping:** windows on another Space cannot be restored until you go there. The app says how many are left and restores them when you show that Space. If you quit first, use **Restore originals** at the next launch.
+- **Windows assigned to all desktops** are left alone.
 
 ## Development
 

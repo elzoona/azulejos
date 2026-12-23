@@ -60,6 +60,7 @@ final class Manager: ObservableObject {
   private let held: @MainActor () -> Bool
   private let pointer: @MainActor () -> CGPoint
   private let locked: @MainActor () -> Bool
+  private let transition: @MainActor ([Display]) -> Spaces.Transition?
   private let presence: @MainActor (ProcessIdentity) -> Presence
   private let shortcuts: any ShortcutRegistration
   private let keyboard: any KeyboardSource
@@ -68,6 +69,8 @@ final class Manager: ObservableObject {
   private var front: ProcessIdentity?
   @Published var blocked = false
   private(set) var restoreOnQuit = false
+  /// A restore left windows alone only because they are on another Space.
+  private var awaitsSpace = false
   @Published private(set) var hasPreview = false
   private var lock: Int32 = -1
   private let journal: FileJournal
@@ -97,6 +100,7 @@ final class Manager: ObservableObject {
     held: @escaping @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 },
     pointer: @escaping @MainActor () -> CGPoint = { Desktop.pointer() },
     locked: @escaping @MainActor () -> Bool = { SessionState.locked() },
+    transition: @escaping @MainActor ([Display]) -> Spaces.Transition? = { Spaces.transition($0) },
     presence: @escaping @MainActor (ProcessIdentity) -> Presence = { Presence($0) }
   ) {
     self.snapshot = snapshot
@@ -110,6 +114,7 @@ final class Manager: ObservableObject {
     self.held = held
     self.pointer = pointer
     self.locked = locked
+    self.transition = transition
     self.presence = presence
     self.shortcuts = shortcuts
     self.keyboard = keyboard
@@ -479,6 +484,12 @@ final class Manager: ObservableObject {
         }
         shortened.forEach(show)
         unrestored.forEach(show)
+        awaitsSpace = unrestored.flatMap(\.errors).contains { error in
+          switch error {
+          case MoveError.excluded(.elsewhere), MoveError.displayCovered: true
+          default: false
+          }
+        }
         if unrestored.isEmpty { activity.record("Original frames restored") }
         message = Self.outcome(unrestored.flatMap(\.errors), reason: reason)
       } catch {
@@ -507,6 +518,18 @@ final class Manager: ObservableObject {
         + steps)
   }
 
+  /// Accessibility reaches windows on a Space only while it is shown. So a restore that the user
+  /// asked for goes on as soon as they get there.
+  func spaceChanged() {
+    guard awaitsSpace else { return }
+    let started = time.now
+    _ = time.wake(at: started + ObservationSchedule.slide) { [weak self] in
+      guard let self, awaitsSpace, !automatic, !pending.isEmpty else { return }
+      guard transition(screens()) == nil else { return spaceChanged() }
+      restore()
+    }
+  }
+
   /// Every window that was not put back, each with its own reason.
   private func show(_ left: Unrestored) {
     for error in left.errors { activity.failure("Restore", target: names[left.process], error) }
@@ -526,7 +549,7 @@ final class Manager: ObservableObject {
     let excluded = errors.allSatisfy { if case MoveError.excluded = $0 { true } else { false } }
     if excluded {
       return
-        "Some windows are minimized, hidden or in fullscreen and were left alone. Their frames are saved. Show them, then restore."
+        "Some windows are minimized, hidden, in fullscreen or on another Space and were left alone. Their frames are saved. Show them, then restore."
     }
     let misplaced = errors.contains { if case MoveError.misplaced = $0 { true } else { false } }
     return misplaced
@@ -594,6 +617,7 @@ extension Manager {
       engine: session, settings: arranged, journal: journal, connect: connect, worker: worker,
       time: time,
       sources: sources, screens: screens, held: held, pointer: pointer, locked: locked,
+      transition: transition,
       presence: presence,
       request: { [weak self] in
         guard let self else { return nil }

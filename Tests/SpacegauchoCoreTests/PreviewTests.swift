@@ -84,7 +84,7 @@ final class FakeKeyboard: KeyboardSource {
     running: { [AppEntry(process: process, name: "Fake App", bundle: "test.fake")] },
     frontmost: { process }, activate: { _ in },
     screens: { [Display(id: 1, area: frame)] }, sources: FakeSources(), held: { false },
-    locked: { false }, presence: { _ in .running })
+    locked: { false }, transition: { _ in nil }, presence: { _ in .running })
   manager.confirmed = true
   #expect(!manager.canStart, "Nothing was shown yet")
   await manager.preview()?.value
@@ -289,6 +289,7 @@ final class Screen {
   var held = false
   var secure = false
   var locked = false
+  var transition: Spaces.Transition?
   var presence = Presence.running
   var activated: [ProcessIdentity] = []
   /// Goes up whenever a pass is due.
@@ -334,7 +335,8 @@ struct AutomaticSession {
       },
       frontmost: { fakeApp }, activate: { desktop.activated.append($0) },
       screens: { desktop.read() }, time: time, sources: sources, held: { desktop.held },
-      locked: { desktop.locked }, presence: { _ in desktop.presence })
+      locked: { desktop.locked }, transition: { _ in desktop.transition },
+      presence: { _ in desktop.presence })
     manager.layout = .columns
     await manager.preview()?.value
     manager.confirmed = true

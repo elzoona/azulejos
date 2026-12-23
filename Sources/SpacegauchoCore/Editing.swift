@@ -6,17 +6,18 @@ import CoreGraphics
 /// neither tree. So the edited tiles are kept beside the trees until the displays change. Then the
 /// guests return to the places they had, and the display keeps the rest.
 extension Arrangement {
-  private func hasGuests(_ display: UInt32) -> Bool { hosts.values.contains(display) }
+  private func hasGuests(_ display: UInt32) -> Bool { hosts.values.contains(home(on: display)) }
 
   private func isTemporary(_ display: UInt32) -> Bool {
-    edited[display] != nil || hasGuests(display)
+    edited[home(on: display)] != nil || hasGuests(display)
   }
 
   /// Change which tile is where. This works on the whole tree, so a minimized window keeps its place.
   mutating func reshape(_ display: UInt32, _ change: (inout Tiling) -> Bool) -> Bool {
-    var tiling = isTemporary(display) ? view(display) : tilings[display] ?? Tiling()
+    let home = self.home(on: display)
+    var tiling = isTemporary(display) ? view(display) : tilings[home] ?? Tiling()
     guard !tiling.tree.isEmpty, change(&tiling) else { return false }
-    if isTemporary(display) { edited[display] = tiling } else { tilings[display] = tiling }
+    if isTemporary(display) { edited[home] = tiling } else { tilings[home] = tiling }
     return true
   }
 
@@ -27,11 +28,12 @@ extension Arrangement {
     let before = view(display)
     var after = before
     guard change(&after, room) else { return false }
+    let home = self.home(on: display)
     if isTemporary(display) {
-      edited[display] = after
+      edited[home] = after
       return true
     }
-    guard var own = tilings[display] else { return false }
+    guard var own = tilings[home] else { return false }
     if before.tree.slots.count == own.tree.slots.count {
       own = after
     } else {
@@ -39,7 +41,7 @@ extension Arrangement {
       guard after.tree != before.tree else { return false }
       own.weigh(like: after, in: room)
     }
-    tilings[display] = own
+    tilings[home] = own
     return true
   }
 
@@ -79,10 +81,10 @@ extension Arrangement {
   /// Take a tile out of every tree.
   mutating func remove(_ slot: Int) {
     let layout = layout ?? .dwindle
-    func removed(_ all: [UInt32: Tiling]) -> [UInt32: Tiling] {
+    func removed(_ all: [Home: Tiling]) -> [Home: Tiling] {
       var all = all
       for (id, var tiling) in all where tiling.tree.slots.contains(slot) {
-        guard let room = rooms[id] else { continue }
+        guard let room = rooms[id.display] else { continue }
         tiling.sync(tiling.tree.slots.filter { $0 != slot }, beside: nil, layout: layout, in: room)
         all[id] = tiling.tree.isEmpty ? nil : tiling
       }
@@ -103,13 +105,14 @@ extension Arrangement {
     let visible = seen.tree.slots
     let anchor = target ?? recency.first(where: visible.contains) ?? visible.last
     remove(slot)
-    homes[slot] = display
-    var own = tilings[display] ?? Tiling()
+    let home = self.home(on: display)
+    homes[slot] = home
+    var own = tilings[home] ?? Tiling()
     own.sync(own.tree.slots + [slot], beside: anchor, layout: layout, in: room, seen: seen.tree)
-    tilings[display] = own
+    tilings[home] = own
     guard isTemporary else { return }
     seen.sync(visible + [slot], beside: anchor, layout: layout, in: room)
-    edited[display] = seen
+    edited[home] = seen
   }
 
   /// The user took a tile to the edge of a display. At a side or the bottom it gets that half, and the
@@ -117,7 +120,7 @@ extension Arrangement {
   /// the pointer was at no edge.
   mutating func snap(_ slot: Int, at pointer: CGPoint) -> Bool {
     guard homes[slot] != nil, let source = shownDisplay(of: slot),
-      let display = displays.first(where: { $0.bounds.contains(pointer) }),
+      let display = displays.first(where: { $0.bounds.contains(pointer) }), display.showsDesktop,
       let edge = Gesture.edge(at: pointer, of: display)
     else { return false }
     if display.id != source { place(slot, on: display.id, beside: nil) }
@@ -135,8 +138,9 @@ extension Arrangement {
   mutating func drop(_ slot: Int, at frame: CGRect) -> Bool {
     let center = CGPoint(x: frame.midX, y: frame.midY)
     guard let source = shownDisplay(of: slot), homes[slot] != nil,
-      let display = display(at: center)?.id, let room = rooms[display]
+      let under = display(at: center), under.showsDesktop, let room = rooms[under.id]
     else { return false }
+    let display = under.id
     let seen = view(display)
     let target =
       seen.isFullscreen
