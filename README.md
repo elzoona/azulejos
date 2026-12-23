@@ -72,7 +72,7 @@ Run `scripts/test` for the Swift tests or `scripts/check --no-web` for formattin
 
 ## Existing app
 
-The [Rust and Rune app](reference/rust/README.md) is the earlier desktop implementation forked from [Spaceman](https://github.com/anomalyco/spaceman). Its build instructions and recovery procedures live in [reference/rust](reference/rust/). The website and changelog still describe that application. Its state and installation are independent of the Swift preview.
+The [Rust and Rune app](reference/rust/README.md) is the earlier desktop implementation forked from [Spaceman](https://github.com/anomalyco/spaceman). Its build instructions and recovery procedures live in [reference/rust](reference/rust/). The website still describes that application. Its state and installation are independent of the Swift preview.
 
 ## License
 
