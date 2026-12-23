@@ -21,7 +21,7 @@ Rust defaults are shown. Swift registers six fixed ⌃⌥⌘ [shortcuts](../READ
 | --- | --- | --- | --- | --- |
 | Cycle windows | Option-backtick and Shift go through tiles, then floats, on the workspace | Partial | T2 | ⌃⌥⌘← and → cycle the tiles of all apps across displays. There are no floats yet. `focusCyclesAcrossAppsAndDisplays` |
 | Focus by direction | Option+H/J/K/L, including across displays | Planned | T2 | |
-| Last used window | `focus recent`, unbound, on the current workspace | Planned | T2 | Needs the last-focus model in W1 |
+| Last used window | `focus recent`, unbound, on the current workspace | Planned | T2 | The host already keeps the order of focus |
 | Focus one window only | Sibling windows of the app stay behind on other displays | Partial | T2 | [Accessibility](../Sources/Spacegaucho/Accessibility.swift) raises one window, then [Manager](../Sources/Spacegaucho/Manager.swift) activates the app. Sibling order is untested. |
 | Move or nest a tile | Option+Shift+H/J/K/L, including across displays | Planned | T2 | |
 | Toggle split axis | Option+/ flips the workspace's root split | Partial | T2 | ⌃⌥⌘Space changes the layout of every display instead. `automaticRequiresConsentAndShortcutsAndStopsBeforeFirstTick` |
@@ -29,18 +29,18 @@ Rust defaults are shown. Swift registers six fixed ⌃⌥⌘ [shortcuts](../READ
 | Balance a split | `balance` equalizes the immediate split | Planned | T2 | |
 | Fullscreen Layout | Option+Shift+F stacks all tiles at full size without native fullscreen | Planned | T2 | |
 | Float or retile | Option+Shift+Space. The state survives switches and restarts. | Planned | T2 | |
-| Pin | A float that shows on every workspace of its display | Unassigned | None | U1 could store the rule, but no item covers the behavior |
-| Switch or send to a workspace | Option+1 to 0 and named letters. Shift sends the window. A repeat cycles windows. | Planned | W4 | |
-| Previous workspace | Option+Tab, across displays | Planned | W4 | |
-| Step along workspaces | `switch next` or `prev`, and `move next` or `prev`, on one display | Planned | W4 | |
-| Move window to another display | `move-display`, unbound, follows the window | Planned | T2 | Not named in T2. Closest to its reorder and navigation work. |
-| Move workspace to another display | Option+Shift+Tab | Planned | W4 | |
-| Send tab to workspace | `move-tab` uses the app's Move Tab to New Window menu item | Unassigned | None | |
+| Pin | A float that shows on every workspace of its display | Planned | T2 | A float that stays where it was put. See [decisions](#decisions) |
+| Switch or send to a workspace | Option+1 to 0 and named letters. Shift sends the window. A repeat cycles windows. | Deferred | None | See [decisions](#decisions) |
+| Previous workspace | Option+Tab, across displays | Deferred | None | See [decisions](#decisions) |
+| Step along workspaces | `switch next` or `prev`, and `move next` or `prev`, on one display | Deferred | None | See [decisions](#decisions) |
+| Move window to another display | `move-display`, unbound, follows the window | Planned | T2 | Focus goes with the window |
+| Move workspace to another display | Option+Shift+Tab | Deferred | None | See [decisions](#decisions) |
+| Send tab to workspace | `move-tab` uses the app's Move Tab to New Window menu item | Deferred | None | See [decisions](#decisions) |
 | Rebind or unbind | `[shortcuts.bindings]` or Settings, with a recorder | Planned | U1 | |
 | Base modifier | `alt` by default. Settings offers ⌥, ⌃⌥ and ⌃⌥⌘. | Planned | U1 | Swift is fixed at ⌃⌥⌘ |
 | Turn off default shortcuts | `defaults = false` keeps only custom bindings | Planned | U1 | |
 | Shortcut conflict | Tiling pauses with `Hotkeys unavailable` | Supported | B4 | Swift releases the set and does not start. [Shortcuts](../Sources/Spacegaucho/Shortcuts.swift), `automaticRequiresConsentAndShortcutsAndStopsBeforeFirstTick` |
-| Keyboard layouts | Character keys follow the input source. Chords needed for typing are skipped. | Unassigned | None | T3 covers collisions, not input sources. Swift uses fixed, non-character key codes. |
+| Keyboard layouts | Character keys follow the input source. Chords needed for typing are skipped. | Planned | T3 | |
 | Secure Input | Plain Option chords pause and the holding app is named | Planned | T3 | |
 | Option-click keeps the app visible | `option_click_keep_visible`, on by default | Unassigned | None | |
 | Input queue | Up to 64 commands and gestures run in order while busy | Partial | T3 | Focus steps add up between passes. There is no general queue. [Manager](../Sources/Spacegaucho/Manager.swift) |
@@ -49,8 +49,8 @@ Rust defaults are shown. Swift registers six fixed ⌃⌥⌘ [shortcuts](../READ
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| Trackpad swipe | `trackpad_swipe`, on by default. A horizontal swipe steps through workspaces. | Unassigned | None | T3 names keyboard, menu and pointer actions, not trackpad gestures |
-| Swipe tuning | `trackpad_swipe_fingers` (3 or 4), `trackpad_swipe_threshold` (3 to 40%) and `trackpad_swipe_suppress_scroll` | Unassigned | None | Follows the swipe decision |
+| Trackpad swipe | `trackpad_swipe`, on by default. A horizontal swipe steps through workspaces. | Deferred | None | See [decisions](#decisions) |
+| Swipe tuning | `trackpad_swipe_fingers` (3 or 4), `trackpad_swipe_threshold` (3 to 40%) and `trackpad_swipe_suppress_scroll` | Deferred | None | See [decisions](#decisions) |
 | Drag a tile | Previews the landing slot, then swaps, splits or docks | Planned | T3 | |
 | Resize with the pointer | Updates split weights | Planned | T3 | Swift waits for the mouse button, then restores the planned size |
 | Drag a float to another display | The float joins that display's visible workspace | Planned | T3 | Depends on floats in T2 |
@@ -78,24 +78,24 @@ Rust defaults are shown. Swift registers six fixed ⌃⌥⌘ [shortcuts](../READ
 
 ## Workspaces
 
-Parking and the workspace model do not exist in the preview. See the [mode decision](#decisions).
+Each display has one fixed workspace and no window is ever hidden. See [decisions](#decisions).
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| Shared mode | Default. Workspaces 1 to 5 use the main display and 6 to 10 the secondary. | Planned | W1 | |
+| Shared mode | Default. Workspaces 1 to 5 use the main display and 6 to 10 the secondary. | Deferred | None | See [decisions](#decisions) |
 | Separate per display | `per_display_workspaces` gives each display its own 1 to 10 | Deferred | None | See [decisions](#decisions) |
-| One per display | `single_workspace_per_display` merges each display's workspaces and suspends routes and launch lists | Planned | W1 | The preview already lays out each display alone. W4 names this mode's navigation. |
-| Named workspaces | A to Z, enabled by a rule or workspace entry | Planned | W1 | |
-| Workspace order | `workspace_order` sets the listing and swipe order | Planned | W1 | |
-| Display assignment | `monitor` takes `main`, `secondary`, a UUID or a name | Planned | W1 | |
-| Parking and switch rollback | Shows incoming windows before hiding outgoing ones. A timeout rolls back. | Planned | W2, W3 | |
-| Remember focus per workspace | Restores the last tile or float. An empty workspace can be the target. | Planned | W1 | |
-| Follow external activation | The Dock or ⌘Tab switches to the window's workspace | Planned | W4 | Not named in W4. Closest to its focus checks. |
-| Restore after restart | Order, splits, weights, floats and focus | Planned | W4 | W4 names focus and order only |
-| Remembered placements | `window-memory.json` puts windows back after an app relaunch or reboot | Unassigned | None | T1 tests relaunch but does not restore placement. The Rust file stores titles and document paths. |
-| Launch on switch | `launch` opens up to a list of apps for a workspace | Unassigned | None | |
-| Ghost Slots | Reserves and draws slots while those apps start | Unassigned | None | Follows launch on switch |
-| Workspace HUD | `hud`, `hud_style` and `hud_position` show icons or layouts at the top or bottom of each display | Planned | W4 | W4 covers indicators, not the HUD's styles or its app-icon menu |
+| One per display | `single_workspace_per_display` merges each display's workspaces and suspends routes and launch lists | Supported | W1 | The only mode for now. `treesReturnAfterADisplayWasAway` |
+| Named workspaces | A to Z, enabled by a rule or workspace entry | Deferred | None | See [decisions](#decisions) |
+| Workspace order | `workspace_order` sets the listing and swipe order | Deferred | None | See [decisions](#decisions) |
+| Display assignment | `monitor` takes `main`, `secondary`, a UUID or a name | Deferred | None | See [decisions](#decisions) |
+| Parking and switch rollback | Shows incoming windows before hiding outgoing ones. A timeout rolls back. | Deferred | None | See [decisions](#decisions) |
+| Remember focus per workspace | Restores the last tile or float. An empty workspace can be the target. | Deferred | None | See [decisions](#decisions) |
+| Follow external activation | The Dock or ⌘Tab switches to the window's workspace | Deferred | None | See [decisions](#decisions) |
+| Restore after restart | Order, splits, weights, floats and focus | Planned | W4 | |
+| Remembered placements | `window-memory.json` puts windows back after an app relaunch or reboot | Planned | W4 | Without titles or document paths |
+| Launch on switch | `launch` opens up to a list of apps for a workspace | Deferred | None | See [decisions](#decisions) |
+| Ghost Slots | Reserves and draws slots while those apps start | Deferred | None | See [decisions](#decisions) |
+| Workspace HUD | `hud`, `hud_style` and `hud_position` show icons or layouts at the top or bottom of each display | Deferred | None | See [decisions](#decisions) |
 
 ## Displays and macOS Spaces
 
@@ -105,7 +105,7 @@ Parking and the workspace model do not exist in the preview. See the [mode decis
 | Unplug and reconnect | Windows fall back to the main display and return | Partial | T4 | Trees return unchanged. The fallback is the display with the best overlap instead of main. Live check in T4. `treesReturnAfterADisplayWasAway` |
 | Pause on the built-in display | `pause_on_builtin_display` stops tiling without an external display | Unassigned | None | |
 | macOS Spaces | Assumes one Space per display. Holds changes while Spaces move and restores layouts on return. | Planned | W3 | |
-| Mission Control | Holds changes while it is open. Parked windows can shrink its thumbnails. | Unassigned | None | W3 covers native Spaces but not Mission Control |
+| Mission Control | Holds changes while it is open. Parked windows can shrink its thumbnails. | Planned | W3 | |
 
 ## Rules and configuration
 
@@ -114,7 +114,7 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
 | `float` and `tile` rules | Force a matching window to float or tile | Planned | U1 | |
-| `pin` rule | Pins a matching window | Unassigned | None | Follows the pin decision |
+| `pin` rule | Pins a matching window | Planned | U1 | |
 | `ignore` rule | Never manages the window | Partial | T1, U1 | Whole apps can be excluded in the window. `thePreviewShowsTheExactSetAndExcludedAppsAreNeverRead`. Rules for single windows need U1. |
 | `route` rule | Sends an app's first or every new window to a workspace | Planned | U1 | |
 | Rule matching | `bundle_id`, exact `title` or part of it with `title_contains`. The first match wins. | Planned | U1 | Titles must stay out of logs and saved state |
@@ -180,19 +180,11 @@ All eight are off by default in Rust.
 | Processor | Release downloads are Apple silicon only | Planned | Q3 | The preview builds for the Mac it runs on. See [decisions](#decisions). |
 | Private window ID symbol | Needed to match windows. No SIP change. | Supported | Q1 | [Accessibility](../Sources/Spacegaucho/Accessibility.swift) stops if it is missing. Q1 adds a test. |
 | Mac App Store | Not possible with private symbols | Proposed drop | None | Swift has the same limit |
-| Self-moving windows | Windows that keep leaving the parking spot become `parking_exempt` | Planned | W3 | Not named in W3. Closest to its rule against stranded windows. |
+| Self-moving windows | Windows that keep leaving the parking spot become `parking_exempt` | Deferred | None | See [decisions](#decisions) |
 
 ## Features without a roadmap ID
 
-Each one needs a new roadmap item, a place in an existing item or an explicit drop.
-
-- Workspaces: remembered placements, launch on switch and Ghost Slots.
-- Windows: pin (behavior and rule), send tab to workspace, and the lone-window size limit.
-- Input: trackpad swipe and its tuning, keyboard layouts, mouse follows focus, and Option-click keeps the app visible.
-- Displays: pause on the built-in display and Mission Control.
-- Tools: config path overrides and web links.
-
-Parts of assigned features are also uncovered: a saved journal and `doctor`, HUD styles and app-icon menu, the suggested arrangement in the setup tour, and update channels. Three rows use the closest ID, although its text does not name them: moving a window to another display (T2), following external activation (W4) and self-moving windows (W3).
+The owner has not asked for these, so they are not planned for 1.0: the lone-window size limit, mouse follows focus, Option-click keeps the app visible, pause on the built-in display, config path overrides, web links, a saved journal with `doctor`, the suggested arrangement in the setup tour and update channels.
 
 ## Differences in the Rust sources
 
@@ -205,7 +197,14 @@ These affect how the Rust documents should be read.
 
 The owner settled these on 2026-12-22.
 
-- **Workspace modes:** 1.0 ships Shared and One per display. Separate per display is deferred. Store workspaces under opaque IDs so it can be added later.
 - **Settings:** Swift has its own settings file, written from scratch, and does not import the Rust configuration. It started with only the layout and gap. See [settings](../README.md#settings).
 - **CLI:** none for now. U3 is a placeholder, so no command, socket or format is promised.
 - **Hardware:** Apple silicon Macs on macOS 14 or later. Test with a built-in display and one external display.
+
+On 2026-12-23:
+
+- **Workspaces:** each display has one fixed workspace. An option joins all displays into one big workspace. Numbered workspaces are deferred and may never be needed. This replaces the choice of 2026-12-22.
+- **Shortcuts:** all can be changed. The defaults are based on [Rectangle](design.md#shortcuts).
+- **Focus:** it goes with a window that is sent to another display. The pointer stays.
+- **Kept for 1.0:** pinned windows, remembered window positions, keyboards other than US and Mission Control. Trackpad swipes switch workspaces, so they are deferred with those.
+- **Real windows:** the owner tests with everyday apps instead of the test windows.

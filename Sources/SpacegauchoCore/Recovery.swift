@@ -119,8 +119,9 @@ public enum Moves {
     try resize(frame.size)
   }
 
-  /// Put back every window that can be reached, of one process or of all. A process that cannot be opened, or a window that
-  /// fails, keeps its entries and does not stop the others. Excluded windows are left alone.
+  /// Put back every window that can be reached, of one process or of all. A process that cannot be
+  /// opened, or a window that fails, keeps its entries and does not stop the others. Excluded
+  /// windows are left alone.
   ///
   /// Throws only if the record on disk is not `record` or could not be updated. Repeating this is
   /// safe: a window that is already back is confirmed without a write.

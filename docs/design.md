@@ -1,15 +1,16 @@
 # Design for a complete tiling manager
 
-How the preview grows from tiling every app to workspaces. [Architecture](architecture.md) describes what exists. This describes what comes next and why. When a part is built, move its description there and delete it here.
+How the preview grows from tiling every app to a complete manager. [Architecture](architecture.md) describes what exists. This describes what comes next and why. When a part is built, move its description there and delete it here.
 
 The Rust app is the source for macOS behavior. Read the code and its [reported cases](../reference/rust/src/app/tests/reported/) before writing the Swift version of a rule. Issue numbers such as #410 refer to its comments. Carry over the reason for a rule, not its code.
 
 ## Order of work
 
 1. T3 and the rest of T2: directional navigation, shortcuts, floats and Fullscreen Layout in the host. Then T4 on two displays.
-2. W1 to W4: workspaces, then parking.
+2. W3 and W4: Spaces, Mission Control and remembered places.
+3. W2: one big workspace over all displays.
 
-Every write to a window goes through a [move batch](architecture.md#move-batches). Nothing parks a window before W2 is done.
+Every write to a window goes through a [move batch](architecture.md#move-batches).
 
 ## Navigation
 
@@ -20,15 +21,28 @@ Every write to a window goes through a [move batch](architecture.md#move-batches
 | Neighbors on one side are chosen by shared edge, nearest first, then most recent focus | #525 |
 | A direction with no tile left on this display goes to the nearest display that way, then its closest tile | #356, #396 |
 
-Fullscreen Layout and floats are states beside the tree, so turning them off returns the same tree. Later each workspace has one tree instead of each display.
+Fullscreen Layout and floats are states beside the tree, so turning them off returns the same tree.
 
-## Workspaces and parking
+A pinned window floats and stays exactly where the user puts it, also after a restart. macOS has no public way to keep another app's window above all others, so a pin does not promise that.
 
-A workspace has an opaque ID, a name, a tree, floats, last focus and a home display. A slot belongs to exactly one workspace. A display shows one workspace. The core model does not know how a window is hidden.
+## Shortcuts
 
-A parked window needs its own kind of recovery entry. That is a new version of the [recovery record](architecture.md#recovery-record).
+All of them can be changed or turned off in the settings. The defaults come from Rectangle's recommended set, so a window action keeps its keys. Rectangle has no focus commands, and those use its base keys with Shift.
 
-Hiding means parking: moving the window just past a display's bottom corner with one point still on screen, clear of every other display. macOS moves fully off-screen windows back and may hold a titled window higher than asked, so only the horizontal position proves that it is parked. See `parked_frame_clear_of` in [geometry.rs](../reference/rust/src/geometry.rs). A switch shows the incoming windows first, then parks the outgoing ones, and undoes both on failure.
+| Default | Action | In Rectangle |
+| --- | --- | --- |
+| ⌃⌥ and an arrow | Move the tile that way, also onto the next display | Halves |
+| ⌃⌥⌘← / ⌃⌥⌘→ | Send the window to the previous or next display. Focus goes with it | The same |
+| ⌃⌥↩ | Fullscreen Layout on and off | Maximize |
+| ⌃⌥= / ⌃⌥- | Make the tile larger or smaller | The same |
+| ⌃⌥⌫ | Balance the split | Restore |
+| ⌃⌥⇧ and an arrow | Focus that way, also onto the next display | None, except ⌃⌥⇧↑ for maximum height |
+
+Floating, pinning, turning a split, choosing a layout, the gap and stopping also need defaults that do not collide with these.
+
+## Workspaces
+
+Each display has one fixed workspace. An option joins all displays into one big workspace. How windows spread over them is not decided.
 
 ## Testing on real windows
 

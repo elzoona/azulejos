@@ -237,11 +237,16 @@ final class Accessibility: WindowConnection {
     guard let window = handles[id] else {
       throw AccessError.incomplete("AXRaise has no eligible binding")
     }
-    // Some apps only move the keyboard focus for this. Raising is what has to work.
+    // The main window is the one that comes forward with the app. Some apps ignore these two, so
+    // only raising has to work.
     AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+    AXUIElementSetAttributeValue(window, kAXFocusedAttribute as CFString, kCFBooleanTrue)
     try AccessError.check(
       AXUIElementPerformAction(window, kAXRaiseAction as CFString),
       "AXUIElementPerformAction(AXRaise)")
+    // macOS 14 and later can ignore an app in the background that activates another one, but they
+    // honor this. The host also activates the app through AppKit, in case it refuses this.
+    AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
   }
 
   func move(_ id: UInt32, to frame: CGRect) throws {

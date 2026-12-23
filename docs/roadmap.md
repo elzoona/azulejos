@@ -1,6 +1,6 @@
 # Spacegaucho Swift roadmap
 
-**Next task — P2 and T4 by the owner, with a few everyday apps, then T3 and the rest of T2.** See the [order of work](design.md#order-of-work). P3 waits for the owner to place or drop the unassigned features. Read [AGENTS.md](../AGENTS.md) and [architecture](architecture.md) first.
+**Next task — T2 and T3 in the host. The owner tests P2 and T4 with a few everyday apps meanwhile.** See the [order of work](design.md#order-of-work). Read [AGENTS.md](../AGENTS.md) and [architecture](architecture.md) first.
 
 **Proposed 1.0 outcome.** A macOS 14+ user can install a signed Swift app, grant Accessibility access, tile multiple apps across displays, navigate workspaces, configure rules and shortcuts, and recover every managed window after interruption. The app remains usable without Screen Recording, SIP changes or telemetry. The Rust app supplies behavior examples and migration cases. Decide feature parity explicitly in P3.
 
@@ -57,23 +57,26 @@ For each change, add the regression, run the [checks](../AGENTS.md#verification)
 
 - [x] T1 — Add explicit multi-app enrollment and exclusions. Preview the exact managed set before activation. Test new windows, app exit/relaunch and removal from management. Excluded and unconfirmed apps receive zero writes.
   - Evidence: [Automatic](../Sources/SpacegauchoCore/Automatic.swift) runs any number of apps, each with its own reads, batch and failures. Rules are in [automatic sessions](architecture.md#automatic-sessions). In the core see `aHungAppKeepsItsTilesAndStopsNobody`, `exitRetiresSlotsAndEntriesAtOnceAndARelaunchIsNew`, `releasingAnAppRestoresItAndNeverTouchesItAgain`, `anAppWhoseMovesFailIsUndoneThenSetAside`, `everyFailurePointOfATwoAppPassIsRecoverable` and `longRandomSessionsKeepEveryInvariant` (300 seeds). In the host see `thePreviewShowsTheExactSetAndExcludedAppsAreNeverRead`, `anAppThatStartsAfterThePreviewNeedsAnotherConfirmation`, `excludingARunningAppRestoresItAndSavesTheChoice` and `anAppOpenedLaterFollowsTheSetting`. `fortyIdleAppsCostAFewReadsAndAreAllPolled` bounds idle reads. Real apps remain P2 and T4.
-- [ ] T2 — Extend layout and navigation with reorder, directional focus, resize, float/retile, maximize/return and the layouts selected in P3. Test minimum sizes, gaps, mixed scales, negative origins and display reconnect. Impossible plans must leave windows reachable.
+- [ ] T2 — Extend layout and navigation with reorder, directional focus, resize, float/retile, pin, maximize/return, sending a window to another display and the layouts selected in P3. Test minimum sizes, gaps, mixed scales, negative origins and display reconnect. Impossible plans must leave windows reachable.
   - Partial: the host uses one [Tiling](../Sources/SpacegauchoCore/Tiling.swift) for each display, with Dwindle as the default, learned minimum sizes and trees that survive a reconnect. See [layout](architecture.md#layout), `treesReturnAfterADisplayWasAway`, `refusedSizesSettleWithinOnePass` and `terminalsThatRoundTheirSizeSettle`. The core also has reorder, resize, Fullscreen Layout and [Navigation](../Sources/SpacegauchoCore/Navigation.swift), covered by `longRandomEditsKeepEveryInvariant` (100 seeds), `resizingATemporaryStackIsNotSaved` and `aTallSideDisplayNeverSkipsTheMiddleOne`. Next: commands for these in the host, then floats and maximize.
 - [ ] T3 — Route keyboard, menu and pointer actions through shared commands. Test drag/resize ownership, focus refusal, repeats, shortcut collisions and secure input. Pause and quit must release registrations and restore windows even after an error.
+  - Decided: every shortcut can be changed. The defaults follow [Rectangle](design.md#shortcuts). Sending a window to another display takes the focus with it, not the pointer. Character keys follow the input source, so they work on keyboards other than US.
   - The note from R1 is done with T1: a focus shortcut survives a discarded pass. See `aFocusCommandSurvivesADiscardedPass`.
 - [ ] T4 — Repeat P2 with two disposable processes and two displays. Verify manual changes settle without oscillation, inactive apps do not steal focus and disconnect/reconnect preserves placement. Record results in the compatibility matrix.
 
-## 4 · Workspaces and parking
+## 4 · Workspaces
 
-- [x] W1 — Model workspace order, display assignments, active workspace, slot membership and last focus in the core. Replay switch, send, rapid reversal, empty workspace and monitor removal without native writes. Every slot must have an unambiguous owner.
-  - Evidence: [WorkspaceModel](../Sources/SpacegauchoCore/WorkspaceModel.swift) holds Shared and One per display as a pure value, [settle](../Sources/SpacegauchoCore/WorkspaceModes.swift) handles displays and modes, and [WorkspacePlan](../Sources/SpacegauchoCore/WorkspacePlan.swift) says what is on screen. `longRandomSessionsNeverLoseASlot` checks 200 seeds of 150 steps with display and mode changes. See also `reversalBeforeAnythingIsAppliedLeavesNothingToDo`, `sendingToAHiddenWorkspaceDoesNotSwitch`, `anEmptyWorkspaceKeepsFocusWhenItsLastSlotCloses`, `unpluggingKeepsTheFocusedWorkspaceUpAndReconnectingRestoresAll`, `onePerDisplayHidesNothingWhenADisplayGoes` and `damagedStateIsRefused`. The app does not use it yet.
-- [ ] W2 — Build a simulated switch transaction using R4. Journal before parking, confirm destination visibility before focus and restore on cancellation. Inject a crash at every step including modal appearance and tab replacement. Prove recovery with the original display absent.
-- [ ] W3 — Add an opt-in native adapter and a visible restore-all action. On a dedicated test Mac verify relaunch, quit, permission revocation and return, native Spaces, fullscreen, sleep and unplug. Keep parking disabled by default while any case can strand a window.
-- [ ] W4 — Wire switch/send commands, workspace indicators and display mapping into the host. Test repeated switching against [reference scenarios](../reference/rust/src/app/tests/), including single-workspace display navigation. Verify focus and order after restart.
+The owner chose one fixed workspace per display on 2026-12-23. No window is ever hidden, so parking and switching are not needed. The model of numbered workspaces that was built for W1 is kept on the branch `t3/pure-workspace-model` and is not part of the app.
+
+- [x] W1 — Give each display one fixed workspace. It keeps its tiles while the display is disconnected.
+  - Evidence: [Arrangement](../Sources/SpacegauchoCore/Arrangement.swift), `treesReturnAfterADisplayWasAway` and `longRandomSessionsKeepEveryInvariant`. Real displays remain T4.
+- [ ] W2 — Add an option that joins all displays into one big workspace. The owner still has to say how windows spread over the displays. Test turning it on and off, a display that leaves and returns, and mixed sizes.
+- [ ] W3 — Hold changes while macOS Spaces move or Mission Control is open, and keep layouts of windows on another Space. Study `spaces.rs` and `space_transition.rs` in the reference. No window may be moved during either.
+- [ ] W4 — Put windows back where they were after an app or the Mac restarts: display, place in the tree, size, float and pin. Save no window titles or document paths.
 
 ## 5 · Product experience and migration
 
-Settings design can start after P3. Finish integration after W4.
+Settings design can start after P3. 
 
 - [ ] U1 — Define validated preferences, app rules, workspace routing and shortcut overrides. Test defaults, conflict reporting, atomic saves, reload and invalid input retaining the last good configuration.
   - Partial: `settings.json` saves the layout, the gap and which apps are tiled. See `settingsStartWithDefaultsAndSurviveRelaunch` and `invalidSettingsUseDefaultsAndStayUntouched`. Rules, routing, shortcuts and live reload remain.
@@ -86,7 +89,7 @@ Settings design can start after P3. Finish integration after W4.
 - [ ] Q1 — Add CI coverage for Swift tests, packaging and a clean build without the reference tree. Verify minimum and current supported macOS versions. Test missing private AX symbols and document degraded behavior.
 - [ ] Q2 — Establish measured budgets for idle CPU, memory, new-window latency and switching on named test hardware. Run a sustained churn and recovery test. Record baselines, thresholds and regressions without private window data.
 - [ ] Q3 — Build a release bundle with stable identity, signing, notarization and verification. Rehearse clean install, upgrade, failed upgrade and rollback on an isolated Mac. Document a manual update path and test signature rejection if adding automatic updates.
-- [ ] Q4 — Run a release candidate through P2, T4, W3 and U4. Publish the qualification record in the repo with known limitations. Block release on data exposure, lost recovery, stranded windows or unexplained writes. Resolve every required P3 row and run `scripts/check`.
+- [ ] Q4 — Run a release candidate through P2, T4, W3, W4 and U4. Publish the qualification record in the repo with known limitations. Block release on data exposure, lost recovery, stranded windows or unexplained writes. Resolve every required P3 row and run `scripts/check`.
 - [ ] Q5 — Prepare Swift install, configuration, controls, privacy, troubleshooting and recovery guides. Verify all links and commands against the candidate. Coordinate website, release notes and downloads at approved release time. Preserve access to Rust recovery instructions.
 - [ ] Q6 — After release approval, publish verified artifacts and checksums, smoke-test the downloaded build and verify rollback instructions. Track incoming regressions with synthetic reproductions and rerun affected release checks for patches.
 
