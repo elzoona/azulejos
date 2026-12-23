@@ -173,6 +173,19 @@ func shortcutsFollowTheKeyboardAndTheSettings() async throws {
   #expect(keys.presses[.pin] == nil)
   #expect(manager.shortcutProblems == [.pin: .types("@")])
 
+  // The key that is being recorded must not act.
+  let recorder = Recorder()
+  recorder.start(.pin, manager)
+  #expect(keys.action == nil)
+  recorder.press(code: 0x28, plain: "k", modifiers: [], manager)
+  #expect(recorder.command == .pin, "It cannot be a shortcut")
+  recorder.press(code: 0x28, plain: "k", modifiers: [.control, .option], manager)
+  #expect(recorder.command == nil)
+  #expect(keys.presses[.pin]?.code == 0x28)
+  #expect(keys.action != nil)
+  recorder.start(.pin, manager)
+  recorder.press(code: 0x35, plain: nil, modifiers: [], manager)
+  #expect(manager.keys.chord(for: .pin)?.symbols == "⌃⌥K")
   manager.resetShortcuts()
   #expect(manager.keys == ShortcutSettings())
 
@@ -211,4 +224,13 @@ func secureInputIsShownAndEnds() async throws {
   session.keys.action?(.stop)
   try #require(await worker.reached() == .restore)
   await session.releaseAndFinish()
+}
+
+@MainActor
+@Test func closingTheWindowDoesNotEndTheApp() throws {
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
+  let delegate = Delegate(manager: manager) { _ in }
+  #expect(!delegate.applicationShouldTerminateAfterLastWindowClosed(.shared))
 }
