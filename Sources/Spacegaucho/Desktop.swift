@@ -44,12 +44,19 @@ enum Desktop {
 
   private static var identities = DisplayIdentities()
 
+  /// As macOS names them, by the same IDs as `screens`.
+  static func displayNames() -> [UInt32: String] {
+    let names = NSScreen.screens.filter { $0.deviceDescription[.screenNumber] is NSNumber }
+      .map(\.localizedName)
+    return Dictionary(zip(screens().map(\.id), names)) { first, _ in first }
+  }
+
   /// Usable areas in the coordinates of Accessibility, which start at the top left.
   static func screens() -> [Display] {
     let top = NSScreen.screens.first?.frame.maxY ?? 0
     let screens = NSScreen.screens.compactMap { screen -> (id: UInt32, area: CGRect)? in
       guard
-        let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        let number = screen.deviceDescription[.screenNumber] as? NSNumber
       else { return nil }
       var area = screen.visibleFrame
       area.origin.y = top - area.maxY
@@ -97,4 +104,8 @@ enum Presence: Sendable {
       self = kill(process.pid, 0) == -1 && errno == ESRCH ? .exited : .unknown
     }
   }
+}
+
+extension NSDeviceDescriptionKey {
+  fileprivate static let screenNumber = NSDeviceDescriptionKey("NSScreenNumber")
 }

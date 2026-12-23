@@ -135,7 +135,7 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 | Pause and resume | Pause restores parked windows. Tiling resumes at launch. | Partial | U2 | Stop restores original frames. Each start needs new consent. `automaticReflowsNewWindowsAndRestoresFirstFrames` |
 | Restore on quit | Tries for 15 seconds, then keeps unrestored entries | Supported | B3 | Swift tries once and keeps failed entries. [App](../Sources/Spacegaucho/App.swift), `restoreRetainsOnlyUnconfirmedEntriesAndSurvivesWriteFailure` |
 | Recover after a crash | The next launch restores or resumes from saved frames | Partial | R3, R4 | Swift waits for you to click Restore originals. `relaunchReadsPrivateJournalAndRefusesCorruption` |
-| Single running copy | `control.lock` | Supported | B3 | `simulationAndExclusiveRecovery` |
+| Single running copy | `control.lock` | Supported | B3 | `recoveryIsExclusiveAndWaitsForConfirmation` |
 | Activity diagnostics | `journal.jsonl`, `agent.log`, `doctor`, `ctl wrong` and anomaly kinds | Partial | B9 | The Activity Log holds 200 events in memory. `activityIsBoundedAndDoesNotCopyErrorPayloads`. No item covers a saved journal or `doctor`. |
 | Updates | `update_channel` is `stable` or `dev`. Installs after restoring windows | Planned | Q3 | Q3 makes automatic updates optional. Channels are not mentioned. |
 | Playground | ⇧⌘D opens a preview of the Rune interface | Proposed drop | None | Specific to Rune |

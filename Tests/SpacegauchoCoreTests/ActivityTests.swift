@@ -25,7 +25,7 @@ import Testing
   #expect(line.contains("Preview (Example) — "))
   #expect(line.contains("AXUIElementCopyAttributeValue(AXWindows)"))
   #expect(line.contains("kAXErrorCannotComplete (-25204)"))
-  model.simulate()
+  model.activity.record("Another event")
   #expect(model.activity.latestError == line)
   #expect(model.activity.transcript.contains(line))
   let board = NSPasteboard.withUniqueName()

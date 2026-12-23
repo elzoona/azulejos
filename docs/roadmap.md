@@ -12,9 +12,9 @@ For each change, add the regression, run the [checks](../AGENTS.md#verification)
 
 ## 0 · Baseline in the Swift checkout
 
-- [x] B1 — Simulation, rows and columns, per-display layout and one-time placement. One-time placement was removed with T1. See [arrangement](../Sources/SpacegauchoCore/Arrangement.swift) and `displaysReconnectAndTabKeepsWeightedSlot`.
+- [x] B1 — Simulation (removed with B13), rows and columns, per-display layout and one-time placement. One-time placement was removed with T1. See [arrangement](../Sources/SpacegauchoCore/Arrangement.swift) and `displaysReconnectAndTabKeepsWeightedSlot`.
 - [x] B2 — Atomic slot tracking with bounded complete misses and tab replacement. See [tracker tests](../Tests/SpacegauchoCoreTests/WindowTrackerTests.swift) and `ghosttyReplayPreservesSlot`.
-- [x] B3 — Single-process journal, exclusive session, rollback and retry. See `partialFailureRestoresEarlierMoves`, `relaunchReadsPrivateJournalAndRefusesCorruption` and `simulationAndExclusiveRecovery`.
+- [x] B3 — Single-process journal, exclusive session, rollback and retry. See `partialFailureRestoresEarlierMoves`, `relaunchReadsPrivateJournalAndRefusesCorruption` and `recoveryIsExclusiveAndWaitsForConfirmation`.
 - [x] B4 — Opt-in single-app polling, reflow and six shortcuts. See [manager tests](../Tests/SpacegauchoCoreTests/ManagerTests.swift) and [preview tests](../Tests/SpacegauchoCoreTests/PreviewTests.swift). Native delivery and restoration still need P2.
 
 - [x] B5 — [Preview signing](../README.md#keep-accessibility-permission-across-rebuilds) selects an Apple Development identity. `scripts/test-preview-signing` covers fallback, multiple identities, explicit selection and downgrade protection.
@@ -28,7 +28,7 @@ For each change, add the regression, run the [checks](../AGENTS.md#verification)
 - [x] B11 — `scripts/build-preview` refuses to replace running preview apps and leaves only app bundles in its output. Errors name the selected app. See `failedSnapshotIsCopyableAfterAnotherEvent`.
 - [x] B12 — `scripts/build-preview` signs both apps with hardened runtime. Verified the runtime flag and a permission-check launch on an isolated ad hoc build.
 
-- [ ] B13 — Remove **Simulate**, since the preview shows real windows. Label each display in the diagram with its name and each tile with its app, never with a window title. Do it after T3, which changes the same window. Update the README, which starts with the simulation.
+- [x] B13 — **Simulate** is removed, since the preview shows real windows. The [diagram](../Sources/Spacegaucho/Diagram.swift) labels each display with its name and each tile with its app, never with a window title. See `theDiagramNamesDisplaysAndAppsOnly`.
 - [x] B14 — A window that hung off the bottom of its display gets its full height back on restore. Before, macOS cut it off, its entry never resolved and tiling could not start again. The new order was confirmed on a disposable window. See `aWindowThatHungOffTheBottomIsRestoredWhole`. Confirmation with the preview remains P2.
 - [ ] B15 — A window taller than its display cannot get its full height back, so its entry blocks tiling. Decide with the owner how to let the user accept the frame it has. Never drop the entry silently.
 

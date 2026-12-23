@@ -2,7 +2,7 @@
 
 Spacegaucho Preview is a Swift 6 window manager for macOS 14 and later. It tiles the windows of the apps you include on every display and restores their original frames when you stop. It moves nothing until you confirm the list of apps. Each display has one fixed workspace, and no window is ever hidden.
 
-## Try the simulation
+## Build and open
 
 Use the macOS Command Line Tools with Swift 6. From the repository root, run
 
@@ -11,7 +11,7 @@ scripts/build-preview
 open ".build/preview/Spacegaucho Preview.app"
 ```
 
-Click **Simulate** to see three synthetic windows. Switch between **Dwindle**, **Columns** and **Rows** or adjust the gap to see the layout change. No Accessibility permission is needed for simulation. Both locally signed apps stay in `.build/preview`. Quit both before rebuilding. The build script stops if either is running. Use `scripts/rebuild-and-open` to rebuild and open both. Leave its terminal open and press Ctrl-C to restore any tiled windows and quit both apps. Nothing is installed or restarted.
+It needs [Accessibility access](#test-real-windows) to see windows. The diagram then shows each display with its name and which app goes where. Switch between **Dwindle**, **Columns** and **Rows** or adjust the gap to see it change. Nothing moves until you start tiling. Both locally signed apps stay in `.build/preview`. Quit both before rebuilding. The build script stops if either is running. Use `scripts/rebuild-and-open` to rebuild and open both. Leave its terminal open and press Ctrl-C to restore any tiled windows and quit both apps. Nothing is installed or restarted.
 
 ## Settings
 

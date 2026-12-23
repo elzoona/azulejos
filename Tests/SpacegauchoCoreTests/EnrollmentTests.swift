@@ -440,3 +440,16 @@ func settingsOfEarlierPreviewsStillLoad(_ text: String, _ expected: SavedSetting
   try file.save(expected)
   #expect(try file.load() == expected)
 }
+
+@MainActor
+@Test func theDiagramNamesDisplaysAndAppsOnly() async throws {
+  let session = try Session()
+  await session.manager.preview()?.value
+  let tiles = session.manager.tiles
+  #expect(tiles.map(\.app).sorted() == ["Mail", "Mail", "Notes", "Notes", "Tool", "Tool"])
+  #expect(tiles.map(\.frame) == session.manager.session.plan.map(\.target))
+  let diagram = Diagram(
+    displays: [Display(id: 1, area: .zero), Display(id: 2, area: .zero)], names: [1: "Built-in"],
+    tiles: [.init(display: 1, frame: .zero, app: "Mail")])
+  #expect(diagram.summary == "Built-in: Mail. Display: no windows")
+}

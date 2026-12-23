@@ -51,7 +51,6 @@ final class Manager: ObservableObject {
   @Published var pending = RecoveryRecord()
   @Published var confirmed = false
   @Published private(set) var automatic = false
-  @Published private(set) var simulated = false
   /// Failed passes in a row of each app that fails now.
   private var failing: [ProcessIdentity: Int] = [:]
   private var loop: ObservationLoop?
@@ -322,7 +321,7 @@ final class Manager: ObservableObject {
     saveSettings()
     confirmed = false
     if automatic { return loop?.receive(.apps) ?? () }
-    guard hasPreview, !simulated else { return }
+    guard hasPreview else { return }
     // An app that was excluded so far has not been read yet.
     if Set(included).isSubset(of: previewed) { replan() } else { preview() }
   }
@@ -333,6 +332,14 @@ final class Manager: ObservableObject {
       !unreadable.contains(process)
     else { return nil }
     return session.tracker.slots.count { $0.process == process && $0.binding != nil }
+  }
+
+  /// The planned tiles for the diagram, by the name of their app.
+  var tiles: [Diagram.Tile] {
+    let names = Dictionary(apps.map { ($0.process, $0.name) }) { first, _ in first }
+    return session.plan.map {
+      Diagram.Tile(display: $0.display, frame: $0.target, app: names[$0.process] ?? "App")
+    }
   }
 
   // MARK: Preview
@@ -348,17 +355,14 @@ final class Manager: ObservableObject {
     confirmed = false
     displays = []
     hasPreview = false
-    simulated = false
     message = "Preview to see which windows would be tiled."
   }
 
   /// Arrange what the preview read, without the apps that were excluded since.
   private func replan() {
     let included = Set(included)
-    if !simulated {
-      evidence.removeAll { !included.contains($0.process) }
-      unreadable.formIntersection(included)
-    }
+    evidence.removeAll { !included.contains($0.process) }
+    unreadable.formIntersection(included)
     do {
       session = try Automatic(
         previewing: evidence.map { ($0.process, $0.evidence) }, displays: displays,
@@ -368,26 +372,6 @@ final class Manager: ObservableObject {
       hasPreview = false
       message = "Could not get a complete snapshot. Open Log for details."
     }
-  }
-
-  /// Show the layout with synthetic windows. Reads no app.
-  func simulate() {
-    guard !busy, pending.isEmpty, !blocked else { return }
-    reset()
-    activity.record("Simulation requested")
-    let frame = CGRect(x: 40, y: 60, width: 500, height: 400)
-    evidence = (UInt32(1)...3).map { id in
-      let window = WindowSample(id: id, frame: frame.offsetBy(dx: CGFloat(id) * 40, dy: 0))
-      return (
-        ProcessIdentity(pid: -Int32(id), launchedAt: 0),
-        .complete(windows: [window], focused: nil, allowsTabReplacement: false)
-      )
-    }
-    displays = screens()
-    simulated = true
-    hasPreview = true
-    message = "Simulation only. Preview to see real windows."
-    replan()
   }
 
   /// Read the included apps and show where their windows would go. Moves nothing.
@@ -552,7 +536,7 @@ final class Manager: ObservableObject {
 
 extension Manager {
   var canStart: Bool {
-    !busy && !blocked && !automatic && pending.isEmpty && hasPreview && !simulated && confirmed
+    !busy && !blocked && !automatic && pending.isEmpty && hasPreview && confirmed
       && !included.isEmpty && previewed == Set(included)
   }
 

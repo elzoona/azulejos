@@ -127,7 +127,8 @@ struct Panel: View {
         }
       }
       Preferences(model: model)
-      Diagram(model: model).frame(height: 132)
+      Diagram(displays: model.displays, names: Desktop.displayNames(), tiles: model.tiles)
+        .frame(height: 220)
       Text(model.message).font(.callout).foregroundStyle(.secondary)
       if model.automatic {
         CommandBar(model: model)
@@ -156,15 +157,14 @@ struct Panel: View {
         ).font(.callout).fixedSize(horizontal: false, vertical: true)
         HStack {
           Toggle("Other window managers are off", isOn: $model.confirmed)
-            .disabled(!model.hasPreview || model.simulated)
+            .disabled(!model.hasPreview)
           Spacer()
-          Button("Simulate") { model.simulate() }
           Button("Preview") { model.preview() }.keyboardShortcut("p")
           Button("Start automatic tiling") { model.startAutomatic() }
             .disabled(!model.canStart).buttonStyle(.borderedProminent)
         }.disabled(model.busy || model.blocked)
       }
-    }.padding(22).frame(minWidth: 640, minHeight: 600)
+    }.padding(22).frame(minWidth: 640, minHeight: 690)
       .onDisappear { dismissWindow(id: "activity") }
       .onAppear { if !model.blocked && model.pending.isEmpty { model.preview() } }
   }
@@ -207,36 +207,6 @@ struct AppList: View {
     case nil: ""
     case 1: "1 window"
     case let count?: "\(count) windows"
-    }
-  }
-}
-
-struct Diagram: View {
-  @ObservedObject var model: Manager
-  var body: some View {
-    let displays = model.displays
-    let plan = model.session.plan
-    Canvas { context, size in
-      let bounds = displays.reduce(CGRect.null) { $0.union($1.area) }
-      guard !bounds.isNull else { return }
-      let scale = min(size.width / bounds.width, size.height / bounds.height)
-      func project(_ area: CGRect) -> CGRect {
-        CGRect(
-          x: (area.midX - bounds.midX) * scale + size.width / 2 - area.width * scale / 2,
-          y: (area.midY - bounds.midY) * scale + size.height / 2 - area.height * scale / 2,
-          width: area.width * scale, height: area.height * scale)
-      }
-      for display in displays {
-        context.fill(Path(project(display.area)), with: .color(.secondary.opacity(0.18)))
-      }
-      for tile in plan {
-        let rect = project(tile.target)
-        context.fill(
-          Path(roundedRect: rect.insetBy(dx: 1, dy: 1), cornerRadius: 4), with: .color(.accentColor)
-        )
-        context.draw(
-          Text("\(tile.slot)").foregroundColor(.white), at: CGPoint(x: rect.midX, y: rect.midY))
-      }
     }
   }
 }

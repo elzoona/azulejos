@@ -7,7 +7,7 @@ import os
 @testable import Spacegaucho
 
 @MainActor
-@Test func simulationAndExclusiveRecovery() async throws {
+@Test func recoveryIsExclusiveAndWaitsForConfirmation() async throws {
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: folder) }
   let journal = FileJournal(directory: folder)
@@ -22,14 +22,6 @@ import os
     let manager = Manager(
       folder: folder, keyboard: FakeKeyboard(), running: { [] }, screens: { Screen().displays })
     #expect(!manager.blocked)
-    manager.simulate()
-    #expect(manager.hasPreview)
-    #expect(manager.plan.count == 3)
-    manager.confirmed = true
-    #expect(!manager.canStart)
-    manager.startAutomatic()
-    #expect(!manager.busy)
-    #expect(try journal.load().isEmpty)
     try journal.save(session)
     let duplicate = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
     #expect(duplicate.blocked)
