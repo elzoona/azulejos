@@ -2,8 +2,8 @@
 .build/
 DerivedData/
 *.xcuserstate
-target/
-/dist/
+/reference/rust/target/
+/reference/rust/dist/
 /website/dist/
 /website/worker.ts
 /website/node_modules/
@@ -12,5 +12,5 @@ target/
 *.p12
 *.provisionprofile
 /scratchpad/
-/captures
+/reference/rust/captures/
 /.amp/portals/*

@@ -1,19 +1,44 @@
-# Spacegaucho contributor guide
+# Working on Spacegaucho
 
-Spacegaucho is an independent macOS project. Build new behavior in Swift at the repository root. The working Rust/Rune app lives in reference/rust and has its own contributor guide. Use its regression cases to understand macOS behavior. Keep the Swift package independent of Cargo, Rune and the reference tree.
+Build the macOS window manager in Swift 6 at the repository root. Target macOS 14 or later. The Swift preview and the installed Rust/Rune app have separate builds, identities and recovery state. Keep the Swift package independent of Cargo, Rune and the reference tree.
 
-## Development
+## Start here
 
-- Use Swift 6 and target macOS 14 or newer. Keep SpacegauchoCore deterministic. Pass observations and time as values so tests can reproduce failures.
-- Keep AppKit and SwiftUI on the main actor. Perform synchronous Accessibility work off the main thread. Keep native handles on their owning threads and outside persisted state. Native callbacks request observation.
-- Put regression tests in Tests/SpacegauchoCoreTests and synthetic inputs in Tests/Fixtures. Run scripts/test for quick checks and scripts/check on a Mac before merging. Use scripts/check --no-web to skip website checks. Report local checks in the PR.
-- Keep README.md and docs in sync with behavior. The website and changelog still cover the existing Rust application.
-- Preserve the reference app's build and unmodified behavior unless explicitly changing it. Run its scripts/check from reference/rust for Rust changes. Root builds must never install or restart the reference app.
+1. Read [the roadmap](docs/roadmap.md), [architecture](docs/architecture.md) and [preview instructions](README.md). Check `git status --short` and inspect relevant staged, unstaged and untracked work. Preserve unrelated edits. The checkout may be ahead of the docs.
+2. Follow the user's scope. For open-ended development, pick the first ready unchecked roadmap item. Check its prerequisites, existing tests and current behavior before writing code. If it is already implemented, verify it and update its evidence.
+3. Reproduce a bug with a deterministic test or write a scenario for the new behavior. Implement the smallest complete change, including failure handling. Update docs and the roadmap in the same change.
+4. Report what changed, commands and results, skipped checks and remaining risks. Leave a next task ID and any blocker in the roadmap for unfinished work.
+
+## Where changes belong
+
+| Location | Responsibility |
+| --- | --- |
+| `Sources/SpacegauchoCore/WindowTracker.swift` | Atomic observations, process identity, logical slots and tab replacement |
+| `Sources/SpacegauchoCore/{Layout,Automatic}.swift` | Display geometry, placement, focus intent and reflow |
+| `Sources/SpacegauchoCore/{Recovery,FileJournal}.swift` | Move coordination, backend and journal interfaces, durable file adapter |
+| `Sources/Spacegaucho/` | AppKit lifecycle, SwiftUI, manager, Accessibility (AX) and global shortcuts |
+| `Tests/SpacegauchoCoreTests/`, `Tests/Fixtures/` | Swift Testing scenarios, fakes and synthetic replays |
+| `Tools/TestWindows.swift`, `scripts/build-preview` | Disposable test app and local preview bundles |
+
+Use [reported Rust regressions](reference/rust/src/app/tests/reported/) to understand edge cases. Translate inputs and expected outcomes into independent Swift tests. Preserve reference behavior and builds unless explicitly changing them. For Rust changes, read [its guide](reference/rust/AGENTS.md) and run `scripts/check` from `reference/rust`. Root builds must never install or restart that app. The website describes the Rust release until cutover.
 
 ## Window safety
 
-- Logical slots own layout, workspace, ordering and focus intent. Physical window IDs can change with native tabs. Preserve slots through ambiguous evidence for a bounded settle period. Only repeated complete observations can prove a missing binding should retire.
-- Accept each observation atomically. Never treat timeouts, omitted apps or incomplete lists as evidence of closure.
-- Persist original frames durably before parking. Remove recovery entries only after restoration is confirmed and persistence succeeds. Favor restoration on pause, shutdown and failures. Preserve existing state paths and schemas until migration and recovery tests cover the change.
-- Prefer deterministic tests. Isolate live test state and use disposable windows only. Disable other window managers before applying frames. Never run the gauntlet or disable Dock shortcuts on an active desk Mac.
-- Never expose titles, document paths or native handles in diagnostics, fixtures, snapshots, UI or control responses. Keep the core free of telemetry and network access. Never require disabling SIP.
+- Keep core decisions deterministic. Supply observations, time and outcomes as values. Inject backends and journals. Keep AppKit and SwiftUI on the main actor and synchronous AX work off the main thread. Native handles stay on their owning threads, outside persisted state. Callbacks request a fresh observation.
+- Logical slots own layout, workspace, order and focus intent. A native tab can change physical IDs. Preserve ambiguous slots for a bounded settle period. Accept a batch atomically. Only repeated complete observations prove absence. Timeouts, omitted apps and incomplete lists never count as closure. Handle confirmed process exit separately.
+- Revalidate identity, displays and frames before writes. Save originals durably before moving or parking. Preserve the first original across reflows. Confirm effects by readback. On pause, quit or failure prioritize restoration. Retire restored entries only after confirmation and successful persistence. Block new moves on unresolved recovery. Never discard a journal to unblock a test.
+- Preserve state paths and schemas until migration and recovery tests cover the change. Never use installed app state for development. Never expose titles, document paths or native handles in diagnostics, fixtures, snapshots, UI or control responses. Keep telemetry and networking out of the core. Never require disabling SIP.
+
+## Verification
+
+Run from the root on macOS with Swift 6 Command Line Tools.
+
+| Command | Coverage |
+| --- | --- |
+| `scripts/test --filter ghosttyReplayPreservesSlot` | Example focused regression |
+| `scripts/test` | Swift suite with the Command Line Tools macro workaround |
+| `scripts/check --no-web` | Strict formatting, build, Swift tests and staged/unstaged whitespace checks |
+| `scripts/check` | Before merge, also runs website dependency install, audit, build and tests with Bun |
+| `scripts/build-preview` | Builds locally signed bundles in `.build/preview` without installing them |
+
+Report local checks in the PR. A passing unit suite does not establish live AX behavior. For [live testing](README.md#test-real-windows), use isolated state and disposable windows only. First confirm other managers are disabled and parked windows restored. Restore and verify originals before closing test windows. Never run the gauntlet or disable Dock shortcuts on an active desk Mac.
