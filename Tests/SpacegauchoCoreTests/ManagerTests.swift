@@ -329,7 +329,7 @@ func failedMovesUndoOnlyTheirPassAndARestoreCanBeRepeated() async throws {
 
   try #require(await worker.reached() == .tick)
   // A focus command queued during the pass starts the next one without the polling delay.
-  session.keys.action?(.next)
+  session.keys.action?(.focusNext)
   worker.release()
   try #require(await worker.reached() == .tick)
   let tiled = fake.frames

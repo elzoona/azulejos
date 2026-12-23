@@ -24,8 +24,9 @@ The layout and gap are saved in `~/Library/Application Support/Spacegaucho Swift
 | `gap` | 0 to 48 points |
 | `newApps` | Whether apps you did not decide about are tiled. True by default |
 | `included`, `excluded` | Bundle identifiers of the apps you turned on or off |
+| `shortcuts` | The shortcuts you changed, such as `"pin": "control+option+k"`. Empty text turns one off |
 
-Files of earlier previews hold only the first three keys and still load. To edit it, quit the preview first. If the file is invalid, the preview logs an error, uses defaults and leaves the file unchanged. The Rust app's configuration is never read.
+Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. To edit it, quit the preview first. If the file is invalid, the preview logs an error, uses defaults and leaves the file unchanged. The Rust app's configuration is never read.
 
 ## Inspect a failure
 
@@ -55,7 +56,7 @@ With multiple identities, set `SPACEGAUCHO_PREVIEW_IDENTITY` to the 40-character
 
 Start with a few everyday apps whose work is saved.
 
-1. Pause or quit every other window manager, including the installed Spacegaucho. Confirm parked windows have been restored.
+1. Pause or quit every other window manager, including the installed Spacegaucho. Confirm parked windows have been restored. Quit Rectangle in particular. The default shortcuts use the same keys, and macOS can give both apps a key without telling either.
 2. Click **Accessibility…** and allow **Spacegaucho Preview** in System Settings. Add the built app if needed. Reopen it if macOS requires it. For repeated builds, see [preview signing](#keep-accessibility-permission-across-rebuilds).
 3. Click **Include none**, then turn on two or three apps. The list shows how many windows of each will be tiled. Apps that are turned off are never read or moved. **Include none** also turns off **Also tile apps that are opened later**.
 4. Click **Preview** if windows changed since. The diagram shows where they will go.
@@ -74,14 +75,44 @@ You can turn apps on and off while tiling runs. Turning one off restores its win
 
 If you turn off Accessibility access, tiling stops and the original frames stay saved. Allow access again and click **Restore originals**.
 
-The following global shortcuts are active only during automatic tiling. If another app owns a shortcut, the manager releases the whole set and leaves automatic tiling off.
+The menu bar item shows the status and has the main commands. Closing the window keeps tiling running. Use the menu bar item to open it again, to stop or to quit.
+
+### Shortcuts
+
+Shortcuts work only during automatic tiling. Change, clear or reset each one in **Settings → Shortcuts**.
 
 | Shortcut | Action |
 | --- | --- |
-| ⌃⌥⌘← / ⌃⌥⌘→ | Focus the previous or next tiled window, wrapping across apps and displays |
+| ⌃⌥ and an arrow | Move the tile past its neighbor, then to the side of all others, then onto the next display |
+| ⌃⌥⇧ and an arrow | Focus the window that way, also on the next display |
+| ⌃⌥⌘← / ⌃⌥⌘→ | Send the window to the previous or next display. Focus goes with it, the pointer stays |
+| ⌃⌥⌘↑ / ⌃⌥⌘↓ | Focus the previous or next window, first the tiles of all displays, then the floats |
+| ⌃⌥= / ⌃⌥- | Make the tile 50 points larger or smaller |
+| ⌃⌥⌫ | Balance the split |
+| ⌃⌥↩ | Fullscreen Layout on and off. Every tile of the display covers it |
+| ⌃⌥⌘T | Turn the outermost split of the display |
+| ⌃⌥⌘F | Float the window, or tile it again |
+| ⌃⌥⌘P | Pin or unpin the window |
 | ⌃⌥⌘Space | Switch between dwindle, columns and rows. This arranges all windows again |
-| ⌃⌥⌘↑ / ⌃⌥⌘↓ | Increase or decrease the gap by 2 points, from 0 to 48 |
-| ⌃⌥⌘Esc | Stop and restore original frames |
+| ⌃⌥⌘= / ⌃⌥⌘- | Widen or narrow the gap by 2 points, from 0 to 48 |
+| ⌃⌥⌘⎋ | Stop and restore original frames |
+
+Dwindle, columns and rows can also have a shortcut each. They have none by default.
+
+Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so press ⌃⌥⇧0. A shortcut that you need for typing on the current layout, such as ⌥L for @, is not taken. The Shortcuts pane says why a shortcut does not work. The others keep working, and the menu bar item and the window can always stop.
+
+- **Quit Rectangle and other window managers.** macOS can accept a shortcut that another app also has. Then both apps act on it, and neither can tell.
+- macOS may list a shortcut as its own. The pane shows that as a note, and the shortcut may still work. You can turn the one of macOS off in System Settings under **Keyboard → Keyboard Shortcuts**.
+- VoiceOver uses ⌃⌥ by default. Choose other keys for it or here.
+- While a password is typed, macOS can withhold keys from other apps. The menu bar item says so until that ends.
+
+### Floats and pins
+
+A float leaves the layout and stays where you put it, at any size. It belongs to the display its center is on. If that display is disconnected, the float moves to another one and returns later. Otherwise only sending it to another display moves it. A pinned window is a float that shortcuts do not move or tile until you unpin it. macOS has no public way to keep another app's window above all others, so a pinned window can be covered. Floats and pins last until you stop.
+
+### Pointer
+
+Drag the edge of a tile to resize the split. Drop a tile in the middle of another one to swap them, or near one of its sides to put it there. Drop it on another display to move it there. The center of the dragged window decides, not the pointer. Any other move snaps back when you release the button. There is no preview while you drag.
 
 Minimized, hidden and fullscreen windows are not moved when you stop. Their original frames stay saved. Show them and click **Restore originals**. Some apps keep a window after you close it. Its frame stays saved too, so show it again, or quit the app and use **Clear exited apps**. Automatic tiling does not resume at launch.
 

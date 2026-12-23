@@ -19,7 +19,8 @@ import os
       ])
   ])
   do {
-    let manager = Manager(folder: folder, running: { [] }, screens: { Screen().displays })
+    let manager = Manager(
+      folder: folder, keyboard: FakeKeyboard(), running: { [] }, screens: { Screen().displays })
     #expect(!manager.blocked)
     manager.simulate()
     #expect(manager.hasPreview)
@@ -30,11 +31,11 @@ import os
     #expect(!manager.busy)
     #expect(try journal.load().isEmpty)
     try journal.save(session)
-    let duplicate = Manager(folder: folder, running: { [] })
+    let duplicate = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
     #expect(duplicate.blocked)
     withExtendedLifetime(manager) {}
   }
-  let restarted = Manager(folder: folder, running: { [] })
+  let restarted = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
   #expect(!restarted.blocked)
   #expect(restarted.pending == session)
   #expect(!restarted.restoreOnQuit)
@@ -46,24 +47,43 @@ import os
 
 @MainActor
 final class FakeKeys: ShortcutRegistration {
-  var available = false
-  var action: ((Shortcut) -> Void)?
-  func start(_ action: @escaping (Shortcut) -> Void) -> Bool {
-    if available { self.action = action }
-    return available
+  /// macOS refuses these.
+  var refused: Set<Command> = []
+  private(set) var presses: [Command: Press] = [:]
+  private(set) var registrations = 0
+  var action: ((Command) -> Void)?
+  func register(_ presses: [Command: Press], _ action: @escaping (Command) -> Void)
+    -> [Command: ShortcutProblem]
+  {
+    registrations += 1
+    self.presses = presses.filter { !refused.contains($0.key) }
+    self.action = action
+    return presses.filter { refused.contains($0.key) }.mapValues { _ in .refused(code: -9878) }
   }
-  func stop() { action = nil }
+  func stop() {
+    action = nil
+    presses = [:]
+  }
+}
+
+/// An American keyboard, unless a test switches it. Never the one of the Mac that runs the tests.
+@MainActor
+final class FakeKeyboard: KeyboardSource {
+  var keyboard = Keyboard(layout: .american)
+  private(set) var changed: (@MainActor @Sendable () -> Void)?
+  func read() -> Keyboard { keyboard }
+  func watch(_ changed: @escaping @MainActor @Sendable () -> Void) { self.changed = changed }
 }
 
 @MainActor
-@Test func automaticRequiresConsentAndShortcutsAndStopsBeforeFirstTick() async throws {
+@Test func automaticRequiresConsentAndStopsBeforeFirstTick() async throws {
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: folder) }
   let keys = FakeKeys()
   let process = ProcessIdentity(pid: 123, launchedAt: 1)
   let frame = CGRect(x: 0, y: 0, width: 1000, height: 600)
   let manager = Manager(
-    folder: folder, shortcuts: keys,
+    folder: folder, shortcuts: keys, keyboard: FakeKeyboard(), secureInput: { false },
     snapshot: { _ in
       .complete(
         windows: [WindowSample(id: 1, frame: frame)], focused: 1, allowsTabReplacement: true)
@@ -81,20 +101,18 @@ final class FakeKeys: ShortcutRegistration {
   #expect(!manager.automatic)
   manager.confirmed = true
   #expect(manager.canStart)
-  manager.startAutomatic()
-  #expect(!manager.automatic)
-  keys.available = true
+  #expect(keys.registrations == 0)
   manager.startAutomatic()
   #expect(manager.automatic)
   var layouts: [TileLayout] = [manager.layout]
   for _ in 0..<3 {
-    keys.action?(.flip)
+    keys.action?(.nextLayout)
     layouts.append(manager.layout)
   }
   #expect(layouts == [.dwindle, .columns, .rows, .dwindle])
-  for _ in 0..<32 { keys.action?(.increase) }
+  for _ in 0..<32 { keys.action?(.widerGap) }
   #expect(manager.gap == 48)
-  for _ in 0..<32 { keys.action?(.decrease) }
+  for _ in 0..<32 { keys.action?(.narrowerGap) }
   #expect(manager.gap == 0)
   keys.action?(.stop)
   #expect(keys.action == nil)
@@ -104,7 +122,6 @@ final class FakeKeys: ShortcutRegistration {
   #expect(!manager.busy)
   #expect(!manager.automatic)
   #expect(manager.pending.isEmpty)
-  #expect(Set(Shortcut.allCases.map(\.key)).count == Shortcut.allCases.count)
 }
 
 /// Fake windows behind a gate. Each connection blocks its background thread until released, so the
@@ -278,6 +295,7 @@ final class FakeSources: ObservationSources {
 @MainActor
 final class Screen {
   var held = false
+  var secure = false
   var locked = false
   var presence = Presence.running
   var activated: [ProcessIdentity] = []
@@ -298,6 +316,7 @@ final class Screen {
 struct AutomaticSession {
   let manager: Manager
   let keys = FakeKeys()
+  let keyboard = FakeKeyboard()
   let time = ManualTime()
   let sources = FakeSources()
   let desktop = Screen()
@@ -307,13 +326,14 @@ struct AutomaticSession {
   private let worker: Worker
 
   /// Most tests expect the frames of columns.
-  init(_ worker: Worker) async throws {
+  init(_ worker: Worker, refused: Set<Command> = []) async throws {
     self.worker = worker
+    keys.refused = refused
     journal = FileJournal(directory: folder)
-    keys.available = true
     let desktop = desktop
     manager = Manager(
-      folder: folder, shortcuts: keys,
+      folder: folder, shortcuts: keys, keyboard: keyboard,
+      secureInput: { desktop.secure },
       snapshot: { _ in worker.evidence },
       connect: { _, restoring in try worker.connect(restoring: restoring) },
       running: {

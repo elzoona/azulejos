@@ -100,6 +100,13 @@ extension LayoutTree {
     }
   }
 
+  /// Divide every split as `view` shows it, which is this tree without some of its tiles. Those keep
+  /// their share relative to the others.
+  mutating func weigh(like view: LayoutTree, in room: Room) {
+    let cells = view.root.cells(in: room.tightened(for: view.root))
+    root.weigh(like: Dictionary(uniqueKeysWithValues: cells.map { ($0.slot, $0.cell) }))
+  }
+
   /// This tree with room made for windows that refuse to be smaller. Use it for display only: it is
   /// derived again whenever tiles, sizes or the room change.
   ///
@@ -174,6 +181,27 @@ extension Split {
     for (index, extent) in extents.enumerated() {
       children[index].weight = min(max(extent, Child.weights.lowerBound), Child.weights.upperBound)
     }
+  }
+
+  mutating func weigh(like cells: [Int: Cell]) {
+    for index in children.indices {
+      guard case .split(var split) = children[index].node else { continue }
+      split.weigh(like: cells)
+      children[index].node = .split(split)
+    }
+    let parts: [(index: Int, cell: Cell)] = children.enumerated().compactMap { index, child in
+      let shown = child.node.slots.compactMap { cells[$0] }
+      return shown.first.map { first in (index, shown.dropFirst().reduce(first) { $0.union($1) }) }
+    }
+    guard parts.count > 1 else { return }
+    // Without the missing tiles Dwindle may have turned the split.
+    let axis = parts[0].cell.end(axis) <= parts[1].cell.start(axis) ? axis : axis.other
+    let old = parts.reduce(0) { $0 + children[$1.index].weight }
+    let new = parts.reduce(0) { $0 + $1.cell.extent(axis) }
+    guard new > 0 else { return }
+    var extents = children.map { $0.weight * new / old }
+    for part in parts { extents[part.index] = part.cell.extent(axis) }
+    weigh(extents)
   }
 
   // MARK: Dividing

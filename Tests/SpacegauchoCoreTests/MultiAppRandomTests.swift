@@ -16,9 +16,17 @@ private struct Simulation {
   private var exited: Set<ProcessIdentity> = []
   private var nextWindow: UInt32 = 1
   private var nextApp = 1
+  private var lastDisplays: [Display] = []
 
   init(seed: UInt64) {
     dice = Dice(state: seed)
+    // Also displays above and to the left of the main one, and areas that end between points.
+    if seed % 3 == 1 {
+      world.displays[1] = Display(id: 2, area: CGRect(x: -1000, y: -150, width: 1000, height: 900))
+    }
+    if seed % 3 == 2 {
+      world.displays[0] = Display(id: 1, area: CGRect(x: 0, y: 24.5, width: 1199.5, height: 775))
+    }
     displays = world.displays
     for _ in 0..<3 { launch() }
   }
@@ -70,7 +78,7 @@ private struct Simulation {
 
   private mutating func change() throws {
     let process = world.all.randomElement(using: &dice)
-    switch Int.random(in: 0..<20, using: &dice) {
+    switch Int.random(in: 0..<23, using: &dice) {
     case 0:
       if world.apps.count < 6 { launch() }
       log.append("launch")
@@ -128,6 +136,27 @@ private struct Simulation {
       let origin = CGPoint(x: area.minX + CGFloat(id) * 11 + 3, y: area.minY + 5)
       moved(id, in: process, to: CGRect(origin: origin, size: CGSize(width: 405, height: 304)))
       log.append("move \(id)")
+    case 20...22:
+      // The user drags an edge or the whole window.
+      guard let (process, id) = anyWindow(), var frame = world.frame(id) else { return }
+      let isEdge = chance(50)
+      let (x, y) = (
+        CGFloat(Int.random(in: -300...300, using: &dice)),
+        CGFloat(Int.random(in: -200...200, using: &dice))
+      )
+      if isEdge {
+        if chance(50) { frame.origin.x += x }
+        frame.size.width = max(200, frame.width - x)
+        frame.size.height = max(150, frame.height + y)
+      } else {
+        let area = world.displays.randomElement(using: &dice)!.area
+        frame.origin = CGPoint(x: area.midX - frame.width / 2 + x, y: area.midY - 200 + y)
+      }
+      frame = world.window(id)!.answer(to: frame)
+      guard world.displays.contains(where: { $0.area.intersects(frame) }) else { return }
+      moved(id, in: process, to: frame)
+      world.heldAt = world.now + ms(400)
+      log.append("drag \(id) to \(frame)")
     case 15:
       world.layout = TileLayout.allCases.randomElement(using: &dice) ?? .dwindle
       world.gap = CGFloat(Int.random(in: 0...10, using: &dice) * 2)
@@ -152,10 +181,11 @@ private struct Simulation {
 
   /// One pass as the host does it, including one that loses its lease and is discarded.
   private mutating func pass(_ isInterrupted: Bool, all: Bool = false) throws {
+    let isFinal = all
     let managed = managed
     let gone = world.engine.members.union(world.engine.setAside).subtracting(managed)
     let released = gone.filter { world.apps[$0] != nil }
-    let committed = world.engine
+    let floats = world.engine.arrangement.floats
     var left = Int.random(in: 0...3, using: &dice)
     world.lease = PassLease()
     world.beforeMove = { [unowned world] _, _ in
@@ -164,21 +194,34 @@ private struct Simulation {
     }
     // Some of them only, as after an event.
     let reads = managed.filter { _ in all || chance(60) }
-    let steps = chance(15) ? [-1, 1, 2].randomElement(using: &dice)! : 0
+    let commands: [Command] =
+      !isFinal && chance(35)
+      ? (0..<Int.random(in: 1...3, using: &dice)).map { _ in
+        Command.assignable.dropLast().randomElement(using: &dice)!
+      } : []
+    if !commands.isEmpty { log.append("commands \(commands.map(\.word))") }
+    defer { world.heldAt = nil }
     do {
       try world.pass(
         managed, reads: Set(reads),
         exited: gone.union(world.engine.unrestored).filter { world.apps[$0] == nil },
         released: released,
-        steps: steps)
+        commands: commands, isDiscarded: isInterrupted && chance(30))
     } catch is Superseded {
-      let stale = world.engine
-      world.engine = committed
-      world.engine.carry(stale, at: world.now)
       log.append("pass discarded after \(world.writes)")
       return
     }
     log.append("pass read \(reads.map(\.pid)) wrote \(world.writes)")
+    if !isFinal, commands.isEmpty, world.queue.entries.isEmpty, world.displays == lastDisplays {
+      for (slot, float) in floats
+      where float.pending == nil && float == world.engine.arrangement.floats[slot] {
+        let window = world.engine.tracker.slots.first { $0.id == slot }?.lastSeen.id
+        #expect(
+          !world.writes.contains { $0 == window },
+          "Float \(slot) is written without a reason: \(log.suffix(12))")
+      }
+    }
+    lastDisplays = world.displays
     world.check("After \(log.suffix(10).joined(separator: ", "))")
     let writable = world.engine.members.union(released)
     #expect(world.record.sessions.allSatisfy { world.apps[$0.process] != nil })
@@ -204,8 +247,12 @@ private struct Simulation {
       quiet = world.writes.isEmpty ? quiet + 1 : 0
       world.now += .seconds(6)
     }
-    #expect(quiet == 5, "Windows are written without end")
-    let tiled = Set(world.engine.plan.map(\.window.id))
+    #expect(
+      quiet == 5, "Windows are written without end: \(log.suffix(40).joined(separator: "\n"))")
+    let floating = world.engine.tracker.slots.filter {
+      world.engine.arrangement.floats[$0.id] != nil
+    }
+    let tiled = Set(world.engine.plan.map(\.window.id)).union(floating.map(\.lastSeen.id))
     for process in managed where !world.engine.setAside.contains(process) {
       #expect(Set(world.apps[process]!.order).isSubset(of: tiled), "A window has no tile")
     }

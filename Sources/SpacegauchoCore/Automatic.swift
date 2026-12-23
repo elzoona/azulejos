@@ -31,14 +31,17 @@ public struct Automatic: Sendable {
     public var released: Set<ProcessIdentity>
     /// The app that has the keyboard.
     public var frontmost: ProcessIdentity?
-    /// Tiles to move the focus by, negative for previous.
-    public var steps: Int
+    /// What the user asked for, oldest first.
+    public var commands: [CommandQueue.Entry]
+    /// When a mouse button was last seen down. None is down while a pass runs.
+    public var heldAt: Duration?
 
     public init(
       displays: [Display], layout: TileLayout = .dwindle, gap: CGFloat, apps: [ProcessIdentity],
       reads: Set<ProcessIdentity>? = nil, resting: Set<ProcessIdentity> = [],
       exited: Set<ProcessIdentity> = [], released: Set<ProcessIdentity> = [],
-      frontmost: ProcessIdentity? = nil, steps: Int = 0
+      frontmost: ProcessIdentity? = nil, commands: [CommandQueue.Entry] = [],
+      heldAt: Duration? = nil
     ) {
       self.displays = displays
       self.layout = layout
@@ -49,7 +52,8 @@ public struct Automatic: Sendable {
       self.exited = exited
       self.released = released
       self.frontmost = frontmost
-      self.steps = steps
+      self.commands = commands
+      self.heldAt = heldAt
     }
   }
 
@@ -67,6 +71,10 @@ public struct Automatic: Sendable {
     /// The process whose window was raised. The host makes that app active.
     public var focused: ProcessIdentity?
     public var focusFailure: (any Error)?
+    /// What became of each command. One that is missing was not reached.
+    public var outcomes: [UInt64: CommandQueue.Outcome] = [:]
+    /// The window each command was about.
+    public var subjects: [UInt64: Int] = [:]
 
     public init() {}
   }
@@ -95,8 +103,21 @@ public struct Automatic: Sendable {
   private var failedMoves: [ProcessIdentity: (count: Int, error: any Error)] = [:]
   /// Tiles of recently retired windows, kept while a new window in the same place may be waiting.
   private var vacated: [ProcessIdentity: [UInt32: CGRect]] = [:]
-  /// The tile that was raised last, until Accessibility has had time to say so.
-  private var raised: (slot: Int, at: Duration)?
+  /// Where each window was at the end of a pass, or where one of ours put it. A window that is
+  /// elsewhere now was changed by someone else.
+  private var places: [Int: CGRect] = [:]
+  /// What the user did with the pointer, as far as the latest pass knows.
+  private var pointer = Pointer()
+  /// The same from a pass that was discarded, which took the only look at it.
+  private var missed = Pointer()
+
+  struct Pointer: Sendable {
+    var gesture: Gesture?
+    /// Where the user left floats.
+    var floats: [Int: CGRect] = [:]
+  }
+  /// The window that was raised last, until Accessibility has had time to say so.
+  private(set) var raised: (slot: Int, at: Duration)?
 
   public init() {}
 
@@ -138,6 +159,8 @@ public struct Automatic: Sendable {
     failedMoves = stale.failedMoves
     vacated = stale.vacated
     raised = stale.raised
+    places = stale.places
+    missed = stale.pointer
   }
 
   private mutating func arrange(_ request: Request, focused: Int? = nil) {
@@ -145,6 +168,17 @@ public struct Automatic: Sendable {
       tracker.slots, displays: request.displays, layout: request.layout, gap: request.gap,
       focused: focused)
     plan = arrangement.plan(tracker.slots)
+  }
+
+  mutating func arrange(_ pass: Pass) {
+    arrange(pass.request, focused: pass.wanted ?? pass.focused)
+  }
+
+  /// Change the arrangement as the user asked, and plan again if that did anything.
+  mutating func edit<Result>(_ change: (inout Arrangement) -> Result) -> Result {
+    let result = change(&arrangement)
+    plan = arrangement.plan(tracker.slots)
+    return result
   }
 
   private mutating func forget(_ process: ProcessIdentity) {
@@ -174,8 +208,9 @@ public struct Automatic: Sendable {
 // MARK: One pass
 
 /// What a pass holds until it ends. Connections never outlive it.
-private struct Pass {
-  let request: Automatic.Request
+struct Pass {
+  /// Layout commands change it as they are carried out.
+  var request: Automatic.Request
   let open: Automatic.Open
   let journal: CheckedJournal
   let lease: PassLease
@@ -184,6 +219,12 @@ private struct Pass {
   var connections: [ProcessIdentity: (raw: any WindowConnection, leased: LeasedBackend)] = [:]
   /// The focused window of the app that has the keyboard.
   var focused: Int?
+  /// The window that commands gave focus to. It is raised once everything is in place.
+  var wanted: Int?
+  /// What the reads found since it was last followed: windows that changed after a mouse button was
+  /// seen down, and floats that are elsewhere.
+  var gestures: [Gesture] = []
+  var floats: [Int: CGRect] = [:]
 
   mutating func save(_ changed: RecoveryRecord) throws {
     guard changed != record else { return }
@@ -193,7 +234,7 @@ private struct Pass {
 }
 
 /// Tells a failure of the journal from one of an app.
-private struct CheckedJournal: Journal {
+struct CheckedJournal: Journal {
   let base: any Journal
   func load() throws -> RecoveryRecord {
     do { return try base.load() } catch { throw JournalError(underlying: error) }
@@ -231,6 +272,7 @@ extension Automatic {
     guard pass.record.sessions.allSatisfy({ owned.contains($0.process) }) else {
       throw MoveError.pending
     }
+    pointer = Pointer()
     if request.displays != displays { answers.clear() }
     displays = request.displays
 
@@ -253,15 +295,70 @@ extension Automatic {
     for process in apps where request.reads.contains(process) {
       try read(process, &pass, &report)
     }
+    // A newer look at a window counts more than the one that was discarded.
+    pass.floats.merge(missed.floats) { new, _ in new }
+    if pass.gestures.isEmpty, let gesture = missed.gesture { pass.gestures = [gesture] }
+    missed = Pointer()
+    follow(&pass)
+    try carryOut(&pass, &report)
     try write(&pass, &report)
-    if request.steps != 0 {
+    if let wanted = pass.wanted {
       let known = report.read
-      try moveFocus(&pass, &report)
+      try raise(wanted, &pass, &report)
       // Another app was read for it, which can show changes there.
       if report.read != known { try write(&pass, &report) }
     }
     answers.keep(tracker.slots.map(\.id))
     if let raised, !tracker.slots.contains(where: { $0.id == raised.slot }) { self.raised = nil }
+    let seen = tracker.slots.filter { pass.connections[$0.process] != nil && $0.binding != nil }
+    places = places.filter { slot, _ in tracker.slots.contains { $0.id == slot } }
+    for slot in seen { places[slot.id] = slot.lastSeen.frame }
+  }
+
+  // MARK: Pointer
+
+  /// Whether a window that is not where it was left may have been changed by the user. The button
+  /// was down after our last write, so this is no answer of the app to that, and only just now.
+  private func isHeld(_ slot: Int, _ pass: Pass, now: Duration) -> Bool {
+    // macOS moves windows when the displays change.
+    guard let heldAt = pass.request.heldAt, now - heldAt <= Gesture.memory,
+      arrangement.isCurrent(pass.request.displays)
+    else { return false }
+    return answers.writtenAt(slot).map { $0 < heldAt } ?? true
+  }
+
+  /// Arrange again after reads, with what the user did to windows in the meantime.
+  private mutating func follow(_ pass: inout Pass) {
+    var gesture: Gesture?
+    if arrangement.isCurrent(pass.request.displays) {
+      for (slot, frame) in pass.floats { arrangement.moveFloat(slot, to: frame) }
+      pointer.floats.merge(pass.floats) { _, new in new }
+      // One window can be dragged at a time. If others changed too, focus tells which it was.
+      gesture =
+        pass.gestures.count == 1
+        ? pass.gestures.first : pass.gestures.first { $0.slot == pass.focused }
+      pointer.gesture = gesture ?? pointer.gesture
+    } else {
+      pointer = Pointer()
+    }
+    (pass.gestures, pass.floats) = ([], [:])
+    arrange(pass)
+    if let gesture { apply(gesture) }
+  }
+
+  /// A dragged edge moves the split there. A tile dropped on another one, or on another display,
+  /// goes there. Anything else changes nothing, and the window is put back into its tile.
+  private mutating func apply(_ gesture: Gesture) {
+    guard let tile = plan.first(where: { $0.slot == gesture.slot }) else { return }
+    _ = edit { arrangement in
+      switch gesture.kind {
+      case .moved: arrangement.drop(gesture.slot, at: gesture.after)
+      case .resized:
+        arrangement.resize(tile.display) {
+          $0.resize(gesture.slot, to: gesture.applied(to: tile.target), in: $1)
+        }
+      }
+    }
   }
 
   /// Rethrow what no process can be managed after. Anything else concerns one process.
@@ -275,7 +372,7 @@ extension Automatic {
   // MARK: Reading
 
   @discardableResult
-  private mutating func read(
+  mutating func read(
     _ process: ProcessIdentity, _ pass: inout Pass, _ report: inout Report
   ) throws -> Bool {
     guard pass.connections[process] == nil else { return true }
@@ -336,12 +433,24 @@ extension Automatic {
 
     for slot in after {
       guard let window = slot.binding else { continue }
+      if process == pass.request.frontmost, window.id == evidence.focused {
+        pass.focused = slot.id
+      }
+      if let place = places[slot.id], place != window.frame {
+        if arrangement.floats[slot.id] != nil {
+          pass.floats[slot.id] = window.frame
+          continue
+        }
+        if isHeld(slot.id, pass, now: read.upperBound),
+          let gesture = Gesture(slot: slot.id, from: place, to: window.frame)
+        {
+          pass.gestures.append(gesture)
+          continue
+        }
+      }
       // Some apps answer a resize late.
       if let target = answers.saw(slot.id, at: window.frame, now: read.upperBound) {
         _ = arrangement.learn(slot.id, asked: target, got: window.frame)
-      }
-      if process == pass.request.frontmost, window.id == evidence.focused {
-        pass.focused = slot.id
       }
     }
   }
@@ -403,9 +512,9 @@ extension Automatic {
         report.setAside[process] = failed.error
       }
       try pass.lease.check()
-      arrange(pass.request, focused: pass.focused)
+      arrange(pass)
       let now = pass.time()
-      let due = plan.filter { item in
+      let due = (plan + arrangement.strays(tracker.slots)).filter { item in
         !pass.request.resting.contains(item.process) && report.failures[item.process] == nil
           && answers.wants(item.target, for: item.slot, at: item.window.frame, now: now)
       }
@@ -416,6 +525,7 @@ extension Automatic {
         for process in pass.request.apps where unread.contains(process) {
           try read(process, &pass, &report)
         }
+        follow(&pass)
         continue
       }
       for process in pass.request.apps {
@@ -440,7 +550,12 @@ extension Automatic {
         continuing: pass.record, connect: { _ in backend }, journal: pass.journal,
         lease: pass.lease)
     }
-    for (window, frame) in backend.frames { tracker.moved(window, of: process, to: frame) }
+    for (window, frame) in backend.frames {
+      tracker.moved(window, of: process, to: frame)
+      for slot in tracker.slots where slot.process == process && slot.lastSeen.id == window {
+        places[slot.id] = frame
+      }
+    }
     pass.record = try pass.journal.load()
     if backend.moves > moves { report.wrote.insert(process) }
     switch outcome {
@@ -452,6 +567,7 @@ extension Automatic {
           item.slot, item.target, got: result.frame, again: isClipped(item, result.frame),
           now: now)
         _ = arrangement.learn(item.slot, asked: item.target, got: result.frame)
+        if !answers.isUnsettled(item.slot) { arrangement.settleFloat(item.slot) }
       }
     case .failure(let error):
       try Self.check(error, pass.lease)
@@ -496,46 +612,38 @@ extension Automatic {
 
   // MARK: Focus
 
-  /// Raise the next tile in display and tree order. Tiles of apps that do not answer are skipped.
-  private mutating func moveFocus(_ pass: inout Pass, _ report: inout Report) throws {
-    let recent = raised.flatMap { pass.time() - $0.at < Self.focusDelay ? $0.slot : nil }
-    // While that app does not answer, its last focused tile counts.
-    let frontmost = pass.request.frontmost
-    let isSilent = frontmost.map { pass.connections[$0] == nil } ?? false
-    let last = arrangement.recency.first { slot in
-      isSilent && tracker.slots.contains { $0.id == slot && $0.process == frontmost }
-    }
-    let current = recent ?? pass.focused ?? last
-    let steps = pass.request.steps
-    while true {
-      let tiles = plan.filter { item in
-        item.slot == current
-          || !pass.request.resting.contains(item.process) && report.failures[item.process] == nil
-      }
-      guard !tiles.isEmpty else { return }
-      let index: Int
-      if let start = tiles.firstIndex(where: { $0.slot == current }) {
-        index = ((start + steps) % tiles.count + tiles.count) % tiles.count
-      } else {
-        index = steps < 0 ? tiles.count - 1 : 0
-      }
-      let item = tiles[index]
-      guard try read(item.process, &pass, &report) else {
-        // The next tile that way takes its place.
-        guard item.slot != current else { return }
-        continue
-      }
-      guard let connection = pass.connections[item.process]?.raw else { return }
-      try pass.lease.check()
-      // The layout is in place, so a refused focus change does not undo it.
-      do { try connection.raise(item.window.id) } catch {
-        report.focusFailure = error
-        return
-      }
-      report.focused = item.process
-      raised = (item.slot, pass.time())
-      arrangement.focus(on: item.slot)
+  /// Raise a window. The layout is in place, so a refused focus change does not undo it.
+  private mutating func raise(_ slot: Int, _ pass: inout Pass, _ report: inout Report) throws {
+    guard let process = tracker.slots.first(where: { $0.id == slot })?.process,
+      try read(process, &pass, &report),
+      let window = tracker.slots.first(where: { $0.id == slot })?.binding,
+      let connection = pass.connections[process]?.raw
+    else { return }
+    try pass.lease.check()
+    do { try connection.raise(window.id) } catch {
+      report.focusFailure = error
       return
+    }
+    report.focused = process
+    raised = (slot, pass.time())
+  }
+
+  /// The window that commands are about. While shortcuts are pressed quickly it is the one raised
+  /// last, unless the user has clicked since. While the app that has the keyboard does not answer,
+  /// its last focused window counts.
+  func current(_ pass: Pass) -> Int? {
+    if let wanted = pass.wanted { return wanted }
+    if let raised, pass.time() - raised.at < Self.focusDelay,
+      pass.request.heldAt.map({ $0 < raised.at }) ?? true
+    {
+      return raised.slot
+    }
+    if let focused = pass.focused { return focused }
+    guard let frontmost = pass.request.frontmost, pass.connections[frontmost] == nil else {
+      return nil
+    }
+    return arrangement.recency.first { slot in
+      tracker.slots.contains { $0.id == slot && $0.process == frontmost }
     }
   }
 }

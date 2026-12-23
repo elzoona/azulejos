@@ -44,6 +44,10 @@ final class World: Journal, @unchecked Sendable {
   var gap: CGFloat = 8
   var frontmost: ProcessIdentity?
   var lease = PassLease()
+  /// As the host keeps it, across passes that are discarded.
+  var queue = CommandQueue()
+  /// When a mouse button was last seen down.
+  var heldAt: Duration?
   /// Processes that the session may write or restore now.
   var allowed: Set<ProcessIdentity> = []
   /// Runs before every write.
@@ -81,25 +85,55 @@ final class World: Journal, @unchecked Sendable {
   /// The apps by PID, which is the order in which they are managed.
   var all: [ProcessIdentity] { apps.keys.sorted { $0.pid < $1.pid } }
 
-  /// One pass, 500 ms after the last one.
+  /// One pass, 500 ms after the last one. `isDiscarded` if the host finds afterwards that it no
+  /// longer counts. It throws then, like one that lost its lease.
   @discardableResult
   func pass(
     _ managed: [ProcessIdentity]? = nil, reads due: Set<ProcessIdentity>? = nil,
     resting: Set<ProcessIdentity> = [], exited: Set<ProcessIdentity> = [],
-    released: Set<ProcessIdentity> = [], steps: Int = 0
+    released: Set<ProcessIdentity> = [], commands: [Command] = [],
+    isDiscarded: Bool = false
   ) throws -> Automatic.Report {
     now += ms(500)
     let managed = managed ?? all
     allowed = Set(managed).union(released)
     (writes, reads, raised) = ([], [], [])
+    for command in commands { queue.add(command) }
+    let committed = engine
     var report = Automatic.Report()
+    do {
+      try run(managed, due, resting, exited, released, &report)
+      if isDiscarded { throw Superseded() }
+    } catch is Superseded {
+      _ = queue.settle(report, isDiscarded: true, at: now)
+      let stale = engine
+      engine = committed
+      engine.carry(stale, at: now)
+      throw Superseded()
+    }
+    for entry in queue.entries {
+      guard let outcome = report.outcomes[entry.id], outcome != .waiting else { continue }
+      var settings = LayoutSettings(layout: layout, gap: gap)
+      settings.apply(entry.command)
+      (layout, gap) = (settings.layout, settings.gap)
+    }
+    expired += queue.settle(report, isDiscarded: false, at: now)
+    return report
+  }
+  private(set) var expired: [Command] = []
+
+  private func run(
+    _ managed: [ProcessIdentity], _ due: Set<ProcessIdentity>?, _ resting: Set<ProcessIdentity>,
+    _ exited: Set<ProcessIdentity>, _ released: Set<ProcessIdentity>,
+    _ report: inout Automatic.Report
+  ) throws {
     try engine.run(
       .init(
         displays: displays, layout: layout, gap: gap, apps: managed, reads: due, resting: resting,
-        exited: exited, released: released, frontmost: frontmost, steps: steps),
+        exited: exited, released: released, frontmost: frontmost,
+        commands: queue.entries, heldAt: heldAt),
       journal: self, lease: lease, time: { self.now }, report: &report,
       open: { process, restoring in try self.connect(process) })
-    return report
   }
 
   /// Passes until nothing is written any more.
@@ -192,10 +226,17 @@ final class World: Journal, @unchecked Sendable {
     #expect(
       engine.order.sorted() == slots.map(\.id).sorted(), label, sourceLocation: sourceLocation)
     #expect(Set(plan.map(\.slot)).count == plan.count, label, sourceLocation: sourceLocation)
+    let arrangement = engine.arrangement
+    #expect(
+      Set(plan.map(\.slot)).isDisjoint(with: arrangement.floats.keys), "A float has a tile",
+      sourceLocation: sourceLocation)
+    #expect(Set(arrangement.recency).isSubset(of: slots.map(\.id)), label)
+    let stacked = Set(displays.map(\.id).filter { arrangement.view($0).isFullscreen })
     for (index, tile) in plan.enumerated() {
       let area = displays.first { $0.id == tile.display }?.area
       #expect(area?.contains(tile.target.origin) == true, label, sourceLocation: sourceLocation)
-      for other in plan[(index + 1)...] where other.display == tile.display {
+      for other in plan[(index + 1)...]
+      where other.display == tile.display && !stacked.contains(tile.display) {
         let shared = tile.target.intersection(other.target)
         #expect(shared.isNull || shared.isEmpty, "Tiles overlap", sourceLocation: sourceLocation)
       }
@@ -212,7 +253,8 @@ final class World: Journal, @unchecked Sendable {
 }
 
 extension World.Window {
-  fileprivate func answer(to frame: CGRect) -> CGRect {
+  /// What the app makes of a frame.
+  func answer(to frame: CGRect) -> CGRect {
     var size = frame.size
     if let grid {
       size.width = (size.width / grid.width).rounded(.up) * grid.width

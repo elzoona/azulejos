@@ -45,7 +45,7 @@ func burstsAndDelayedResultsRunOnePassAtATime() async throws {
     session.send(.changed)
     session.time.advance(by: ms(10))
   }
-  session.keys.action?(.flip)
+  session.keys.action?(.nextLayout)
   session.manager.restore()
   #expect(worker.steps == [.tick])
   worker.release()
@@ -175,7 +175,7 @@ func sleepSuspendsPassesUntilAFreshReadAfterWake() async throws {
   session.send(.sleep)
   #expect(!session.time.armed)
   session.send(.changed)
-  session.keys.action?(.flip)
+  session.keys.action?(.nextLayout)
   let reads = session.desktop.reads
   session.time.advance(by: .seconds(3600))
   #expect(session.desktop.reads == reads)
@@ -259,7 +259,7 @@ func permissionLossEndsTheSessionAndKeepsOriginals(_ loss: PermissionLoss) async
   let error = try #require(disabled)
   #expect(error.isPermissionLoss)
 
-  session.keys.action?(.flip)
+  session.keys.action?(.nextLayout)
   try #require(await worker.reached() == .tick)
   switch loss {
   case .untrusted: worker.failConnect = AccessError.denied
@@ -382,7 +382,7 @@ func unsettledReadsAreRetriedMoreAndMoreRarely(movedDuringRead: Bool) async thro
     let steps = worker.steps.count
     // Neither events nor shortcuts bring the retry forward.
     for _ in 0..<20 { session.send(.app(fakeApp)) }
-    session.keys.action?(.increase)
+    session.keys.action?(.widerGap)
     session.time.advance(by: ms(delay - 1))
     _ = await session.time.idle()
     #expect(worker.steps.count == steps)
@@ -411,7 +411,7 @@ func focusSurvivesARetryAndItsRefusalDoesNotEndTheSession() async throws {
   defer { session.remove() }
   try await session.tileOnce(worker)
   worker.failConnect = AccessError.incomplete("Read")
-  session.keys.action?(.next)
+  session.keys.action?(.focusNext)
   try #require(await worker.reached() == .tick)
   worker.release()
   _ = await session.time.idle()
@@ -423,7 +423,7 @@ func focusSurvivesARetryAndItsRefusalDoesNotEndTheSession() async throws {
   #expect(worker.raised == [3])
 
   worker.failRaise = AccessError.incomplete("Raise")
-  session.keys.action?(.previous)
+  session.keys.action?(.focusPrevious)
   try #require(await worker.reached() == .tick)
   worker.release()
   _ = await session.time.idle()
@@ -503,7 +503,7 @@ func settingsChangesDoNotWaitForTheFallback() async throws {
   try #require(await worker.reached() == .tick)
   worker.release()
   _ = await session.time.idle()
-  session.keys.action?(.increase)
+  session.keys.action?(.widerGap)
   #expect(session.time.armed)
   session.keys.action?(.stop)
   try await session.expectRestored(worker)

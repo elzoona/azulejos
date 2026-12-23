@@ -47,8 +47,6 @@ struct SerialWorker: Sendable {
 final class ObservationLoop {
   /// What the user wants at the start of a pass.
   struct Request: Sendable {
-    let layout: TileLayout
-    let gap: CGFloat
     /// The running apps to tile.
     let apps: [ProcessIdentity]
     let frontmost: ProcessIdentity?
@@ -57,12 +55,16 @@ final class ObservationLoop {
   struct Update {
     let engine: Automatic
     let displays: [Display]
-    let request: Request
+    let settings: LayoutSettings
     let report: Automatic.Report
     /// How often each app that failed in this pass has now failed in a row.
     let failures: [ProcessIdentity: Int]
     /// Whether tiles were written or have other frames now.
     let changed: Bool
+    /// Commands that a pass which counts could not carry out, and why.
+    let refused: [(command: Command, reason: CommandQueue.Refusal)]
+    /// Commands dropped because an app they needed did not answer.
+    let expired: [Command]
   }
 
   enum End: Sendable { case stopped, denied, failed }
@@ -102,13 +104,17 @@ final class ObservationLoop {
   private var subscribed = false
   /// Apps whose missing notifications were reported.
   private var polling: Set<ProcessIdentity> = []
-  /// Focus steps that no pass has carried out yet, negative for previous.
-  private var steps = 0
+  private var commands = CommandQueue()
+  /// As of the last command that counts.
+  private var settings: LayoutSettings
+  /// When a mouse button was last seen down.
+  private var heldAt: Duration?
   private var stopping = false
   private var ended = false
 
   init(
-    engine: Automatic, journal: FileJournal, connect: @escaping Manager.Connect,
+    engine: Automatic, settings: LayoutSettings, journal: FileJournal,
+    connect: @escaping Manager.Connect,
     worker: SerialWorker, time: any LoopTime, sources: any ObservationSources,
     screens: @escaping @MainActor () -> [Display], held: @escaping @MainActor () -> Bool,
     locked: @escaping @MainActor () -> Bool,
@@ -116,6 +122,7 @@ final class ObservationLoop {
     request: @escaping @MainActor () -> Request?, report: @escaping @MainActor (Report) -> Void
   ) {
     self.engine = engine
+    self.settings = settings
     self.journal = journal
     self.connect = connect
     self.worker = worker
@@ -135,6 +142,7 @@ final class ObservationLoop {
   func stop() {
     guard !stopping, !ended else { return }
     stopping = true
+    commands.clear()
     cancelTimer?()
     sources.stop()
     if let running {
@@ -144,15 +152,21 @@ final class ObservationLoop {
     }
   }
 
-  func focus(by steps: Int) {
-    self.steps += steps
+  /// Returns false if too many commands are waiting already.
+  func send(_ command: Command) -> Bool {
+    // The session is about to end, and then nothing is left to do.
+    guard !stopping, !ended else { return true }
+    guard commands.add(command) else { return false }
     receive(.command)
+    return true
   }
 
   func receive(_ event: ObservationEvent) {
     guard !stopping, !ended else { return }
     let now = time.now
     schedule.receive(event, at: now)
+    // A window that is dragged sends events all the time, also while a pass runs.
+    _ = isHeld(at: now)
     if let running, !schedule.isCurrent(running.pass) { running.lease.revoke() }
     if event == .wake || event == .unlocked { engine.restartSettling(at: now) }
     if case .notifications(let process, let working) = event {
@@ -163,6 +177,12 @@ final class ObservationLoop {
       }
     }
     advance()
+  }
+
+  private func isHeld(at now: Duration) -> Bool {
+    let isHeld = held()
+    if isHeld { heldAt = now }
+    return isHeld
   }
 
   private func wait(until due: Duration) {
@@ -189,7 +209,7 @@ final class ObservationLoop {
       return wait(until: schedule.deadline ?? now)
     }
     let displays = screens()
-    guard !held(), !displays.isEmpty else {
+    guard !isHeld(at: now), !displays.isEmpty else {
       schedule.hold(at: now)
       return wait(until: schedule.deadline ?? now)
     }
@@ -205,19 +225,17 @@ final class ObservationLoop {
     }
     let lease = PassLease()
     running = (pass, lease)
-    let steps = steps
-    self.steps = 0
     let work = Self.work(
       engine,
       Automatic.Request(
-        displays: displays, layout: request.layout, gap: request.gap, apps: apps,
+        displays: displays, layout: settings.layout, gap: settings.gap, apps: apps,
         reads: pass.reads, resting: pass.resting, exited: exited, released: released,
-        frontmost: request.frontmost, steps: steps),
+        frontmost: request.frontmost, commands: commands.entries, heldAt: heldAt),
       lease: lease, connect: connect, journal: journal, time: time)
     let worker = worker
     Task {
       let result = await worker.run(work)
-      finish(pass, result, displays: displays, request: request, steps: steps)
+      finish(pass, result, displays: displays)
     }
   }
 
@@ -244,8 +262,7 @@ final class ObservationLoop {
   }
 
   private func finish(
-    _ pass: ObservationSchedule.Pass, _ result: Result, displays: [Display], request: Request,
-    steps: Int
+    _ pass: ObservationSchedule.Pass, _ result: Result, displays: [Display]
   ) {
     running = nil
     if let error = result.error, !(error is Superseded) {
@@ -265,27 +282,30 @@ final class ObservationLoop {
         wrote: !done.wrote.isEmpty)
     }
     let before = engine.plan.map(\.target)
-    switch schedule.finish(pass, outcome, at: time.now) {
+    let decision = schedule.finish(pass, outcome, at: time.now)
+    var refused: [(Command, CommandQueue.Refusal)] = []
+    switch decision {
     case .commit:
       engine = result.engine
-      // Nothing could be raised because an app did not answer. The next pass tries again.
-      if done.focused == nil, done.focusFailure == nil, !done.failures.isEmpty {
-        self.steps += steps
+      for entry in commands.entries {
+        guard let outcome = done.outcomes[entry.id], outcome != .waiting else { continue }
+        settings.apply(entry.command)
+        if case .refused(let reason) = outcome { refused.append((entry.command, reason)) }
       }
-    case .discard:
-      engine.carry(result.engine, at: time.now)
-      if steps != 0, done.focused == nil, done.focusFailure == nil {
-        self.steps += steps
-        schedule.receive(.command, at: time.now)
-      }
+    case .discard: engine.carry(result.engine, at: time.now)
     }
+    let expired = commands.settle(done, isDiscarded: decision == .discard, at: time.now)
+    // Those that wait for an app are tried again when that is read again.
+    let isReady = decision == .discard || !done.outcomes.values.contains(.waiting)
+    if !commands.entries.isEmpty, isReady { schedule.receive(.command, at: time.now) }
     report(
       .update(
         Update(
-          engine: engine, displays: displays, request: request, report: done,
+          engine: engine, displays: displays, settings: settings, report: done,
           failures: Dictionary(
             uniqueKeysWithValues: done.failures.keys.map { ($0, schedule.failures(of: $0)) }),
-          changed: !done.wrote.isEmpty || engine.plan.map(\.target) != before)))
+          changed: !done.wrote.isEmpty || engine.plan.map(\.target) != before,
+          refused: refused, expired: expired)))
     advance()
   }
 

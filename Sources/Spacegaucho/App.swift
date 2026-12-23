@@ -29,7 +29,19 @@ struct SpacegauchoApp: App {
       ActivityWindow(log: delegate.manager.activity)
     }.defaultSize(width: 780, height: 440)
       .keyboardShortcut("l", modifiers: [.command, .shift])
-    Settings { Preferences(model: delegate.manager).padding().frame(width: 360) }
+    Settings {
+      TabView {
+        Preferences(model: delegate.manager).padding().frame(width: 460)
+          .tabItem { Label("Layout", systemImage: "rectangle.split.3x1") }
+        ShortcutsPane(model: delegate.manager).frame(width: 560, height: 560)
+          .tabItem { Label("Shortcuts", systemImage: "keyboard") }
+      }
+    }
+    MenuBarExtra {
+      MenuBar(model: delegate.manager)
+    } label: {
+      MenuBarIcon(model: delegate.manager)
+    }
   }
 }
 
@@ -53,7 +65,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
     NSApp.activate(ignoringOtherApps: true)
   }
 
-  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+  /// The menu bar item stays, and a running session must not end by closing a window.
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard manager.busy || (!manager.pending.isEmpty && manager.restoreOnQuit && !manager.blocked)
@@ -81,10 +94,12 @@ struct Preferences: View {
   @ObservedObject var model: Manager
   var body: some View {
     HStack {
-      Picker("Layout", selection: $model.layout) {
+      Picker("Layout", selection: Binding(get: { model.layout }, set: { model.layout = $0 })) {
         ForEach(TileLayout.allCases, id: \.self) { Text($0.name) }
       }.pickerStyle(.segmented)
-      Stepper("Gap \(Int(model.gap)) pt", value: $model.gap, in: SavedSettings.gaps, step: 2)
+      Stepper(
+        "Gap \(Int(model.gap)) pt", value: Binding(get: { model.gap }, set: { model.gap = $0 }),
+        in: SavedSettings.gaps, step: LayoutSettings.gapStep)
     }.disabled(!model.automatic && (model.busy || !model.pending.isEmpty))
   }
 }
@@ -115,16 +130,11 @@ struct Panel: View {
       Diagram(model: model).frame(height: 132)
       Text(model.message).font(.callout).foregroundStyle(.secondary)
       if model.automatic {
-        VStack(alignment: .leading, spacing: 8) {
-          Text("Global shortcuts").font(.headline)
-          Text(
-            "Hold ⌃⌥⌘ and press ← or → to focus, Space to change the layout, ↑ or ↓ to change gaps, or Esc to stop and restore."
-          )
-        }
+        CommandBar(model: model)
         AppList(model: model)
         HStack {
           Spacer()
-          Button("Stop and restore") { model.stopAutomatic() }.buttonStyle(.borderedProminent)
+          Button("Stop and restore") { model.perform(.stop) }.buttonStyle(.borderedProminent)
         }
       } else if !model.pending.isEmpty {
         Text("\(model.pending.count) window(s) saved for restoration").font(.headline)

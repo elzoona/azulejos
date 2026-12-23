@@ -165,10 +165,9 @@ public struct LayoutTree: Equatable, Sendable {
   }
 
   /// Flip the outermost direction on screen. The user chose it, so it no longer follows the shape.
-  public mutating func toggleAxis() {
+  public mutating func toggleAxis(among visible: Set<Int>? = nil) {
     root.unwrap()
-    root.axis = root.axis.other
-    root.isAutomatic = false
+    root.toggleAxis(among: visible ?? Set(slots))
   }
 
   /// Whether both trees nest the same slots in the same directions. Weights may differ.
@@ -213,12 +212,7 @@ extension Split {
   }
 
   var slots: [Int] {
-    children.flatMap { child -> [Int] in
-      switch child.node {
-      case .leaf(let slot): [slot]
-      case .split(let split): split.slots
-      }
-    }
+    children.flatMap(\.node.slots)
   }
 
   var onlySplit: Split? {
@@ -246,6 +240,18 @@ extension Split {
 
   mutating func unwrap() {
     while let inner = onlySplit { self = inner }
+  }
+
+  /// Flip the innermost split that holds all of these.
+  mutating func toggleAxis(among visible: Set<Int>) {
+    let holding = children.indices.filter { !visible.isDisjoint(with: children[$0].node.slots) }
+    if holding.count == 1, case .split(var split) = children[holding[0]].node {
+      split.toggleAxis(among: visible)
+      children[holding[0]].node = .split(split)
+      return
+    }
+    axis = axis.other
+    isAutomatic = false
   }
 
   /// Run a change on each nested split until one reports success.
@@ -384,6 +390,13 @@ extension Split {
 }
 
 extension Node {
+  var slots: [Int] {
+    switch self {
+    case .leaf(let slot): [slot]
+    case .split(let split): split.slots
+    }
+  }
+
   func contains(_ slot: Int) -> Bool {
     switch self {
     case .leaf(let leaf): leaf == slot

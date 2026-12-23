@@ -35,7 +35,7 @@ private final class Host {
   deinit { try? FileManager.default.removeItem(at: folder) }
 
   lazy var manager = Manager(
-    folder: folder, shortcuts: FakeKeys(),
+    folder: folder, shortcuts: FakeKeys(), keyboard: FakeKeyboard(),
     snapshot: { [desk] in try desk.connect($0).evidence },
     connect: { [desk] process, _ in try desk.connect(process) }, running: { [] },
     screens: { [unowned self] in displays }, sources: sources, held: { false }, locked: { false },

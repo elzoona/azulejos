@@ -16,19 +16,19 @@ private func withFolder(_ body: (URL, URL) throws -> Void) throws {
 @Test func settingsStartWithDefaultsAndSurviveRelaunch() throws {
   try withFolder { folder, file in
     do {
-      let manager = Manager(folder: folder, running: { [] })
+      let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
       #expect(manager.layout == .dwindle)
       #expect(manager.gap == 8)
       #expect(try SettingsFile(directory: folder).load() == SavedSettings())
       manager.layout = .rows
       manager.gap = 12
-      let duplicate = Manager(folder: folder, running: { [] })
+      let duplicate = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
       #expect(duplicate.blocked)
       duplicate.gap = 30
     }
     let text = try String(contentsOf: file, encoding: .utf8)
     #expect(text.contains("\"layout\" : \"rows\""))
-    let restarted = Manager(folder: folder, running: { [] })
+    let restarted = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
     #expect(restarted.layout == .rows)
     #expect(restarted.gap == 12)
   }
@@ -42,7 +42,7 @@ private func withFolder(_ body: (URL, URL) throws -> Void) throws {
 func invalidSettingsUseDefaultsAndStayUntouched(_ text: String) throws {
   try withFolder { folder, file in
     try Data(text.utf8).write(to: file)
-    let manager = Manager(folder: folder, running: { [] })
+    let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
     #expect(!manager.blocked)
     #expect(manager.layout == .dwindle)
     #expect(manager.gap == 8)

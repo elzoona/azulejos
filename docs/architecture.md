@@ -69,13 +69,79 @@ After each readback the session learns sizes larger than asked, arranges again a
 | A window from another display arrives smaller than asked | macOS may have limited it to the old display's height (#428). It is asked again after 400 ms |
 | A window leaves its frame again after three writes in quick succession | It is left alone until five seconds pass without a write |
 
+### Edits
+
+Commands and gestures change the arrangement in [Editing](../Sources/SpacegauchoCore/Editing.swift), always starting from what is on screen.
+
+| Situation | What an edit changes |
+| --- | --- |
+| Every tile is on screen | The tree of the display |
+| Some windows are minimized or hidden | The tree, with their places and shares kept. Sizes are read from the tiles on screen |
+| Guests from a display that is away are shown | A copy beside the trees. When the displays change the guests return to the places they had, and the display keeps what was done to its own tiles |
+
+Fullscreen Layout is a flag beside the tree, so turning it off returns the same tiles. Choosing a layout or turning the split ends it.
+
+`Navigation` finds where a direction leads from the frames on screen:
+
+| Rule | Reason in the reference |
+| --- | --- |
+| Neighbors on one side are chosen by shared edge, nearest first, then most recent focus | #525 |
+| A direction with no tile left on this display goes to the nearest display that way, then its closest tile | #356, #396 |
+
+### Floats and pins
+
+A [float](../Sources/SpacegauchoCore/Floating.swift) is a slot without a tile. The session reads it like any other window and follows where the user puts it. Its display is the one its center is on, also when the center is behind the menu bar or the Dock (#393). It is written in three cases only: a command sends it to another display, its display goes away, or its display returns (#405). Each time it is written until it arrives once, and then left alone. While its display is away its place there is kept, even if the user moves it meanwhile. When the displays change macOS moves windows itself, so frames seen then are not taken for a wish of the user.
+
+A pin is a mark on a float. Commands do not move or tile a pinned window. Both last for the session. A float keeps its first original, and stopping restores it.
+
+### Pointer
+
+[Gesture](../Sources/SpacegauchoCore/Gesture.swift) compares where a window was left with where it is now. There is no event tap, so no permission beyond Accessibility is needed. A change counts as the user's only if a mouse button was seen down within the last second and after our last write of that window. Otherwise it is the app's own correction, or macOS, and the rules under [refused sizes](#refused-sizes) apply. The host samples the button on every event, and a dragged window sends events all the time.
+
+| Change | Result |
+| --- | --- |
+| Both edges on one axis moved the same way by 6 points | A move, even if the size changed too (#429) |
+| The size changed by 6 points | A resize. The moved edges are applied to the tile, so what the app rounded away does not count |
+| Less | The window snaps back |
+
+After a move the center of the window decides. In the outer quarter of another tile the tile docks to that side, and in the middle the two swap. On another display it moves there. In Fullscreen Layout only a move to another display counts (#392). If several windows changed, the focused one was dragged. There is no preview during a drag.
+
+## Commands
+
+Shortcuts, the menu bar and the window all send a [Command](../Sources/SpacegauchoCore/Command.swift) through `Manager.perform`. `CommandQueue` keeps them in order until a pass that carried them out counts.
+
+- A pass takes the whole queue. The commands change the arrangement one after another, then everything is written once and only the window that ends up with focus is raised. So `focus right, move right` acts on the window that gets focus.
+- If the pass is discarded its layout is gone, and the commands are carried out again from the last committed one. Each remembers which window it was about, because focus may have moved since. A window that was raised is not raised again.
+- A command that needs an app that does not answer waits, and holds back those after it. It is dropped after 5 s, because a late effect would surprise.
+- At most 32 wait, and 8 of the same in a row, so a held key builds no backlog.
+- Layout and gap change in the settings at once and in the session when their turn comes. Stop never waits.
+
+Commands about a window need a managed window with focus. If the app that has the keyboard is not managed, or a dialog has focus, they do nothing and the log says why. Directions then bring focus back to the last managed window. While this app is in front, commands are about the app before it.
+
+### Shortcuts
+
+`ShortcutSettings` holds the defaults and what the user changed. `resolve` turns them into keys for the current keyboard. A problem costs one command its shortcut and no other.
+
+| Case | Effect | Reason in the reference |
+| --- | --- | --- |
+| A character is elsewhere on this layout, or needs Shift there | That key is used, with Shift added | #974 |
+| The layout has no such letter, as in Cyrillic | The key of the ASCII-capable layout that macOS names | `keyboard_layout.rs` |
+| Option, or Option and Shift, types a character with that key | Not registered, and reported | #783 |
+| Two commands have the same key | The user's choice goes before a default | `hotkeys.rs` |
+| macOS lists the key as its own | Registered, with a note, because macOS does not say what it is for | |
+| Registration is refused | Reported. Tiling starts anyway | |
+
+The input source is read again when macOS says it changed. Shortcuts are Carbon hot keys, which need no permission. They are not exclusive, so macOS can accept a key that another app holds too. Nothing tells either app.
+
+Secure input is checked at every pass. While it is on, macOS may withhold keys, mostly those without ⌃ or ⌘. The menu bar item and the window say so, and the shortcuts are registered again when it ends.
+
 ## Activity Log
 
 The manager sends events to a bounded main-actor log shared with a separate SwiftUI window. Failures name the app when known. A failing app is logged for its first four attempts and when it can be tiled again. AX failures retain the call name, requested attribute, symbolic status and raw code. The log excludes observed values, process and window IDs, paths and arbitrary error descriptions. Restore attempts all remaining windows and saves unresolved entries before surfacing the first failure. Only an explicit copy action writes to the clipboard.
 
 ## Automatic sessions
 
-`Automatic` in the core is the session of any number of processes. `Automatic.run` is one pass. The host requires explicit consent for the set of apps on screen. If the running apps changed since the preview, it shows the list again instead of starting. It registers six Carbon hotkeys as a group before starting. A registration failure releases any partial registrations. No Dock shortcuts are disabled. The [shortcut table](../README.md#automatic-tiling-and-shortcuts) lists the bindings.
+`Automatic` in the core is the session of any number of processes. `Automatic.run` is one pass. The host requires explicit consent for the set of apps on screen. If the running apps changed since the preview, it shows the list again instead of starting. It then registers the [shortcuts](#shortcuts). One that is refused is named and does not prevent the start, because the menu bar item and the window can always stop. No Dock shortcuts are disabled. The [shortcut table](../README.md#shortcuts) lists the bindings.
 
 ### Which apps
 
@@ -93,9 +159,9 @@ Every regular app can be included, except this app and other copies of it. `AppC
 1. Check that the record on disk names only apps of this session. Handle exits and released apps.
 2. Read each due app through its own connection. A failure concerns only that app.
 3. Save what the read says about originals before anything else, so that the tracker and the record always name the same windows.
-4. Arrange. An app whose window has to move but that was not due is read now, and then everything is arranged again. No app is written without a read in the same pass.
+4. Arrange, apply what the user did with the pointer and carry out the [commands](#commands). An app whose window has to move but that was not due is read now, and then everything is arranged again. No app is written without a read in the same pass.
 5. Write one [move batch](#move-batches) for each app, all under one lease. Learn refused sizes and repeat from step 4.
-6. Raise a window if a focus shortcut was pressed. Tiles of apps that do not answer are skipped.
+6. Raise the window that commands gave focus to. Cycling skips windows of apps that do not answer.
 
 ### Failures
 
@@ -116,7 +182,7 @@ Stop, quit and lost Accessibility access end the session and trigger restoration
 
 ## Observation loop
 
-`ObservationSchedule` in the core decides when a pass runs and whether its result counts. It takes events, times and outcomes as values. `ObservationLoop` drives it on the main actor. `Manager` keeps consent, the choice of apps, shortcuts, UI state and restoration. Passes, restores and previews share one serial worker queue.
+`ObservationSchedule` in the core decides when a pass runs and whether its result counts. It takes events, times and outcomes as values. `ObservationLoop` drives it on the main actor. `Manager` keeps consent, the choice of apps, the shortcuts, UI state and restoration. Passes, restores and previews share one serial worker queue.
 
 Events only request a pass. They come from window notifications, app launch, exit, hide, unhide and activation, Space and display changes, and sleep and wake. All `AXObserver`s run on one thread, which owns every handle they use. It adds and removes them as apps come and go. An app that hangs during registration blocks that thread for its 500 ms timeout, so registration gives up at the first failure and is repeated after 500 ms, then after twice as long each time, up to a minute. Meanwhile that app is polled faster.
 
@@ -136,7 +202,7 @@ An event reads only its app. This is safe because no app is written without a re
 
 Shortcuts and settings changes skip the quiet period and both rests, but not display settling. They do not bring forward the retry of an app that failed.
 
-Each pass has a generation and a lease. Stop, a display change, sleep and wake make the pass stale and revoke its lease. The worker checks the lease before it saves the journal and before every move, so at most the move under way completes. A stale result is never committed. Frames it already changed keep their journal entries. The next pass starts from the last committed layout, plus the window identities, written frames and released apps that the stale pass left behind. A focus step that was not carried out is kept for the next pass. Without them, a tab change before the next pass would look like a new window whose original is our own tile. Missing windows get a new settle period. The host also compares displays when a pass returns, in case the change event is late. No pass runs during sleep. After wake the first pass waits for displays to settle, reads everything again and gives missing windows a new settle period.
+Each pass has a generation and a lease. Stop, a display change, sleep and wake make the pass stale and revoke its lease. The worker checks the lease before it saves the journal and before every move, so at most the move under way completes. A stale result is never committed. Frames it already changed keep their journal entries. The next pass starts from the last committed layout, plus the window identities, written frames and released apps that the stale pass left behind. Without these, a tab change before the next pass would look like a new window whose original is our own tile. Commands and gestures are kept for the next pass. Missing windows get a new settle period. The host also compares displays when a pass returns, in case the change event is late. No pass runs during sleep. After wake the first pass waits for displays to settle, reads everything again and gives missing windows a new settle period.
 
 No pass runs while the session is locked either, because reads then complete and list nothing. The host checks before and after every pass, and every 2 s while locked, so it also covers a session that starts or a Mac that wakes while locked, and a dark wake. After unlocking it waits like after a wake. `SessionState` treats any of these as locked:
 
