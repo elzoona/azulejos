@@ -17,7 +17,8 @@ private func press(_ text: String, _ keyboard: Keyboard) -> Press? {
 
 @Test func defaultsAreDistinctAndWorkOnEveryKeyboard() {
   let expected: [Command: String] = [
-    .move(.left): "⌃⌥←", .focus(.up): "⌃⌥⇧↑", .sendPrevious: "⌃⌥⌘←", .sendNext: "⌃⌥⌘→",
+    .move(.left): "⌃⌥←", .focus(.left): "⌃⌥H", .focus(.down): "⌃⌥J", .focus(.up): "⌃⌥K",
+    .focus(.right): "⌃⌥L", .sendPrevious: "⌃⌥⌘←", .sendNext: "⌃⌥⌘→",
     .fullscreen: "⌃⌥↩", .larger: "⌃⌥=", .smaller: "⌃⌥-", .balance: "⌃⌥⌫", .stop: "⌃⌥⌘⎋",
   ]
   for (command, symbols) in expected {

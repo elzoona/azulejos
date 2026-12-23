@@ -84,9 +84,8 @@ Shortcuts work only during automatic tiling. Change, clear or reset each one in 
 | Shortcut | Action |
 | --- | --- |
 | ⌃⌥ and an arrow | Move the tile past its neighbor, then to the side of all others, then onto the next display |
-| ⌃⌥⇧ and an arrow | Focus the window that way, also on the next display |
+| ⌃⌥H / ⌃⌥J / ⌃⌥K / ⌃⌥L | Focus the window to the left, below, above or to the right, also on the next display |
 | ⌃⌥⌘← / ⌃⌥⌘→ | Send the window to the previous or next display. Focus goes with it, the pointer stays |
-| ⌃⌥⌘↑ / ⌃⌥⌘↓ | Focus the previous or next window, first the tiles of all displays, then the floats |
 | ⌃⌥= / ⌃⌥- | Make the tile 50 points larger or smaller |
 | ⌃⌥⌫ | Balance the split |
 | ⌃⌥↩ | Fullscreen Layout on and off. Every tile of the display covers it |
@@ -97,13 +96,12 @@ Shortcuts work only during automatic tiling. Change, clear or reset each one in 
 | ⌃⌥⌘= / ⌃⌥⌘- | Widen or narrow the gap by 2 points, from 0 to 48 |
 | ⌃⌥⌘⎋ | Stop and restore original frames |
 
-Dwindle, columns and rows can also have a shortcut each. They have none by default.
+Dwindle, columns and rows can also have a shortcut each, and so can focusing the previous or next window. They have none by default.
 
 Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so press ⌃⌥⇧0. A shortcut that you need for typing on the current layout, such as ⌥L for @, is not taken. The Shortcuts pane says why a shortcut does not work. The others keep working, and the menu bar item and the window can always stop.
 
 - **Quit Rectangle and other window managers.** macOS can accept a shortcut that another app also has. Then both apps act on it, and neither can tell.
 - macOS may list a shortcut as its own. The pane shows that as a note, and the shortcut may still work. You can turn the one of macOS off in System Settings under **Keyboard → Keyboard Shortcuts**.
-- macOS 15 and later tile windows with Globe, ⌃⌥⇧ and an arrow. The focus shortcuts use the same keys without Globe, so their note in the pane is expected.
 - VoiceOver uses ⌃⌥ by default. Choose other keys for it or here.
 - While a password is typed, macOS can withhold keys from other apps. The menu bar item says so until that ends.
 

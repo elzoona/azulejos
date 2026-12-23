@@ -15,7 +15,27 @@ Every write to a window goes through a [move batch](architecture.md#move-batches
 
 ## Shortcuts
 
-The defaults come from Rectangle's recommended set, so a window action keeps its keys. Rectangle has no focus commands, and those use its base keys with Shift. The commands that Rectangle does not have use ⌃⌥⌘. The [README](../README.md#shortcuts) lists all of them. A new default must avoid both groups, Rectangle's ⌃⌥ letters and the shortcuts of macOS.
+Arrows act on windows and letters move focus. The window keys come from Rectangle's recommended set, so an action keeps its keys. Commands that Rectangle does not have use ⌃⌥⌘. The [README](../README.md#shortcuts) lists all of them, and all can be changed.
+
+The owner chose this on 2026-12-23 after comparing the defaults of others, read from their sources that day. GNOME is GNOME Shell without extensions. ⊞ is the Super key, and Alt is written as ⌥.
+
+| Action | Rectangle, recommended | GNOME | Tiling managers | Here |
+| --- | --- | --- | --- | --- |
+| Focus in a direction | None | None. ⌥Tab switches | AeroSpace ⌥HJKL, Sway ⊞HJKL or arrows, Pop Shell ⊞HJKL or arrows, the Rust app ⌥HJKL | ⌃⌥HJKL |
+| Move in a direction | ⌃⌥ arrows, to half the screen | ⊞← and ⊞→, to half the screen | AeroSpace ⌥⇧HJKL, Sway ⊞⇧HJKL or arrows | ⌃⌥ arrows |
+| Send to another display | ⌃⌥⌘← and ⌃⌥⌘→ | ⊞⇧ arrows | Pop Shell ⊞⇧← and ⊞⇧→ | ⌃⌥⌘← and ⌃⌥⌘→ |
+| Fill the display | ⌃⌥↩ | ⊞↑ | Differs | ⌃⌥↩ |
+| Larger, smaller | ⌃⌥= and ⌃⌥- | None | AeroSpace ⌥= and ⌥- | ⌃⌥= and ⌃⌥- |
+| Switch workspace | None | ⌃⌥← and ⌃⌥→, ⊞PageUp and ⊞PageDown | Differs | macOS: ⌃← and ⌃→ |
+| Move to another workspace | None | ⌃⌥⇧← and ⌃⌥⇧→, ⊞⇧PageUp and ⊞⇧PageDown | Differs | By hand, see [workspaces](#workspaces) |
+
+- **⌃⌥⇧ with arrows is not used for focus.** Rectangle makes a window full height with ⌃⌥⇧↑, its older set also resizes with ⌃⌥⇧← and ⌃⌥⇧→, GNOME moves windows between workspaces with them, and macOS tiles windows with the same keys and Globe.
+- **⌃⌥ arrows switch workspaces in GNOME** and move windows here. Rectangle's meaning wins, because this runs on a Mac.
+- **⌃⌥J and ⌃⌥K** move a window to a lower corner in Rectangle. Tiles have no corners, and Rectangle must be off anyway.
+- **⌥HJKL without ⌃** types characters on many keyboards, also on the American one.
+- **Focusing the next or previous window** has no default. The owner uses ⌥Tab for that.
+
+A new default must keep to arrows for windows and letters for focus, and avoid Rectangle's other ⌃⌥ letters and the shortcuts of macOS.
 
 A pinned window should also stay where it is after a restart. That comes with W4.
 

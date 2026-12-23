@@ -19,7 +19,7 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| Cycle windows | Option-backtick and Shift go through tiles, then floats, on the workspace | Supported | T2 | ⌃⌥⌘↑ and ↓ cycle the tiles of all displays, then the floats. `focusCyclesAcrossAppsAndDisplays`, `aFloatLeavesTheTreeAndIsNotWrittenAnyMore` |
+| Cycle windows | Option-backtick and Shift go through tiles, then floats, on the workspace | Supported | T2 | Cycles the tiles of all displays, then the floats. No default shortcut. `focusCyclesAcrossAppsAndDisplays`, `aFloatLeavesTheTreeAndIsNotWrittenAnyMore` |
 | Focus by direction | Option+H/J/K/L, including across displays | Supported | T2 | `directionalFocusFollowsFramesAcrossDisplays`. An empty display cannot take focus. Directions reach tiles, not floats |
 | Last used window | `focus recent`, unbound, on the current workspace | Unassigned | None | The session keeps the order of focus. No command uses it for this yet |
 | Focus one window only | Sibling windows of the app stay behind on other displays | Partial | T2 | [Accessibility](../Sources/Spacegaucho/Accessibility.swift) raises one window, then [Manager](../Sources/Spacegaucho/Manager.swift) activates the app. Sibling order is untested. |

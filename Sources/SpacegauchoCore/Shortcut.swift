@@ -288,7 +288,6 @@ public struct ShortcutSettings: Equatable, Sendable {
     let base: Modifiers = [.control, .option]
     let more: Modifiers = [.control, .option, .command]
     var all: [Command: Chord] = [
-      .focusNext: Chord(more, .special(.down)), .focusPrevious: Chord(more, .special(.up)),
       .sendNext: Chord(more, .special(.right)), .sendPrevious: Chord(more, .special(.left)),
       .larger: Chord(base, .character("=")), .smaller: Chord(base, .character("-")),
       .balance: Chord(base, .special(.delete)), .fullscreen: Chord(base, .special(.return)),
@@ -297,12 +296,13 @@ public struct ShortcutSettings: Equatable, Sendable {
       .widerGap: Chord(more, .character("=")), .narrowerGap: Chord(more, .character("-")),
       .stop: Chord(more, .special(.escape)),
     ]
-    let arrows: [(Direction, SpecialKey)] = [
-      (.left, .left), (.right, .right), (.up, .up), (.down, .down),
+    // Arrows move windows, as in Rectangle. Letters move focus, as in other tiling managers.
+    let directions: [(Direction, SpecialKey, String)] = [
+      (.left, .left, "h"), (.down, .down, "j"), (.up, .up, "k"), (.right, .right, "l"),
     ]
-    for (direction, key) in arrows {
+    for (direction, key, letter) in directions {
       all[.move(direction)] = Chord(base, .special(key))
-      all[.focus(direction)] = Chord([.control, .option, .shift], .special(key))
+      all[.focus(direction)] = Chord(base, .character(letter))
     }
     return all
   }()
