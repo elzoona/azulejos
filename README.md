@@ -84,7 +84,7 @@ Shortcuts work only during automatic tiling. Change, clear or reset each one in 
 | Shortcut | Action |
 | --- | --- |
 | ⌃⌥ and an arrow | Move the tile past its neighbor, then to the side of all others, then onto the next display |
-| ⌃⌥H / ⌃⌥J / ⌃⌥K / ⌃⌥L | Focus the window to the left, below, above or to the right, also on the next display |
+| ⌃⌥⌘H / ⌃⌥⌘J / ⌃⌥⌘K / ⌃⌥⌘L | Focus the window to the left, below, above or to the right, also on the next display |
 | ⌃⌥⌘← / ⌃⌥⌘→ | Send the window to the previous or next display. Focus goes with it, the pointer stays |
 | ⌃⌥= / ⌃⌥- | Make the tile 50 points larger or smaller |
 | ⌃⌥⌫ | Balance the split |

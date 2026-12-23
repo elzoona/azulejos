@@ -21,7 +21,7 @@ The owner chose this on 2026-12-23 after comparing the defaults of others, read 
 
 | Action | Rectangle, recommended | GNOME | Tiling managers | Here |
 | --- | --- | --- | --- | --- |
-| Focus in a direction | None | None. ⌥Tab switches | AeroSpace ⌥HJKL, Sway ⊞HJKL or arrows, Pop Shell ⊞HJKL or arrows, the Rust app ⌥HJKL | ⌃⌥HJKL |
+| Focus in a direction | None | None. ⌥Tab switches | AeroSpace ⌥HJKL, Sway ⊞HJKL or arrows, Pop Shell ⊞HJKL or arrows, the Rust app ⌥HJKL | ⌃⌥⌘HJKL |
 | Move in a direction | ⌃⌥ arrows, to half the screen | ⊞← and ⊞→, to half the screen | AeroSpace ⌥⇧HJKL, Sway ⊞⇧HJKL or arrows | ⌃⌥ arrows |
 | Send to another display | ⌃⌥⌘← and ⌃⌥⌘→ | ⊞⇧ arrows | Pop Shell ⊞⇧← and ⊞⇧→ | ⌃⌥⌘← and ⌃⌥⌘→ |
 | Fill the display | ⌃⌥↩ | ⊞↑ | Differs | ⌃⌥↩ |
@@ -31,7 +31,7 @@ The owner chose this on 2026-12-23 after comparing the defaults of others, read 
 
 - **⌃⌥⇧ with arrows is not used for focus.** Rectangle makes a window full height with ⌃⌥⇧↑, its older set also resizes with ⌃⌥⇧← and ⌃⌥⇧→, GNOME moves windows between workspaces with them, and macOS tiles windows with the same keys and Globe.
 - **⌃⌥ arrows switch workspaces in GNOME** and move windows here. Rectangle's meaning wins, because this runs on a Mac.
-- **⌃⌥J and ⌃⌥K** move a window to a lower corner in Rectangle. Tiles have no corners, and Rectangle must be off anyway.
+- **⌃⌥HJKL without ⌘ is not used.** The owner has ⌃⌥H in the clipboard manager Maccy, and Rectangle moves windows to the lower corners with ⌃⌥J and ⌃⌥K.
 - **⌥HJKL without ⌃** types characters on many keyboards, also on the American one.
 - **Focusing the next or previous window** has no default. The owner uses ⌥Tab for that.
 

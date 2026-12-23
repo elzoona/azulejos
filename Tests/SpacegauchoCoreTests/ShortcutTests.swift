@@ -17,8 +17,8 @@ private func press(_ text: String, _ keyboard: Keyboard) -> Press? {
 
 @Test func defaultsAreDistinctAndWorkOnEveryKeyboard() {
   let expected: [Command: String] = [
-    .move(.left): "⌃⌥←", .focus(.left): "⌃⌥H", .focus(.down): "⌃⌥J", .focus(.up): "⌃⌥K",
-    .focus(.right): "⌃⌥L", .sendPrevious: "⌃⌥⌘←", .sendNext: "⌃⌥⌘→",
+    .move(.left): "⌃⌥←", .focus(.left): "⌃⌥⌘H", .focus(.down): "⌃⌥⌘J",
+    .focus(.up): "⌃⌥⌘K", .focus(.right): "⌃⌥⌘L", .sendPrevious: "⌃⌥⌘←", .sendNext: "⌃⌥⌘→",
     .fullscreen: "⌃⌥↩", .larger: "⌃⌥=", .smaller: "⌃⌥-", .balance: "⌃⌥⌫", .stop: "⌃⌥⌘⎋",
   ]
   for (command, symbols) in expected {
@@ -30,6 +30,8 @@ private func press(_ text: String, _ keyboard: Keyboard) -> Press? {
     #expect(Set(presses.keys) == Set(ShortcutSettings.defaults.keys))
     #expect(Set(presses.values).count == presses.count)
   }
+  // The settings pane lists these, so each of them can be changed there.
+  #expect(Set(ShortcutSettings.defaults.keys).isSubset(of: Command.assignable))
   // Every command that can be assigned has its own word.
   #expect(Set(Command.assignable.map(\.word)).count == Command.assignable.count)
 }

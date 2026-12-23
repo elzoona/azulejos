@@ -302,7 +302,7 @@ public struct ShortcutSettings: Equatable, Sendable {
     ]
     for (direction, key, letter) in directions {
       all[.move(direction)] = Chord(base, .special(key))
-      all[.focus(direction)] = Chord(base, .character(letter))
+      all[.focus(direction)] = Chord(more, .character(letter))
     }
     return all
   }()
