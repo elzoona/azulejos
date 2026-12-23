@@ -109,14 +109,24 @@ public struct Unrestored: Sendable {
 }
 
 public enum Moves {
-  /// macOS limits a resize to the space available at the window's current position. Shrink before
-  /// moving so the window fits, then set the size again once it has arrived.
+  /// macOS limits a resize to the space between the window's current position and the bottom of the
+  /// display. Shrink before moving so the window fits, then set the size again once it has arrived.
+  ///
+  /// The user can drag a window partly below the bottom of its `display`. Setting its size there
+  /// would cut it off, so it gets that at the top and is moved down last.
   public static func place(
-    _ frame: CGRect, resize: (CGSize) throws -> Void, reposition: (CGPoint) throws -> Void
+    _ frame: CGRect, on display: CGRect? = nil, resize: (CGSize) throws -> Void,
+    reposition: (CGPoint) throws -> Void
   ) throws {
     try resize(frame.size)
-    try reposition(frame.origin)
-    try resize(frame.size)
+    if let display, frame.maxY > display.maxY {
+      try reposition(CGPoint(x: frame.minX, y: display.minY))
+      try resize(frame.size)
+      try reposition(frame.origin)
+    } else {
+      try reposition(frame.origin)
+      try resize(frame.size)
+    }
   }
 
   /// Put back every window that can be reached, of one process or of all. A process that cannot be

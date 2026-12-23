@@ -29,6 +29,8 @@ For each change, add the regression, run the [checks](../AGENTS.md#verification)
 - [x] B12 — `scripts/build-preview` signs both apps with hardened runtime. Verified the runtime flag and a permission-check launch on an isolated ad hoc build.
 
 - [ ] B13 — Remove **Simulate**, since the preview shows real windows. Label each display in the diagram with its name and each tile with its app, never with a window title. Do it after T3, which changes the same window. Update the README, which starts with the simulation.
+- [x] B14 — A window that hung off the bottom of its display gets its full height back on restore. Before, macOS cut it off, its entry never resolved and tiling could not start again. The new order was confirmed on a disposable window. See `aWindowThatHungOffTheBottomIsRestoredWhole`. Confirmation with the preview remains P2.
+- [ ] B15 — A window taller than its display cannot get its full height back, so its entry blocks tiling. Decide with the owner how to let the user accept the frame it has. Never drop the entry silently.
 
 ## 1 · Qualify the preview
 

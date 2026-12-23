@@ -167,7 +167,7 @@ The lease also applies to the rollback. After a display change the old snapshot 
 
 An app that hangs or exits fails the batch and keeps its own entries. The other apps' windows are still put back. If the save after a rollback fails, extra entries stay for windows that are already back, which is harmless.
 
-Each write resizes, positions and resizes the window again. The second resize is needed because macOS limits the first to the space available at the old position.
+Each write resizes, positions and resizes the window again. The second resize is needed because macOS limits the first to the space available at the old position. An original that hangs off the bottom of its display would be cut off there too, so the window gets its size at the top of the display and is moved down last. A window taller than its display cannot get its full height back this way. Its entry stays unresolved.
 
 ### Recovery record
 

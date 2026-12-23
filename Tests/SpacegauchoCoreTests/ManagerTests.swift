@@ -383,3 +383,33 @@ func failedMovesUndoOnlyTheirPassAndARestoreCanBeRepeated() async throws {
     reposition: { frame.origin = $0 })
   #expect(frame == target)
 }
+
+/// Seen with a terminal that hung off the bottom of its display. It came back 517 points tall, so
+/// its entry was never retired and tiling could not start again.
+@Test(arguments: [
+  CGRect(x: 8, y: 42, width: 650, height: 492), CGRect(x: -52, y: 465, width: 1506, height: 517),
+])
+func aWindowThatHungOffTheBottomIsRestoredWhole(_ start: CGRect) throws {
+  let display = CGRect(x: 0, y: 0, width: 1512, height: 982)
+  let menuBar: CGFloat = 34
+  let original = CGRect(x: -52, y: 465, width: 1506, height: 888)
+  var frame = start
+  try Moves.place(
+    original, on: display,
+    resize: { size in
+      let height = min(size.height, display.maxY - frame.minY)
+      frame.size = CGSize(width: size.width, height: height)
+    },
+    reposition: { frame.origin = CGPoint(x: $0.x, y: max($0.y, menuBar)) })
+  #expect(frame == original)
+}
+
+/// The detour is visible, so a window that fits never takes it.
+@Test func aWindowInsideItsDisplayIsMovedOnce() throws {
+  var positions: [CGPoint] = []
+  let target = CGRect(x: 0, y: 500, width: 700, height: 482)
+  try Moves.place(
+    target, on: CGRect(x: 0, y: 0, width: 1512, height: 982), resize: { _ in },
+    reposition: { positions.append($0) })
+  #expect(positions == [target.origin])
+}
