@@ -2,13 +2,14 @@
 
 How the preview grows from tiling every app to a complete manager. [Architecture](architecture.md) describes what exists. This describes what comes next and why. When a part is built, move its description there and delete it here.
 
+**What matters most.** It has to work, stay simple and be good with several displays. When a feature needs complicated code or a hack, leave it to macOS and document the limit until there is a better way.
+
 The Rust app is the source for macOS behavior. Read the code and its [reported cases](../reference/rust/src/app/tests/reported/) before writing the Swift version of a rule. Issue numbers such as #410 refer to its comments. Carry over the reason for a rule, not its code.
 
 ## Order of work
 
 1. T3 and the rest of T2: directional navigation, shortcuts, floats and Fullscreen Layout in the host. Then T4 on two displays.
 2. W3 and W4: Spaces, Mission Control and remembered places.
-3. W2: send a window to another Space, if a trial shows that it is reliable.
 
 Every write to a window goes through a [move batch](architecture.md#move-batches).
 
@@ -50,7 +51,8 @@ Shared workspaces that span all displays, like virtual desktops in GNOME, are ma
 
 1. Each Space keeps its own arrangement on every display. Leaving a Space never retires, moves or restores its windows, and returning changes nothing. This holds with separate Spaces on or off.
 2. Nothing is written while a Space is changing or Mission Control is open.
-3. Sending a window to another Space has no public API. A small optional command may hold the window by its title bar while macOS switches Spaces, as a user would. It moves the pointer and also takes the user to that Space. Try it in a separate script on a disposable window first, and add it only if it is reliable. No private window server calls.
+
+Sending a window to another Space has no public API, so there is no command for it. The user drags the window in Mission Control. See D2 in the [roadmap](roadmap.md#deferred-candidates).
 
 ## Testing on real windows
 

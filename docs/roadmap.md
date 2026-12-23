@@ -70,7 +70,7 @@ The owner chose one fixed workspace per display on 2026-12-23. Shared workspaces
 
 - [x] W1 — Give each display one fixed workspace. It keeps its tiles while the display is disconnected.
   - Evidence: [Arrangement](../Sources/SpacegauchoCore/Arrangement.swift), `treesReturnAfterADisplayWasAway` and `longRandomSessionsKeepEveryInvariant`. Real displays remain T4.
-- [ ] W2 — Send a window to another macOS Space with a shortcut. First try the [title bar method](design.md#workspaces) in a separate script on a disposable window, with separate Spaces on and off. Add it as an optional command only if it is reliable. Otherwise record why not and drop it.
+- W2 — Moved to D2. Its ID is not used again.
 - Rule for all modes: a window changes display only by a command, a drag or while its display is missing. Opening and closing others, changing the layout or the mode never moves one to another display.
 - [ ] W3 — Keep one arrangement per macOS Space on every display, with "Displays have separate Spaces" on and off. Hold changes while a Space changes or Mission Control is open. Study `spaces.rs` and `space_transition.rs` in the reference. Test apps with windows on several Spaces, a display that leaves on another Space, and stopping while windows are on another Space. No window may be moved during a change, and none may lose its tile or its saved original.
 - [ ] W4 — Put windows back where they were after an app or the Mac restarts: display, place in the tree, size, float and pin. Save no window titles or document paths.
@@ -97,3 +97,4 @@ Settings design can start after P3.
 ## Deferred candidates
 
 - [ ] D1 — Revisit reference Labs features such as scratchpad, window overlay and Command-Tab replacement after core stability. For each accepted feature add an owner task, opt-in behavior, a disable path and recovery tests before enabling it.
+- [ ] D2 — Send a window to another macOS Space with a shortcut. macOS has no public API for it. Private calls have stopped working in past releases. Holding the title bar while macOS switches Spaces moves the pointer and is not confirmed on macOS 27. Revisit when there is a simple and reliable way. Until then windows are dragged in Mission Control.

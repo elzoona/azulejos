@@ -85,6 +85,18 @@ The following global shortcuts are active only during automatic tiling. If anoth
 
 Minimized, hidden and fullscreen windows are not moved when you stop. Their original frames stay saved. Show them and click **Restore originals**. Some apps keep a window after you close it. Its frame stays saved too, so show it again, or quit the app and use **Clear exited apps**. Automatic tiling does not resume at launch.
 
+## Workspaces and displays
+
+Workspaces are macOS Spaces. Spacegaucho adds none of its own.
+
+| In System Settings, Desktop & Dock, Mission Control | Result |
+| --- | --- |
+| **Displays have separate Spaces** on, the macOS default | Each display has its own Spaces and switches alone |
+| **Displays have separate Spaces** off | A Space covers all displays and they switch together, like virtual desktops in GNOME. Log out and in again after changing it |
+
+- **Moving a window to another Space:** drag it in Mission Control. There is no shortcut for this, because macOS offers no supported way for one app to move another app's window between Spaces.
+- **Not finished:** arrangements are not kept for each Space yet. An app with windows on several Spaces can lose their places. Use one Space per display for now.
+
 ## Development
 
 Run `scripts/test` for the Swift tests or `scripts/check --no-web` for formatting, build, tests and whitespace checks. The full `scripts/check` also checks the website using Bun. See the [contributor guide](AGENTS.md).
