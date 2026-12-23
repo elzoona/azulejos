@@ -196,11 +196,9 @@ Parts of assigned features are also uncovered: a saved journal and `doctor`, HUD
 
 ## Differences in the Rust sources
 
-These affect how the Rust documents should be read. The Rust files are unchanged.
+These affect how the Rust documents should be read.
 
 - Controls says every shortcut can move to another base modifier. The two Scratchpad chords always use Option in [the hotkey code](../reference/rust/src/hotkeys.rs). They can be unbound, but `[shortcuts.bindings]` has no `scratchpad` command to bind elsewhere.
-- Configuration says "Picking another mode" restores hidden Scratchpad windows. That wording belongs to the workspace `Mode` menu. For the Scratchpad it means turning the Lab off.
-- The first paragraph on display assignments in Configuration has a broken sentence, "Setting Set Settings › Workspaces".
 - Limitations lists the options that Settings lacks but leaves out `float_new_windows`, which only the file and the CLI can set.
 
 ## Decisions
