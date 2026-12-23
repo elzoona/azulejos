@@ -1,5 +1,6 @@
 import CoreGraphics
 import SpacegauchoCore
+import Testing
 
 @testable import Spacegaucho
 
@@ -46,9 +47,10 @@ extension Automatic {
       displays: displays, layout: layout, gap: gap, backend: backend, journal: journal)
   }
 
-  /// Every slot in display and tree order, whether or not its window can be shown.
+  /// Every slot in display and tree order, whether or not its window can be shown, then the floats.
   var order: [Int] {
     arrangement.tilings.sorted { $0.key < $1.key }.flatMap(\.value.tree.slots)
+      + arrangement.floats.keys.sorted()
   }
 }
 

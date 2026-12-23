@@ -23,10 +23,10 @@ private final class Session {
   var activated: [ProcessIdentity] = []
   var displays: [Display]
   var locked = false
+  var held = false
   var interrupted = false
 
   init() throws {
-    keys.available = true
     displays = world.displays
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     world.file = FileJournal(directory: folder)
@@ -43,12 +43,13 @@ private final class Session {
   deinit { try? FileManager.default.removeItem(at: folder) }
 
   lazy var manager = Manager(
-    folder: folder, shortcuts: keys,
+    folder: folder, shortcuts: keys, keyboard: FakeKeyboard(), secureInput: { false },
     snapshot: { [world] in try world.connect($0).evidence },
     connect: { [world] process, _ in try world.connect(process) },
     running: { [unowned self] in running }, frontmost: { [unowned self] in frontmost },
     activate: { [unowned self] in activated.append($0) },
-    screens: { [unowned self] in displays }, time: time, sources: sources, held: { false },
+    screens: { [unowned self] in displays }, time: time, sources: sources,
+    held: { [unowned self] in held },
     locked: { [unowned self] in locked },
     presence: { [unowned self] process in
       running.contains { $0.process == process } ? .running : .exited
@@ -269,13 +270,85 @@ func aFocusCommandSurvivesADiscardedPass() async throws {
   await session.advance(.seconds(3))
   let next = session.manager.plan[1].window.id
   // The display changes without an event while the pass runs, before anything is raised.
-  session.keys.action?(.next)
+  session.keys.action?(.focusNext)
   session.sources.receive?(.displays)
   _ = await session.time.idle()
   #expect(session.world.raised.isEmpty)
   await session.advance(.seconds(1))
   #expect(session.activated.count == 1)
   #expect(session.world.apps.values.contains { $0.focused == next })
+  await session.stop()
+}
+
+/// The tree of a discarded pass is gone, so the command is carried out again, and only once.
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aTileCommandIsCarriedOutOnceAfterADiscardedPass() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  let before = session.manager.plan.first { $0.window.id == 11 }?.target
+  session.world.beforeMove = { [unowned session, world = session.world] _, _ in
+    world.beforeMove = nil
+    DispatchQueue.main.sync {
+      MainActor.assumeIsolated { session.sources.receive?(.displays) }
+    }
+  }
+  session.keys.action?(.sendNext)
+  await session.advance(.seconds(3))
+  let tile = try #require(session.manager.plan.first { $0.window.id == 11 })
+  #expect(tile.display == 2, "A second time would bring it back")
+  #expect(tile.target != before)
+  #expect(session.world.frame(11) == tile.target)
+  await session.stop()
+  #expect(session.frames(mailApp) == session.homes(mailApp))
+}
+
+/// A click on our own window makes this app the frontmost one.
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func buttonsActOnTheWindowThatHadFocusBefore() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  session.frontmost = ProcessIdentity(pid: getpid(), launchedAt: 1)
+  session.manager.perform(.float)
+  await session.advance(.seconds(1))
+  #expect(session.plan == [12, 21, 22, 31, 32])
+  #expect(session.manager.session.arrangement.floats.count == 1)
+  session.frontmost = app(9)
+  session.manager.perform(.float)
+  await session.advance(.seconds(1))
+  #expect(session.manager.session.arrangement.floats.count == 1)
+  #expect(
+    session.manager.activity.entries.contains { $0.line.contains("no managed window has focus") })
+  await session.stop()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aDragIsReadOnceTheButtonIsReleased() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  let start = try #require(session.world.frame(11))
+  session.held = true
+  for step in 1...20 {
+    session.world.apps[mailApp.process]?.windows[11]?.frame.size.width =
+      start.width - CGFloat(step) * 5
+    session.sources.receive?(.app(mailApp.process))
+    session.time.advance(by: ms(20))
+  }
+  #expect(session.manager.plan.first { $0.window.id == 11 }?.target == start)
+  session.held = false
+  await session.advance(.seconds(1))
+  #expect(session.world.frame(11)?.width == start.width - 100)
+  #expect(session.manager.plan.allSatisfy { session.world.frame($0.window.id) == $0.target })
+  // The same change without the button is undone.
+  session.world.apps[mailApp.process]?.windows[11]?.frame.size.width = start.width + 40
+  session.sources.receive?(.app(mailApp.process))
+  await session.advance(.seconds(2))
+  #expect(session.world.frame(11)?.width == start.width - 100)
   await session.stop()
 }
 

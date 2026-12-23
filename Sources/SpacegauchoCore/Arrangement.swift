@@ -30,31 +30,41 @@ public struct Placement: Equatable, Sendable {
 /// its tree.
 public struct Arrangement: Sendable {
   /// The requested tiling of each home display, connected or not.
-  public private(set) var tilings: [UInt32: Tiling] = [:]
-  public private(set) var homes: [Int: UInt32] = [:]
+  public internal(set) var tilings: [UInt32: Tiling] = [:]
+  /// Only of slots with a tile.
+  public internal(set) var homes: [Int: UInt32] = [:]
+  /// Slots without a tile.
+  public internal(set) var floats: [Int: FloatingWindow] = [:]
   /// Where a slot stays while its home display is away. Kept, so that it does not wander.
-  private var hosts: [Int: UInt32] = [:]
+  var hosts: [Int: UInt32] = [:]
+  /// Displays with guests that the user edited. See `reshape`.
+  var edited: [UInt32: Tiling] = [:]
   /// Slots by last focus, the most recent first.
   public private(set) var recency: [Int] = []
   /// Slots whose window left the desktop. Their siblings fill the space.
   private var aside: Set<Int> = []
-  private var layout: TileLayout?
+  private(set) var layout: TileLayout?
   /// Those given, and those of them that have room for tiles.
   private var given: [Display] = []
-  private var displays: [Display] = []
+  private(set) var displays: [Display] = []
   /// Also those of displays that are away, whose tiles can still close.
-  private var rooms: [UInt32: Room] = [:]
+  private(set) var rooms: [UInt32: Room] = [:]
 
   public init() {}
 
   public var focus: Int? { recency.first }
+
+  /// Whether these are the displays of the latest update.
+  func isCurrent(_ displays: [Display]) -> Bool { displays == given }
 
   /// Take over the slots of the latest read. New ones go beside the tile that had focus last on
   /// their display. `focused` may itself be new, and then the one before it counts.
   public mutating func update(
     _ slots: [Slot], displays: [Display], layout: TileLayout, gap: CGFloat, focused: Int? = nil
   ) {
-    if displays != given {
+    let changed = displays != given
+    if changed {
+      keepEdits()
       // A size refused on one display says nothing about another one.
       for id in tilings.keys { tilings[id]?.minimums = [:] }
     }
@@ -66,19 +76,22 @@ public struct Arrangement: Sendable {
     }
     let present = Set(slots.map(\.id))
     homes = homes.filter { present.contains($0.key) }
+    floats = floats.filter { present.contains($0.key) }
+    if changed { replaceFloats(slots) }
     recency.removeAll { !present.contains($0) }
-    let known = Set(homes.keys)
+    let known = Set(homes.keys).union(floats.keys)
     if let focused, known.contains(focused) { focus(on: focused) }
 
-    aside = Set(slots.filter { !$0.keepsTile }.map(\.id))
+    let tiled = slots.filter { floats[$0.id] == nil }
+    aside = Set(tiled.filter { !$0.keepsTile }.map(\.id))
     let seen = Dictionary(uniqueKeysWithValues: self.displays.map { ($0.id, view($0.id).tree) })
-    for slot in slots where homes[slot.id] == nil {
+    for slot in tiled where homes[slot.id] == nil {
       homes[slot.id] = nearest(to: slot.lastSeen.frame)
     }
     for id in Set(homes.values).union(tilings.keys) {
       guard let room = rooms[id] else { continue }
       var tiling = tilings[id] ?? Tiling()
-      let members = slots.map(\.id).filter { homes[$0] == id }
+      let members = tiled.map(\.id).filter { homes[$0] == id }
       let visible = tiling.tree.slots.filter { !aside.contains($0) && present.contains($0) }
       tiling.sync(
         members, beside: recency.first(where: visible.contains) ?? visible.last,
@@ -92,22 +105,50 @@ public struct Arrangement: Sendable {
     let connected = Set(self.displays.map(\.id))
     let before = hosts
     hosts = [:]
-    for slot in slots {
+    for slot in tiled {
       guard let home = homes[slot.id], !connected.contains(home) else { continue }
       let host = before[slot.id].flatMap { connected.contains($0) ? $0 : nil }
       hosts[slot.id] = host ?? nearest(to: slot.lastSeen.frame)
     }
+    for (id, var tiling) in edited {
+      guard let room = rooms[id] else { continue }
+      let old = tiling.tree.slots.filter(present.contains)
+      tiling.sync(
+        shown(on: id), beside: recency.first(where: old.contains) ?? old.last, layout: layout,
+        in: room)
+      edited[id] = tiling
+    }
+  }
+
+  /// The displays change, so the guests leave or come from elsewhere. What the user did to the own
+  /// tiles of a display meanwhile stays.
+  private mutating func keepEdits() {
+    for (id, var tiling) in edited {
+      guard let room = rooms[id], tilings[id] != nil else { continue }
+      tiling.sync(
+        tiling.tree.slots.filter { homes[$0] == id }, beside: nil, layout: layout ?? .dwindle,
+        in: room)
+      if !tiling.tree.isEmpty { tilings[id] = tiling }
+    }
+    edited = [:]
   }
 
   /// Arrange every display again in its current order.
   private mutating func rebuild(_ layout: TileLayout) {
-    for (id, old) in tilings {
-      guard let room = rooms[id] else { continue }
-      var tiling = Tiling()
-      tiling.sync(old.tree.slots, beside: nil, layout: layout, in: room)
-      tiling.minimums = old.minimums
-      tilings[id] = tiling
+    func rebuilt(_ all: [UInt32: Tiling]) -> [UInt32: Tiling] {
+      var all = all
+      for (id, old) in all {
+        guard let room = rooms[id] else { continue }
+        // This leaves Fullscreen Layout, where the choice could not be seen.
+        var tiling = Tiling()
+        tiling.sync(old.tree.slots, beside: nil, layout: layout, in: room)
+        tiling.minimums = old.minimums
+        all[id] = tiling
+      }
+      return all
     }
+    tilings = rebuilt(tilings)
+    edited = rebuilt(edited)
   }
 
   public mutating func focus(on slot: Int) {
@@ -131,22 +172,26 @@ public struct Arrangement: Sendable {
     }?.id
   }
 
-  /// The tiles on a connected display. Guests from displays that are away follow its own ones.
+  /// The slots with a tile on a connected display. Guests from displays that are away follow its own.
+  private func shown(on display: UInt32) -> [Int] {
+    let guests = tilings.keys.sorted().filter { $0 != display }.flatMap { id in
+      tilings[id]?.tree.slots.filter { hosts[$0] == display } ?? []
+    }
+    return ((tilings[display]?.tree.slots ?? []) + guests).filter { !aside.contains($0) }
+  }
+
+  /// The tiles on a connected display.
   public func view(_ display: UInt32) -> Tiling {
     let own = tilings[display] ?? Tiling()
-    let away = tilings.keys.sorted().filter { $0 != display }.compactMap { tilings[$0] }
-    let guests = away.flatMap { tiling in
-      tiling.tree.slots.filter { hosts[$0] == display && !aside.contains($0) }
-    }
-    let visible = own.tree.slots.filter { !aside.contains($0) }
-    guard let room = rooms[display], visible != own.tree.slots || !guests.isEmpty else {
+    let slots = shown(on: display)
+    guard let room = rooms[display], edited[display] != nil || slots != own.tree.slots else {
       return own
     }
-    var view = own
-    view.sync(visible + guests, beside: nil, layout: layout ?? .dwindle, in: room)
-    let shown = Set(view.tree.slots)
-    for tiling in away {
-      view.minimums.merge(tiling.minimums.filter { shown.contains($0.key) }) { own, _ in own }
+    var view = edited[display] ?? own
+    view.sync(slots, beside: nil, layout: layout ?? .dwindle, in: room)
+    let shown = Set(slots)
+    view.minimums = tilings.values.reduce(into: [:]) { all, tiling in
+      all.merge(tiling.minimums.filter { shown.contains($0.key) }) { own, _ in own }
     }
     return view
   }

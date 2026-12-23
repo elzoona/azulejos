@@ -556,9 +556,6 @@ func terminalsThatRoundTheirSizeSettle(_ width: Int, _ height: Int, _ gap: Int) 
   world.beforeMove = { [unowned world] _, _ in world.lease.revoke() }
   #expect(throws: Superseded.self) { try world.pass() }
   #expect(world.writes.isEmpty == false || world.record[one].contains { $0.id == 19 })
-  let stale = world.engine
-  world.engine = committed
-  world.engine.carry(stale, at: world.now)
   world.beforeMove = nil
   world.lease = PassLease()
   try world.settle()
@@ -575,44 +572,56 @@ func terminalsThatRoundTheirSizeSettle(_ width: Int, _ height: Int, _ gap: Int) 
   try world.pass()
   var seen: [UInt32] = []
   for _ in 0..<4 {
-    try world.pass(reads: [], steps: 1)
+    try world.pass(reads: [], commands: [.focusNext])
     seen += world.raised
     world.now += .seconds(2)
   }
   #expect(seen == [21, 12, 22, 11])
-  try world.pass(reads: [one], steps: -2)
+  try world.pass(reads: [one], commands: [.focusPrevious, .focusPrevious])
   #expect(world.raised == [12])
 }
 
 @Test func quickPressesGoOnWhileTheOldWindowIsStillReported() throws {
   let world = pair()
   try world.pass()
-  try world.pass(steps: 1)
+  try world.pass(commands: [.focusNext])
   #expect(world.raised == [21])
   world.frontmost = one
   world.apps[one]?.focused = 11
-  try world.pass(steps: 1)
+  try world.pass(commands: [.focusNext])
   #expect(world.raised == [12])
   // Later the reported window counts.
   world.frontmost = one
   world.apps[one]?.focused = 11
   world.now += .seconds(2)
-  try world.pass(steps: 1)
+  try world.pass(commands: [.focusNext])
   #expect(world.raised == [21])
+}
+
+@Test func aClickAfterAFocusShortcutCountsAtOnce() throws {
+  let world = pair()
+  try world.pass()
+  try world.pass(commands: [.focusNext])
+  #expect(world.raised == [21])
+  world.frontmost = one
+  world.apps[one]?.focused = 12
+  world.heldAt = world.now + ms(100)
+  try world.pass(commands: [.focusNext])
+  #expect(world.raised == [22])
 }
 
 @Test func focusSkipsAppsThatDoNotAnswer() throws {
   let world = pair()
   try world.pass()
   world.apps[two]?.hangs = true
-  let report = try world.pass(steps: 1)
+  let report = try world.pass(commands: [.focusNext])
   #expect(world.raised == [12])
   #expect(report.focused == one)
   // The app that has the keyboard hangs. Its last tile still says where to go on.
   world.apps[two]?.hangs = false
   world.apps[one]?.hangs = true
   world.now += .seconds(2)
-  try world.pass(steps: 1)
+  try world.pass(commands: [.focusNext])
   #expect(world.raised == [22])
 }
 

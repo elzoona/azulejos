@@ -5,10 +5,15 @@ public struct SavedSettings: Equatable, Sendable {
   public var layout: TileLayout
   public var gap: CGFloat
   public var choice: AppChoice
-  public init(layout: TileLayout = .dwindle, gap: CGFloat = 8, choice: AppChoice = AppChoice()) {
+  public var shortcuts: ShortcutSettings
+  public init(
+    layout: TileLayout = .dwindle, gap: CGFloat = 8, choice: AppChoice = AppChoice(),
+    shortcuts: ShortcutSettings = ShortcutSettings()
+  ) {
     self.layout = layout
     self.gap = gap
     self.choice = choice
+    self.shortcuts = shortcuts
   }
 }
 
@@ -40,7 +45,7 @@ public enum SettingsError: Error { case invalid }
 
 /// A plain, versioned JSON file. Its words are independent of the labels in the UI.
 public struct SettingsFile: Sendable {
-  /// Files of earlier previews lack the last three.
+  /// Files of earlier previews lack everything from `newApps` on.
   private struct Contents: Codable {
     var version = 1
     var layout: String
@@ -48,6 +53,34 @@ public struct SettingsFile: Sendable {
     var newApps: Bool?
     var included: [String]?
     var excluded: [String]?
+    var shortcuts: [String: Entry]?
+  }
+
+  /// A shortcut entry. One that is no text is read as its text, so that it is reported like any other
+  /// mistake there and does not cost the user all settings.
+  private struct Entry: Codable {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    init(from decoder: any Decoder) throws {
+      let value = try decoder.singleValueContainer()
+      if let text = try? value.decode(String.self) {
+        self.text = text
+      } else if let number = try? value.decode(Double.self) {
+        text = "\(number)"
+      } else if let bool = try? value.decode(Bool.self) {
+        text = "\(bool)"
+      } else if value.decodeNil() {
+        text = ""
+      } else {
+        text = "unreadable"
+      }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+      var value = encoder.singleValueContainer()
+      try value.encode(text)
+    }
   }
 
   private static let layouts: [(name: String, layout: TileLayout)] = [
@@ -69,7 +102,8 @@ public struct SettingsFile: Sendable {
       layout: layout, gap: contents.gap,
       choice: AppChoice(
         newApps: contents.newApps ?? true, included: contents.included ?? [],
-        excluded: contents.excluded ?? []))
+        excluded: contents.excluded ?? []),
+      shortcuts: ShortcutSettings(changes: contents.shortcuts?.mapValues(\.text) ?? [:]))
   }
 
   public func save(_ settings: SavedSettings) throws {
@@ -78,7 +112,9 @@ public struct SettingsFile: Sendable {
     let name = Self.layouts.first { $0.layout == settings.layout }?.name ?? "dwindle"
     let contents = Contents(
       layout: name, gap: settings.gap, newApps: settings.choice.newApps,
-      included: settings.choice.included, excluded: settings.choice.excluded)
+      included: settings.choice.included, excluded: settings.choice.excluded,
+      shortcuts: settings.shortcuts.changes.isEmpty
+        ? nil : settings.shortcuts.changes.mapValues(Entry.init))
     try encoder.encode(contents).write(to: file, options: .atomic)
   }
 }

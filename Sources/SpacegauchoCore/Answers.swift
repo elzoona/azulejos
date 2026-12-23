@@ -36,6 +36,9 @@ public struct Answers: Sendable {
     return answer.accepted == nil && answer.writes < Self.attempts
   }
 
+  /// When a slot was written last. A gesture before that is over.
+  func writtenAt(_ slot: Int) -> Duration? { answers[slot]?.at }
+
   /// `again` if the frame is not the app's own choice, so it should be asked once more.
   mutating func wrote(
     _ slot: Int, _ target: CGRect, got frame: CGRect, again: Bool = false, now: Duration

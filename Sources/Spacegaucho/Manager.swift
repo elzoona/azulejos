@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import SpacegauchoCore
 import SwiftUI
 
@@ -23,8 +24,21 @@ final class Manager: ObservableObject {
   @Published private(set) var choice = AppChoice()
   /// Decisions about apps without a bundle identifier.
   @Published private var unnamed: [ProcessIdentity: Bool] = [:]
-  @Published var layout = TileLayout.dwindle { didSet { if layout != oldValue { arrange() } } }
-  @Published var gap: CGFloat = 8 { didSet { if gap != oldValue { arrange() } } }
+  /// What the user chose. A running session follows through the command queue.
+  @Published private var arranged = LayoutSettings()
+  var layout: TileLayout {
+    get { arranged.layout }
+    set { perform(.layout(newValue)) }
+  }
+  var gap: CGFloat {
+    get { arranged.gap }
+    set { perform(.gap(newValue)) }
+  }
+  @Published private(set) var keys = ShortcutSettings()
+  /// Shortcuts that do not work, and why. Refusals by macOS are known only while tiling is on.
+  @Published private(set) var shortcutProblems: [Command: ShortcutProblem] = [:]
+  /// macOS may withhold keys from us, for example while a password is typed.
+  @Published private(set) var isInputSecure = false
   /// The previewed or running session.
   @Published private(set) var session = Automatic()
   /// What the last preview read. Windows of excluded apps are never in it.
@@ -48,6 +62,10 @@ final class Manager: ObservableObject {
   private let locked: @MainActor () -> Bool
   private let presence: @MainActor (ProcessIdentity) -> Presence
   private let shortcuts: any ShortcutRegistration
+  private let keyboard: any KeyboardSource
+  private let secureInput: @MainActor () -> Bool
+  /// The app that last had the keyboard, other than this one.
+  private var front: ProcessIdentity?
   @Published var blocked = false
   private(set) var restoreOnQuit = false
   @Published private(set) var hasPreview = false
@@ -66,6 +84,8 @@ final class Manager: ObservableObject {
     folder: URL = URL.applicationSupportDirectory.appendingPathComponent(
       "Spacegaucho Swift Preview", isDirectory: true),
     shortcuts: any ShortcutRegistration = Shortcuts(),
+    keyboard: any KeyboardSource = SystemKeyboard(),
+    secureInput: @escaping @MainActor () -> Bool = { IsSecureEventInputEnabled() },
     snapshot: @escaping Snapshot = { try Accessibility($0).evidence },
     connect: @escaping Connect = { try Accessibility($0, restoring: $1) },
     running: @escaping @MainActor () -> [AppEntry] = { Desktop.apps() },
@@ -90,6 +110,8 @@ final class Manager: ObservableObject {
     self.locked = locked
     self.presence = presence
     self.shortcuts = shortcuts
+    self.keyboard = keyboard
+    self.secureInput = secureInput
     journal = FileJournal(directory: folder)
     settings = SettingsFile(directory: folder)
     do {
@@ -107,7 +129,11 @@ final class Manager: ObservableObject {
       blocked = true
       message = Self.explain(error)
     }
-    if !blocked { loadSettings() }
+    if !blocked {
+      loadSettings()
+      updateShortcuts()
+    }
+    keyboard.watch { [weak self] in self?.updateShortcuts() }
     refreshApps()
   }
 
@@ -130,9 +156,12 @@ final class Manager: ObservableObject {
     do {
       let saved = try settings.load()
       if let saved {
-        layout = saved.layout
-        gap = saved.gap
+        arranged = LayoutSettings(layout: saved.layout, gap: saved.gap)
         choice = saved.choice
+        keys = saved.shortcuts
+        for word in keys.unknown {
+          activity.record("Load settings — no command is called “\(word)”", isError: true)
+        }
       }
       savesSettings = true
       if saved == nil { saveSettings() }
@@ -145,14 +174,104 @@ final class Manager: ObservableObject {
 
   private func saveSettings() {
     guard savesSettings else { return }
-    do { try settings.save(SavedSettings(layout: layout, gap: gap, choice: choice)) } catch {
+    do {
+      try settings.save(
+        SavedSettings(layout: layout, gap: gap, choice: choice, shortcuts: keys))
+    } catch {
       activity.failure("Save settings", error)
     }
   }
 
-  private func arrange() {
+  // MARK: Commands
+
+  /// Everything that shortcuts, the menu bar and the window ask for goes through here.
+  func perform(_ command: Command) {
+    if command == .stop { return stopAutomatic() }
+    var next = arranged
+    if next.apply(command) {
+      guard next != arranged else { return }
+      arranged = next
+      saveSettings()
+      if !automatic, hasPreview { replan() }
+    }
+    guard automatic else { return }
+    if loop?.send(command) != true {
+      activity.record("Ignored “\(command.name)” — too many commands are waiting", isError: true)
+    }
+  }
+
+  private func pressed(_ command: Command) {
+    guard automatic else { return }
+    activity.record("Shortcut · \(command.name)")
+    perform(command)
+  }
+
+  /// A command from our own window is about the window the user had before.
+  private func currentFront() -> ProcessIdentity? {
+    let current = frontmost()
+    if current?.pid != getpid() { front = current }
+    return front
+  }
+
+  // MARK: Shortcuts
+
+  /// The shortcut of a command, if it works.
+  func working(_ command: Command) -> Chord? {
+    shortcutProblems[command]?.isWarning != false ? keys.chord(for: command) : nil
+  }
+
+  func setShortcut(_ chord: Chord?, for command: Command) {
+    keys.set(chord, for: command)
+    shortcutsChanged()
+  }
+
+  func resetShortcut(_ command: Command) {
+    keys.reset(command)
+    shortcutsChanged()
+  }
+
+  func resetShortcuts() {
+    keys.resetAll()
+    shortcutsChanged()
+  }
+
+  private func shortcutsChanged() {
     saveSettings()
-    if automatic { loop?.receive(.command) } else if hasPreview { replan() }
+    updateShortcuts()
+  }
+
+  /// While a new shortcut is recorded, the old ones must not act on it.
+  func recordShortcut(_ isRecording: Bool) {
+    if isRecording { shortcuts.stop() } else { updateShortcuts() }
+  }
+
+  /// Find the keys on the current keyboard, and register them while tiling is on.
+  private func updateShortcuts() {
+    let (presses, found) = keys.resolve(on: keyboard.read())
+    var problems = found
+    if automatic {
+      problems.merge(shortcuts.register(presses) { [weak self] in self?.pressed($0) }) { $1 }
+    }
+    guard problems != shortcutProblems else { return }
+    for command in Command.assignable {
+      guard let problem = problems[command], problem != shortcutProblems[command] else { continue }
+      activity.record(
+        "Shortcut for “\(command.name)” — \(problem.explanation)", isError: !problem.isWarning)
+    }
+    shortcutProblems = problems
+  }
+
+  private func checkSecureInput() {
+    let isSecure = secureInput()
+    guard isSecure != isInputSecure else { return }
+    isInputSecure = isSecure
+    if isSecure {
+      activity.record(
+        "Secure input is on, as in a password field. Shortcuts may not work until it ends.")
+    } else {
+      activity.record("Secure input ended")
+      if automatic { updateShortcuts() }
+    }
   }
 
   // MARK: Apps
@@ -446,43 +565,26 @@ extension Manager {
       message = "The running apps changed. Check the list and confirm again."
       return
     }
-    guard shortcuts.start({ [weak self] in self?.handle($0) }) else {
-      activity.record(
-        shortcuts.failureDetail ?? "Global shortcut registration failed", isError: true)
-      message = "A global shortcut is unavailable. Automatic tiling did not start."
-      return
-    }
     automatic = true
     busy = true
     restoreOnQuit = true
     confirmed = false
     failing = [:]
     message = "Automatic tiling is on."
+    // One that is missing is named. The menu bar and the window can always stop.
+    updateShortcuts()
     activity.record("Automatic tiling is on · \(included.count) apps")
     loop = ObservationLoop(
-      engine: session, journal: journal, connect: connect, worker: worker, time: time,
+      engine: session, settings: arranged, journal: journal, connect: connect, worker: worker,
+      time: time,
       sources: sources, screens: screens, held: held, locked: locked, presence: presence,
       request: { [weak self] in
         guard let self else { return nil }
         refreshApps()
-        return .init(layout: layout, gap: gap, apps: included, frontmost: frontmost())
+        checkSecureInput()
+        return .init(apps: included, frontmost: currentFront())
       },
       report: { [weak self] in self?.handle($0) })
-  }
-
-  func handle(_ command: Shortcut) {
-    guard automatic else { return }
-    activity.record("Shortcut · \(command)")
-    switch command {
-    case .previous: loop?.focus(by: -1)
-    case .next: loop?.focus(by: 1)
-    case .flip:
-      let all = TileLayout.allCases
-      layout = all[((all.firstIndex(of: layout) ?? 0) + 1) % all.count]
-    case .increase: gap = min(SavedSettings.gaps.upperBound, gap + 2)
-    case .decrease: gap = max(SavedSettings.gaps.lowerBound, gap - 2)
-    case .stop: stopAutomatic()
-    }
   }
 
   func stopAutomatic() {
@@ -510,10 +612,16 @@ extension Manager {
     let report = update.report
     if update.changed {
       activity.record(
-        "Reflow · \(plan.count) windows · \(update.request.layout.name) · gap \(Int(update.request.gap)) pt"
+        "Reflow · \(plan.count) windows · \(update.settings.layout.name) · gap \(Int(update.settings.gap)) pt"
       )
     }
     if let process = report.focused { activate(process) }
+    for (command, reason) in update.refused {
+      activity.record("“\(command.name)” did nothing — \(reason.rawValue)")
+    }
+    for command in update.expired {
+      activity.record("Gave up on “\(command.name)” — an app does not respond", isError: true)
+    }
     if let failure = report.focusFailure { activity.failure("Focus", failure) }
     // A failing app is retried for as long as it runs, so only the first times are news.
     for (process, attempt) in update.failures.sorted(by: { $0.key.pid < $1.key.pid }) {
@@ -567,6 +675,7 @@ extension Manager {
     shortcuts.stop()
     loop = nil
     automatic = false
+    updateShortcuts()
     reset()
     reload()
     activity.record(reason)

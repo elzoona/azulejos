@@ -123,7 +123,7 @@ func unusableRecordBlocksMovesAndStaysUntouched(_ index: Int) throws {
   #expect(throws: expected) { try journal.save(RecoveryRecord([third])) }
   #expect(throws: expected) { try journal.save(RecoveryRecord()) }
 
-  let manager = Manager(folder: folder.url, running: { [] })
+  let manager = Manager(folder: folder.url, keyboard: FakeKeyboard(), running: { [] })
   #expect(manager.blocked)
   #expect(manager.pending.isEmpty)
   #expect(manager.preview() == nil)
@@ -147,9 +147,9 @@ func unusableRecordBlocksMovesAndStaysUntouched(_ index: Int) throws {
   let folder = try Folder()
   try folder.write(old)
   do {
-    let manager = Manager(folder: folder.url, running: { [] })
+    let manager = Manager(folder: folder.url, keyboard: FakeKeyboard(), running: { [] })
     #expect(manager.pending == RecoveryRecord([first]))
-    let duplicate = Manager(folder: folder.url, running: { [] })
+    let duplicate = Manager(folder: folder.url, keyboard: FakeKeyboard(), running: { [] })
     #expect(duplicate.blocked)
     #expect(duplicate.message == Manager.explain(RecoveryError.inUse))
     #expect(duplicate.pending.isEmpty)
@@ -160,7 +160,7 @@ func unusableRecordBlocksMovesAndStaysUntouched(_ index: Int) throws {
     withExtendedLifetime(manager) {}
   }
   #expect(try String(contentsOf: folder.file, encoding: .utf8) == old)
-  #expect(!Manager(folder: folder.url, running: { [] }).blocked)
+  #expect(!Manager(folder: folder.url, keyboard: FakeKeyboard(), running: { [] }).blocked)
 }
 
 @Test func invalidRecordIsNeverWritten() throws {

@@ -1,0 +1,568 @@
+import CoreGraphics
+import Testing
+
+@testable import SpacegauchoCore
+
+private let one = app(1)
+private let two = app(2)
+
+/// Three columns on the left display and one tile on the right one: 11, 12, 21 and 22. Focus is on 11.
+/// Without gaps, so 400 points each, and 1000 for 22.
+private func desk() throws -> World {
+  let world = World()
+  world.layout = .columns
+  world.gap = 0
+  for (id, process, x) in [(11, one, 30), (12, one, 60), (21, two, 90), (22, two, 1300)]
+    as [(UInt32, ProcessIdentity, CGFloat)]
+  {
+    world.open(id, in: process, at: CGRect(x: x, y: 40, width: 300, height: 200))
+  }
+  try world.settle()
+  try focus(11, world)
+  return world
+}
+
+private func focus(_ id: UInt32, _ world: World) throws {
+  world.frontmost = world.all.first { world.apps[$0]?.windows[id] != nil }
+  world.apps[world.frontmost!]?.focused = id
+  world.now += .seconds(2)
+  try world.pass()
+}
+
+private func order(_ world: World, on display: UInt32 = 1) -> [UInt32] {
+  world.engine.plan.filter { $0.display == display }.map(\.window.id)
+}
+private func slot(_ id: UInt32, _ world: World) throws -> Int {
+  try #require(world.engine.tracker.slots.first { $0.lastSeen.id == id }).id
+}
+private func expectHome(_ world: World) throws {
+  try world.stop()
+  #expect(world.record.isEmpty)
+  for app in world.apps.values {
+    for (id, window) in app.windows { #expect(window.frame == window.home, "Window \(id)") }
+  }
+}
+
+// MARK: Focus and tiles
+
+@Test func directionalFocusFollowsFramesAcrossDisplays() throws {
+  let world = try desk()
+  for (direction, expected) in [(.right, 12), (.right, 21), (.right, 22), (.left, 21)]
+    as [(Direction, UInt32)]
+  {
+    try world.pass(commands: [.focus(direction)])
+    #expect(world.raised == [expected])
+  }
+  let refused = try world.pass(commands: [.focus(.up)])
+  #expect(world.raised.isEmpty)
+  #expect(refused.outcomes.values.map { $0 } == [.refused(.nothingThere)])
+  #expect(world.queue.entries.isEmpty)
+}
+
+@Test func commandsOfOnePassActInOrderAndRaiseOnlyTheLastWindow() throws {
+  let world = try desk()
+  // The second and third are about the window that the first gives focus to.
+  try world.pass(commands: [.focus(.right), .move(.right), .larger])
+  #expect(order(world) == [11, 21, 12])
+  #expect(world.frame(12)?.width == 450)
+  #expect(world.raised == [12])
+  try expectHome(world)
+}
+
+@Test func aTileMovesPastItsNeighborThenDocksThenLeavesForTheNextDisplay() throws {
+  let world = try desk()
+  try world.pass(commands: [.move(.right)])
+  #expect(order(world) == [12, 11, 21])
+  try world.pass(commands: [.move(.up)])
+  #expect(world.frame(11) == CGRect(x: 0, y: 0, width: 1200, height: 400))
+  try world.pass(commands: [.move(.right)])
+  #expect(world.frame(11) == CGRect(x: 600, y: 0, width: 600, height: 800))
+  try world.pass(commands: [.move(.right)])
+  #expect(order(world) == [12, 21])
+  #expect(order(world, on: 2) == [22, 11])
+  #expect(world.raised == [11], "Focus goes with the window")
+  world.check()
+  try expectHome(world)
+}
+
+@Test func sendingGoesAroundTheDisplaysWithFocus() throws {
+  let world = try desk()
+  try world.pass(commands: [.sendNext])
+  #expect(order(world, on: 2) == [22, 11])
+  #expect(world.raised == [11])
+  try world.pass(commands: [.sendNext])
+  #expect(order(world, on: 2) == [22])
+  #expect(Set(order(world)) == [11, 12, 21])
+  world.displays.removeLast()
+  try world.pass()
+  let report = try world.pass(commands: [.sendPrevious])
+  #expect(report.outcomes.values.map { $0 } == [.refused(.noDisplay)])
+}
+
+@Test func sizesBalanceTurnAndFullscreenLayout() throws {
+  let world = try desk()
+  try world.pass(commands: [.larger, .larger])
+  #expect(world.frame(11)?.width == 500)
+  try world.pass(commands: [.smaller])
+  #expect(world.frame(11)?.width == 450)
+  try world.pass(commands: [.balance])
+  #expect(world.frame(11)?.width == 400)
+  try world.pass(commands: [.fullscreen])
+  for id in [11, 12, 21] as [UInt32] { #expect(world.frame(id) == world.displays[0].area) }
+  #expect(world.frame(22) == world.displays[1].area)
+  // The tiles share one frame, so directions step through them, and sizes mean nothing.
+  try world.pass(commands: [.focus(.right)])
+  #expect(world.raised == [12])
+  let report = try world.pass(commands: [.larger])
+  #expect(report.outcomes.values.map { $0 } == [.refused(.fullscreen)])
+  try world.pass(commands: [.fullscreen, .turn])
+  #expect(world.frame(11)?.width == 1200)
+  #expect(world.frame(11)?.minY == 0)
+  #expect(world.frame(21)?.maxY == 800)
+  try expectHome(world)
+}
+
+/// The tree still has the minimized window, which returns to its place between the others.
+@Test func editsWorkOnWhatIsShownAndKeepThePlaceOfAMinimizedWindow() throws {
+  let world = try desk()
+  world.apps[one]?.windows[12]?.exclusion = .minimized
+  try world.settle()
+  #expect(world.frame(11)?.width == 600)
+  try world.pass(commands: [.larger])
+  #expect(world.frame(11)?.width == 650)
+  #expect(world.frame(21)?.width == 550)
+  try world.pass(commands: [.turn])
+  #expect(world.frame(11)?.width == 1200)
+  try world.pass(commands: [.turn])
+  world.apps[one]?.windows[12]?.exclusion = nil
+  try world.settle()
+  #expect(order(world) == [11, 12, 21])
+  world.check()
+}
+
+/// Only the split on screen turns, and a returning window finds its place and its share.
+@Test func editsReachTheShownPartOfANestedTree() throws {
+  let world = try desk()
+  try focus(21, world)
+  try world.pass(commands: [.move(.down)])
+  #expect(world.frame(21) == CGRect(x: 0, y: 400, width: 1200, height: 400))
+  world.apps[two]?.windows[21]?.exclusion = .minimized
+  try focus(12, world)
+  try world.pass(commands: [.larger, .turn])
+  #expect(world.frame(11) == CGRect(x: 0, y: 0, width: 1200, height: 366))
+  world.apps[two]?.windows[21]?.exclusion = nil
+  try world.settle()
+  #expect(world.frame(21) == CGRect(x: 0, y: 400, width: 1200, height: 400))
+  #expect(world.frame(11)?.width == 1200)
+
+  let other = try desk()
+  other.apps[one]?.windows[11]?.exclusion = .minimized
+  try focus(12, other)
+  try other.pass(commands: [.larger])
+  #expect(other.frame(12)?.width == 650)
+  other.apps[one]?.windows[11]?.exclusion = nil
+  try other.settle()
+  #expect(order(other) == [11, 12, 21])
+  #expect(other.frame(11)?.width == 400)
+}
+
+/// The guests go home. What was done to the display's own tiles stays.
+@Test func editsWhileADisplayIsAwayDoNotReachItsTree() throws {
+  let world = try desk()
+  let both = world.displays
+  world.displays.removeLast()
+  world.apps[two]?.windows[22]?.frame.origin.x = 500
+  try world.settle()
+  #expect(order(world) == [11, 12, 21, 22])
+  try focus(22, world)
+  try world.pass(commands: [.move(.left), .larger])
+  #expect(order(world) == [11, 12, 22, 21])
+  #expect(world.frame(22)?.width == 350)
+  try focus(11, world)
+  try world.pass(commands: [.move(.right)])
+  #expect(order(world) == [12, 11, 22, 21])
+  world.check()
+  world.displays = both
+  try world.settle()
+  #expect(order(world) == [12, 11, 21])
+  #expect(order(world, on: 2) == [22])
+  #expect(world.frame(22) == both[1].area)
+  world.check()
+  try expectHome(world)
+}
+
+@Test func commandsNeedAManagedWindowWithFocus() throws {
+  let world = try desk()
+  world.now += .seconds(2)
+  world.frontmost = app(9)
+  let report = try world.pass(commands: [.larger, .float, .sendNext])
+  #expect(report.outcomes.count == 3)
+  #expect(report.outcomes.values.allSatisfy { $0 == .refused(.noWindow) })
+  #expect(world.writes.isEmpty && world.raised.isEmpty)
+  // Directions bring focus back.
+  try world.pass(commands: [.focus(.left)])
+  #expect(world.raised == [11])
+}
+
+@Test func layoutCommandsAreCarriedOutInTheirTurn() throws {
+  let world = try desk()
+  // The new layout would undo an edit that comes before it. This one comes after.
+  try world.pass(commands: [.layout(.rows), .move(.up), .move(.down), .larger, .widerGap])
+  #expect(world.layout == .rows)
+  #expect(world.gap == 2)
+  #expect(order(world) == [12, 11, 21])
+  #expect((world.frame(11)?.height ?? 0) > (world.frame(12)?.height ?? 0))
+}
+
+// MARK: Exactly once
+
+/// Every point at which a pass can be given up: at any of its writes, or after its end.
+@Test(arguments: 0...5)
+func aCommandIsCarriedOutOnceHoweverOftenPassesAreDiscarded(_ point: Int) throws {
+  let commands: [Command] = [
+    .focus(.right), .larger, .move(.right), .sendNext, .float, .widerGap,
+  ]
+  let expected = try desk()
+  try expected.pass(commands: commands)
+  try expected.settle()
+
+  let world = try desk()
+  for attempt in 0..<3 {
+    var left = point
+    world.lease = PassLease()
+    world.beforeMove = { [unowned world] _, _ in
+      if left == 0 { world.lease.revoke() }
+      left -= 1
+    }
+    #expect(throws: Superseded.self) {
+      try world.pass(commands: attempt == 0 ? commands : [], isDiscarded: true)
+    }
+  }
+  world.beforeMove = nil
+  world.lease = PassLease()
+  #expect(!world.queue.entries.isEmpty)
+  try world.settle()
+  #expect(world.queue.entries.isEmpty)
+  #expect(world.gap == 2)
+  #expect(world.engine.plan.map(\.target) == expected.engine.plan.map(\.target))
+  #expect(world.engine.arrangement.floats == expected.engine.arrangement.floats)
+  for id in [11, 12, 21, 22] as [UInt32] { #expect(world.frame(id) == expected.frame(id)) }
+  #expect(world.apps[one]?.focused == 12)
+  world.check()
+  try expectHome(world)
+}
+
+@Test func aRaisedWindowIsNotRaisedAgainAfterADiscardedPass() throws {
+  let world = try desk()
+  #expect(throws: Superseded.self) {
+    try world.pass(commands: [.focusNext], isDiscarded: true)
+  }
+  #expect(world.raised == [12])
+  #expect(world.queue.entries.isEmpty)
+  try world.pass()
+  #expect(world.raised.isEmpty)
+}
+
+/// Focus has moved on already when the first command is carried out again.
+@Test func aRepeatedCommandIsStillAboutTheSameWindow() throws {
+  let world = try desk()
+  #expect(throws: Superseded.self) {
+    try world.pass(commands: [.larger, .focus(.right)], isDiscarded: true)
+  }
+  #expect(world.raised == [12])
+  world.now += .seconds(2)
+  try world.settle()
+  #expect(world.frame(11)?.width == 450)
+  #expect(world.apps[one]?.focused == 12)
+}
+
+/// The discarded pass has moved the window already. That was not the user.
+@Test func aFloatIsSentOnlyOneDisplayFurther() throws {
+  let world = try desk()
+  try world.pass(commands: [.float])
+  #expect(throws: Superseded.self) { try world.pass(commands: [.sendNext], isDiscarded: true) }
+  try world.settle()
+  #expect(world.engine.arrangement.floats.values.first?.home == 2)
+  #expect(world.frame(11)?.minX == 1200)
+}
+
+@Test func aCommandWaitsForAnAppAndIsGivenUpAfterAWhile() throws {
+  let world = try desk()
+  world.apps[one]?.hangs = true
+  try focus(21, world)
+  try world.pass(commands: [.focus(.left), .move(.left)])
+  #expect(world.raised.isEmpty)
+  #expect(world.queue.entries.count == 2, "Later ones do not overtake")
+  world.apps[one]?.hangs = false
+  try world.pass()
+  #expect(world.raised == [12])
+  #expect(order(world) == [12, 11, 21])
+  #expect(world.queue.entries.isEmpty)
+
+  try focus(21, world)
+  world.apps[one]?.hangs = true
+  for _ in 0..<12 {
+    try world.pass(
+      commands: world.queue.entries.isEmpty && world.expired.isEmpty ? [.focus(.left)] : [])
+  }
+  #expect(world.expired == [.focus(.left)])
+  world.apps[one]?.hangs = false
+  try world.pass()
+  #expect(world.raised.isEmpty)
+}
+
+@Test func theQueueIsBounded() {
+  var queue = CommandQueue()
+  for _ in 0..<100 { queue.add(.focusNext) }
+  #expect(queue.entries.count == CommandQueue.repeats)
+  for gap in 0..<100 { queue.add(.gap(CGFloat(gap))) }
+  #expect(queue.entries.count == CommandQueue.repeats + 1)
+  #expect(queue.entries.last?.command == .gap(99))
+  for index in 0..<100 { queue.add(index % 2 == 0 ? .larger : .smaller) }
+  #expect(queue.entries.count == CommandQueue.limit)
+  #expect(queue.add(.balance) == false)
+  #expect(Set(queue.entries.map(\.id)).count == CommandQueue.limit)
+}
+
+// MARK: Floats and pins
+
+@Test func aFloatLeavesTheTreeAndIsNotWrittenAnyMore() throws {
+  let world = try desk()
+  try world.pass(commands: [.float])
+  #expect(order(world) == [12, 21])
+  #expect(world.frame(12)?.width == 600)
+  #expect(!world.writes.contains(11), "It stays where it was")
+  let free = CGRect(x: 333, y: 222, width: 444, height: 555)
+  world.apps[one]?.windows[11]?.frame = free
+  world.gap = 10
+  try world.settle()
+  #expect(world.frame(11) == free)
+  // Cycling reaches it after the tiles (#391).
+  try focus(22, world)
+  try world.pass(commands: [.focusNext])
+  #expect(world.raised == [11])
+  // A direction starts at its frame.
+  try world.pass(commands: [.focus(.right)])
+  #expect(world.raised == [21] || world.raised == [22])
+  try focus(11, world)
+  try world.pass(commands: [.float])
+  #expect(Set(order(world)) == [11, 12, 21])
+  world.check()
+  try expectHome(world)
+}
+
+@Test func aFloatBelongsToTheDisplayOfItsCenterAndIsRetiledThere() throws {
+  let world = try desk()
+  try world.pass(commands: [.float])
+  // Its top left is still on the first display. The center is behind the edge of the area (#393).
+  world.displays[1] = Display(id: 2, area: CGRect(x: 1200, y: 30, width: 1000, height: 870))
+  try world.settle()
+  world.apps[one]?.windows[11]?.frame = CGRect(x: 1100, y: 0, width: 400, height: 50)
+  try world.pass()
+  #expect(world.engine.arrangement.floats.values.first?.home == 2)
+  try world.pass(commands: [.float])
+  #expect(order(world, on: 2) == [22, 11])
+}
+
+/// macOS moves the window away when the display goes. That is no wish of the user (#405, #152).
+@Test func aFloatComesBackWithItsDisplay() throws {
+  let world = try desk()
+  try focus(22, world)
+  try world.pass(commands: [.float])
+  let place = CGRect(x: 1500, y: 300, width: 600, height: 500)
+  world.apps[two]?.windows[22]?.frame = place
+  try world.pass()
+  let both = world.displays
+  world.displays.removeLast()
+  world.apps[two]?.windows[22]?.frame = CGRect(x: 700, y: 300, width: 600, height: 500)
+  try world.pass()
+  #expect(world.frame(22) == CGRect(x: 300, y: 300, width: 600, height: 500))
+  try world.settle()
+  // Once it is there the user may move it, and nothing is written.
+  let moved = CGRect(x: 10, y: 10, width: 600, height: 500)
+  world.apps[two]?.windows[22]?.frame = moved
+  try world.pass()
+  #expect(world.writes.isEmpty)
+  // The display can return at another position.
+  world.displays = [both[0], Display(id: 2, area: both[1].area.offsetBy(dx: -2200, dy: 100))]
+  try world.settle()
+  #expect(world.frame(22) == place.offsetBy(dx: -2200, dy: 100))
+  try world.settle()
+  #expect(world.writes.isEmpty)
+  world.displays = both
+  try world.settle()
+  #expect(world.frame(22) == place)
+  try expectHome(world)
+}
+
+@Test func aPinnedWindowStaysPut() throws {
+  let world = try desk()
+  try world.pass(commands: [.pin])
+  #expect(order(world) == [12, 21])
+  for command in [.float, .move(.right), .sendNext] as [Command] {
+    let report = try world.pass(commands: [command])
+    #expect(report.outcomes.values.map { $0 } == [.refused(.pinned)])
+    #expect(world.writes.isEmpty)
+  }
+  let sized = try world.pass(commands: [.larger])
+  #expect(sized.outcomes.values.map { $0 } == [.refused(.floating)])
+  try world.pass(commands: [.pin])
+  #expect(world.writes.isEmpty, "Without the pin it still floats")
+  try world.pass(commands: [.float])
+  #expect(Set(order(world)) == [11, 12, 21])
+  try expectHome(world)
+}
+
+@Test func aFloatKeepsItsStateWhenItsTabChanges() throws {
+  let world = try desk()
+  try world.pass(commands: [.pin])
+  let id = try slot(11, world)
+  let frame = try #require(world.frame(11))
+  let home = try #require(world.window(11)?.home)
+  world.close(11, in: one)
+  world.open(19, in: one, at: frame, home: home)
+  world.apps[one]?.focused = 19
+  try world.settle()
+  #expect(try slot(19, world) == id)
+  #expect(world.engine.arrangement.floats[id]?.isPinned == true)
+  world.check()
+  try expectHome(world)
+}
+
+@Test func aSentFloatKeepsItsSizeAndArrivesOnce() throws {
+  let world = try desk()
+  try world.pass(commands: [.float])
+  world.apps[one]?.windows[11]?.frame = CGRect(x: 100, y: 200, width: 500, height: 300)
+  try world.pass(commands: [.sendNext])
+  #expect(world.frame(11) == CGRect(x: 1300, y: 200, width: 500, height: 300))
+  #expect(world.engine.arrangement.floats.values.allSatisfy { $0.pending == nil })
+  #expect(world.raised == [11])
+  world.apps[one]?.windows[11]?.frame.origin.x = 1400
+  try world.settle()
+  #expect(world.frame(11)?.minX == 1400)
+}
+
+// MARK: Pointer
+
+private func drag(_ id: UInt32, _ world: World, to frame: CGRect) throws {
+  for process in world.all where world.apps[process]?.windows[id] != nil {
+    world.apps[process]?.windows[id]?.frame = frame
+  }
+  world.heldAt = world.now + ms(450)
+  try world.pass()
+}
+
+@Test func aDraggedEdgeResizesTheSplit() throws {
+  let world = try desk()
+  try drag(11, world, to: CGRect(x: 0, y: 0, width: 520, height: 800))
+  #expect(world.frame(11)?.width == 520)
+  #expect(world.frame(12) == CGRect(x: 520, y: 0, width: 280, height: 800))
+  #expect(world.frame(21)?.width == 400)
+  try world.settle()
+  #expect(world.frame(11)?.width == 520)
+  try expectHome(world)
+}
+
+/// The window is smaller than its tile. Only the edge that the user moved counts.
+@Test func aDragOfAnEdgeIgnoresWhatTheAppRoundedAway() throws {
+  let world = try desk()
+  world.apps[one]?.windows[11]?.maximum.width = 370
+  world.gap = 1
+  try world.settle()
+  world.gap = 0
+  try world.settle()
+  #expect(world.frame(11)?.width == 370)
+  try drag(11, world, to: CGRect(x: 0, y: 0, width: 370, height: 700))
+  #expect(world.frame(12)?.minX == 400)
+}
+
+@Test func aDroppedTileSwapsOrDocks() throws {
+  let world = try desk()
+  // The center is in the middle of 21.
+  try drag(11, world, to: CGRect(x: 810, y: 10, width: 400, height: 800))
+  #expect(order(world) == [21, 12, 11])
+  // An app may resize what is dragged. Both edges still went the same way (#429).
+  try drag(11, world, to: CGRect(x: 400, y: 500, width: 380, height: 360))
+  #expect(order(world) == [21, 12, 11])
+  #expect(world.frame(12) == CGRect(x: 600, y: 0, width: 600, height: 400))
+  #expect(world.frame(11) == CGRect(x: 600, y: 400, width: 600, height: 400))
+  world.check()
+}
+
+@Test func aTileDroppedOnAnotherDisplayMovesThere() throws {
+  let world = try desk()
+  try drag(11, world, to: CGRect(x: 1500, y: 100, width: 400, height: 800))
+  #expect(order(world) == [12, 21])
+  #expect(Set(order(world, on: 2)) == [11, 22])
+  world.check()
+  try expectHome(world)
+}
+
+@Test func whatIsNoDropSnapsBack() throws {
+  let world = try desk()
+  let tile = try #require(world.frame(11))
+  // Still over its own tile.
+  try drag(11, world, to: tile.offsetBy(dx: 90, dy: 40))
+  #expect(world.frame(11) == tile)
+  // Moved without the pointer, as by a script or macOS.
+  world.heldAt = nil
+  world.apps[one]?.windows[11]?.frame = CGRect(x: 810, y: 10, width: 400, height: 800)
+  try world.pass()
+  #expect(world.frame(11) == tile)
+  #expect(order(world) == [11, 12, 21])
+  // In Fullscreen Layout there is nothing to drop it on (#392).
+  try world.pass(commands: [.fullscreen])
+  try drag(11, world, to: CGRect(x: 300, y: 100, width: 1200, height: 800))
+  #expect(order(world) == [11, 12, 21])
+  #expect(world.frame(11) == world.displays[0].area)
+}
+
+/// The button was down before our write, so the size is the app's answer and not another drag.
+@Test func aLateCorrectionAfterADropIsNoGesture() throws {
+  let world = try desk()
+  world.heldAt = world.now + ms(450)
+  world.gap = 10
+  try world.pass()
+  let before = world.engine.arrangement.tilings[1]?.tree
+  world.apps[one]?.windows[11]?.frame.size.width += 60
+  try world.pass()
+  #expect(world.engine.arrangement.tilings[1]?.tree == before)
+  let slot = try slot(11, world)
+  #expect(world.engine.arrangement.tilings[1]?.minimums[slot] != nil, "It cannot be smaller")
+}
+
+@Test(arguments: 0...3)
+func aGestureSurvivesADiscardedPass(_ point: Int) throws {
+  let world = try desk()
+  try focus(21, world)
+  try world.pass(commands: [.float])
+  let free = CGRect(x: 1300, y: 50, width: 300, height: 300)
+  world.apps[two]?.windows[21]?.frame = free
+  world.apps[one]?.windows[11]?.frame.size.width = 700
+  world.heldAt = world.now + ms(450)
+  var left = point
+  world.beforeMove = { [unowned world] _, _ in
+    if left == 0 { world.lease.revoke() }
+    left -= 1
+  }
+  #expect(throws: Superseded.self) { try world.pass(isDiscarded: true) }
+  world.beforeMove = nil
+  world.lease = PassLease()
+  world.heldAt = nil
+  try world.settle()
+  #expect(world.frame(11)?.width == 700)
+  #expect(world.frame(12)?.width == 500)
+  #expect(world.frame(21) == free)
+  #expect(world.engine.arrangement.floats.values.first?.home == 2)
+}
+
+@Test func gesturesAreReadFromTheEdgesThatMoved() throws {
+  let start = CGRect(x: 100, y: 100, width: 400, height: 300)
+  func read(_ frame: CGRect) -> Gesture.Kind? { Gesture(slot: 1, from: start, to: frame)?.kind }
+  #expect(read(start.offsetBy(dx: 5, dy: 0)) == nil)
+  #expect(read(start.offsetBy(dx: 6, dy: 0)) == .moved)
+  #expect(read(CGRect(x: 100, y: 100, width: 405, height: 300)) == nil)
+  #expect(read(CGRect(x: 80, y: 100, width: 420, height: 300)) == .resized)
+  #expect(read(CGRect(x: 100, y: 80, width: 450, height: 320)) == .resized)
+  #expect(read(CGRect(x: 600, y: 200, width: 300, height: 200)) == .moved)
+}

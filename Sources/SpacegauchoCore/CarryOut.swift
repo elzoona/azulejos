@@ -1,0 +1,244 @@
+import CoreGraphics
+
+/// Carrying out commands. They change the arrangement only. The pass then writes all of it at once
+/// and raises the window that has focus in the end.
+extension Automatic {
+  /// Points that one press of a resize shortcut gives to a tile.
+  static let sizeStep = 50
+
+  /// Carry out the commands in order. One that has to wait holds back those after it.
+  mutating func carryOut(_ pass: inout Pass, _ report: inout Report) throws {
+    for entry in pass.request.commands {
+      let subject = entry.subject.flatMap { slot in isPresent(slot) ? slot : nil } ?? current(pass)
+      report.subjects[entry.id] = subject
+      let outcome = try carryOut(entry.command, about: subject, &pass, &report)
+      report.outcomes[entry.id] = outcome
+      if outcome == .waiting { return }
+    }
+  }
+
+  private func isPresent(_ slot: Int) -> Bool {
+    tracker.slots.contains { $0.id == slot && $0.binding != nil }
+  }
+
+  private mutating func carryOut(
+    _ command: Command, about subject: Int?, _ pass: inout Pass, _ report: inout Report
+  ) throws -> CommandQueue.Outcome {
+    switch command {
+    case .focusNext: return try cycle(from: subject, by: 1, &pass, &report)
+    case .focusPrevious: return try cycle(from: subject, by: -1, &pass, &report)
+    case .focus(let direction): return try focus(direction, from: subject, &pass, &report)
+    case .layout, .nextLayout, .gap, .widerGap, .narrowerGap:
+      var settings = LayoutSettings(layout: pass.request.layout, gap: pass.request.gap)
+      settings.apply(command)
+      (pass.request.layout, pass.request.gap) = (settings.layout, settings.gap)
+      arrange(pass)
+      return .done
+    // The host stops the session itself.
+    case .stop: return .done
+    default: break
+    }
+    guard let subject, let display = arrangement.shownDisplay(of: subject) else {
+      // An app that has never answered can still say which window it is.
+      let front = pass.request.frontmost
+      return front.map { report.failures[$0] != nil } == true ? .waiting : .refused(.noWindow)
+    }
+    let refusal =
+      switch command {
+      case .move(let direction): move(subject, on: display, toward: direction, &pass)
+      case .sendNext: send(subject, from: display, by: 1, &pass)
+      case .sendPrevious: send(subject, from: display, by: -1, &pass)
+      case .turn: done(edit { $0.turn(display) })
+      case .fullscreen: done(edit { $0.toggleFullscreen(display) })
+      case .float: float(subject)
+      case .pin: pin(subject)
+      default: size(subject, on: display, command)
+      }
+    return refusal.map { .refused($0) } ?? .done
+  }
+
+  private func done(_ changed: Bool) -> CommandQueue.Refusal? { changed ? nil : .unchanged }
+
+  // MARK: Focus
+
+  /// Everything on screen, by display and then in tree order. Floats come last (#391).
+  private var stops: [(slot: Int, process: ProcessIdentity)] {
+    let floats = arrangement.displays.flatMap { display in
+      tracker.slots.filter {
+        arrangement.floats[$0.id] != nil && $0.binding != nil
+          && arrangement.shownDisplay(of: $0.id) == display.id
+      }
+    }
+    return plan.map { ($0.slot, $0.process) } + floats.map { ($0.id, $0.process) }
+  }
+
+  /// Windows of apps that do not answer are skipped.
+  private mutating func cycle(
+    from current: Int?, by step: Int, _ pass: inout Pass, _ report: inout Report
+  ) throws -> CommandQueue.Outcome {
+    while true {
+      let stops = stops.filter { stop in
+        stop.slot == current
+          || !pass.request.resting.contains(stop.process) && report.failures[stop.process] == nil
+      }
+      guard !stops.isEmpty else { return report.failures.isEmpty ? .refused(.noWindow) : .waiting }
+      let next: Int
+      if let start = stops.firstIndex(where: { $0.slot == current }) {
+        next = (start + step + stops.count) % stops.count
+      } else {
+        next = step < 0 ? stops.count - 1 : 0
+      }
+      let stop = stops[next]
+      let isKnown = pass.connections[stop.process] != nil
+      if try read(stop.process, &pass, &report) {
+        // The read can show that the window is gone.
+        if !isKnown { arrange(pass) }
+        guard isPresent(stop.slot) else { continue }
+        want(stop.slot, &pass)
+        return .done
+      }
+      // The next one that way takes its place.
+      if stop.slot == current { return .waiting }
+    }
+  }
+
+  private mutating func focus(
+    _ direction: Direction, from current: Int?, _ pass: inout Pass, _ report: inout Report
+  ) throws -> CommandQueue.Outcome {
+    let navigation = navigation
+    let destination: Navigation.Destination?
+    if let current, plan.contains(where: { $0.slot == current }) {
+      destination = navigation.destination(from: current, toward: direction)
+    } else if let current, let slot = tracker.slots.first(where: { $0.id == current }) {
+      destination = navigation.destination(
+        from: slot.lastSeen.frame, on: arrangement.shownDisplay(of: current), toward: direction)
+    } else {
+      // Nothing of ours has focus, so the key brings it back.
+      let recent = arrangement.recency.first(where: isPresent) ?? plan.first?.slot
+      destination = recent.map { .tile($0, display: 0) }
+    }
+    // An empty display has no window that could take the keyboard.
+    guard case .tile(let slot, _) = destination,
+      let process = tracker.slots.first(where: { $0.id == slot })?.process
+    else { return .refused(.nothingThere) }
+    let isKnown = pass.connections[process] != nil
+    guard !pass.request.resting.contains(process), try read(process, &pass, &report) else {
+      return .waiting
+    }
+    if !isKnown { arrange(pass) }
+    // The window has just closed. The next pass knows what is there instead.
+    guard isPresent(slot) else { return .waiting }
+    want(slot, &pass)
+    return .done
+  }
+
+  private mutating func want(_ slot: Int, _ pass: inout Pass) {
+    pass.wanted = slot
+    edit { $0.focus(on: slot) }
+  }
+
+  private var navigation: Navigation {
+    let windows = Dictionary(uniqueKeysWithValues: tracker.slots.map { ($0.id, $0.lastSeen.frame) })
+    let displays = arrangement.displays
+    return Navigation(
+      displays: displays,
+      tiles: plan.map {
+        .init(slot: $0.slot, display: $0.display, frame: $0.target, window: windows[$0.slot])
+      }, recency: arrangement.recency,
+      stacked: Set(displays.map(\.id).filter { arrangement.view($0).isFullscreen }))
+  }
+
+  // MARK: Windows
+
+  private mutating func move(
+    _ slot: Int, on display: UInt32, toward direction: Direction, _ pass: inout Pass
+  ) -> CommandQueue.Refusal? {
+    if let float = arrangement.floats[slot] {
+      guard !float.isPinned else { return .pinned }
+      let others = Navigation(displays: arrangement.displays, tiles: [])
+      let area = arrangement.display(display)?.area ?? .zero
+      guard
+        case .emptyDisplay(let next) = others.destination(
+          from: area, on: display, toward: direction)
+      else { return .nothingThere }
+      return transfer(slot, to: next, beside: nil, &pass)
+    }
+    switch edit({ $0.move(slot, toward: direction) }) {
+    case .swapped, .docked: return nil
+    case .edge, .unavailable:
+      // Fullscreen Layout has no neighbors to pass, but other displays are still that way.
+      guard let landing = navigation.landing(from: slot, toward: direction) else {
+        return arrangement.view(display).isFullscreen ? .fullscreen : .nothingThere
+      }
+      return transfer(slot, to: landing.display, beside: landing.beside, &pass)
+    }
+  }
+
+  /// Displays from left to right, then from top to bottom. The last leads to the first.
+  private mutating func send(
+    _ slot: Int, from display: UInt32, by step: Int, _ pass: inout Pass
+  ) -> CommandQueue.Refusal? {
+    guard arrangement.floats[slot]?.isPinned != true else { return .pinned }
+    let displays = arrangement.displays.sorted {
+      ($0.area.minX, $0.area.minY) < ($1.area.minX, $1.area.minY)
+    }
+    guard displays.count > 1, let index = displays.firstIndex(where: { $0.id == display }) else {
+      return .noDisplay
+    }
+    let next = displays[(index + step + displays.count) % displays.count]
+    return transfer(slot, to: next.id, beside: nil, &pass)
+  }
+
+  /// Focus goes with the window. The pointer stays.
+  private mutating func transfer(
+    _ slot: Int, to display: UInt32, beside target: Int?, _ pass: inout Pass
+  ) -> CommandQueue.Refusal? {
+    edit { arrangement in
+      if arrangement.floats[slot] != nil {
+        _ = arrangement.sendFloat(slot, to: display)
+      } else {
+        arrangement.place(slot, on: display, beside: target)
+      }
+    }
+    want(slot, &pass)
+    return nil
+  }
+
+  private mutating func float(_ slot: Int) -> CommandQueue.Refusal? {
+    if let float = arrangement.floats[slot] {
+      return float.isPinned ? .pinned : done(edit { $0.retile(slot) })
+    }
+    guard let frame = tracker.slots.first(where: { $0.id == slot })?.lastSeen.frame else {
+      return .noWindow
+    }
+    return done(edit { $0.float(slot, at: frame) })
+  }
+
+  /// Without its pin a window still floats where it is.
+  private mutating func pin(_ slot: Int) -> CommandQueue.Refusal? {
+    if let float = arrangement.floats[slot] {
+      edit { $0.pin(slot, !float.isPinned) }
+      return nil
+    }
+    if let refusal = float(slot) { return refusal }
+    edit { $0.pin(slot, true) }
+    return nil
+  }
+
+  private mutating func size(
+    _ slot: Int, on display: UInt32, _ command: Command
+  ) -> CommandQueue.Refusal? {
+    guard arrangement.floats[slot] == nil else { return .floating }
+    guard !arrangement.view(display).isFullscreen else { return .fullscreen }
+    return done(
+      edit { arrangement in
+        arrangement.resize(display) { tiling, room in
+          switch command {
+          case .larger: tiling.resize(slot, by: Self.sizeStep, in: room)
+          case .smaller: tiling.resize(slot, by: -Self.sizeStep, in: room)
+          default: tiling.balance(slot, in: room)
+          }
+        }
+      })
+  }
+}
