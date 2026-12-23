@@ -529,7 +529,9 @@ private func stackAfterClose(in area: Room) throws -> LayoutTree {
   let stacked = row.fitted(to: [1: CGSize(width: 5000, height: 0)], in: area)
   #expect(stacked.frame(1, in: area) == rect(20, 20, 960, 375))
   let odd = pair.fitted(
-    to: [1: CGSize(width: CGFloat.nan, height: -1e300), 2: CGSize(width: 0, height: CGFloat.infinity)],
+    to: [
+      1: CGSize(width: CGFloat.nan, height: -1e300), 2: CGSize(width: 0, height: CGFloat.infinity),
+    ],
     in: area)
   #expect(odd == pair, "an unreadable size is not a minimum")
 }
