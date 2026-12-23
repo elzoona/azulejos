@@ -81,6 +81,8 @@ final class Accessibility: WindowConnection {
         handles[id] = window
         samples.append(WindowSample(id: id, frame: try frame(id)))
         if let active, CFEqual(active, window) { focused = id }
+      } catch let error as AccessError where error.isPermissionLoss {
+        throw error
       } catch {
         if !restoring {
           if case AccessError.incomplete(let detail) = error {

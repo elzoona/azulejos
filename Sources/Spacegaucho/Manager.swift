@@ -15,8 +15,8 @@ final class Manager: ObservableObject {
 
   @Published var apps: [ProcessIdentity: String] = [:]
   @Published var selection: ProcessIdentity? { didSet { reset() } }
-  @Published var axis = Axis.columns { didSet { if axis != oldValue { saveSettings() } } }
-  @Published var gap: CGFloat = 8 { didSet { if gap != oldValue { saveSettings() } } }
+  @Published var axis = Axis.columns { didSet { if axis != oldValue { arrange() } } }
+  @Published var gap: CGFloat = 8 { didSet { if gap != oldValue { arrange() } } }
   @Published var chosen: Set<Int> = []
   @Published var layout = Layout()
   @Published var tracker = WindowTracker()
@@ -27,9 +27,12 @@ final class Manager: ObservableObject {
   @Published var confirmed = false
   @Published var includeNew = false
   @Published private(set) var automatic = false
-  private var loop: Task<Void, Never>?
+  private var loop: ObservationLoop?
+  private let worker = SerialWorker()
+  private let time: any LoopTime
+  private let sources: any ObservationSources
+  private let held: @MainActor () -> Bool
   private let shortcuts: any ShortcutRegistration
-  private var delay: Task<Void, Never>?
   private var focusStep = 0
   @Published var blocked = false
   private(set) var restoreOnQuit = false
@@ -54,11 +57,17 @@ final class Manager: ObservableObject {
       return (backend.samples, backend.focused)
     },
     connect: @escaping Connect = { try Accessibility($0, restoring: $1) },
-    screens: @escaping @MainActor () -> [Display] = { Manager.currentScreens() }
+    screens: @escaping @MainActor () -> [Display] = { Manager.currentScreens() },
+    time: any LoopTime = SystemTime(),
+    sources: any ObservationSources = SystemSources(),
+    held: @escaping @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 }
   ) {
     self.snapshot = snapshot
     self.connect = connect
     self.screens = screens
+    self.time = time
+    self.sources = sources
+    self.held = held
     self.shortcuts = shortcuts
     journal = FileJournal(directory: folder)
     settings = SettingsFile(directory: folder)
@@ -101,6 +110,11 @@ final class Manager: ObservableObject {
     do { try settings.save(SavedSettings(axis: axis, gap: gap)) } catch {
       activity.failure("Save settings", error)
     }
+  }
+
+  private func arrange() {
+    saveSettings()
+    loop?.receive(.command)
   }
 
   func refreshApps() {
@@ -155,7 +169,7 @@ final class Manager: ObservableObject {
     return Task {
       defer { finish() }
       do {
-        let snapshot = try await Task.detached {
+        let snapshot = try await worker.run {
           if let process {
             return try read(process)
           }
@@ -165,7 +179,7 @@ final class Manager: ObservableObject {
                 id: UInt32($0), frame: CGRect(x: 40 * $0, y: 60, width: 500, height: 400))
             }, UInt32(1)
           )
-        }.value
+        }
         let key = process ?? ProcessIdentity(pid: 0, launchedAt: 0)
         displays = screens()
         _ = try tracker.observe(
@@ -184,8 +198,8 @@ final class Manager: ObservableObject {
           : (snapshot.0.isEmpty
             ? "No eligible windows found."
             : "Select only disposable windows. Coordinates are in points.")
-      } catch AccessError.denied {
-        activity.failure("Preview", target: target, AccessError.denied)
+      } catch let error as AccessError where error.isPermissionLoss {
+        activity.failure("Preview", target: target, error)
         message = "Allow Accessibility in System Settings, then preview again."
       } catch {
         activity.failure("Preview", target: target, error)
@@ -218,10 +232,10 @@ final class Manager: ObservableObject {
     Task {
       defer { finish() }
       do {
-        try await Task.detached {
+        try await worker.run {
           let backend = try connect(process, false)
           try Moves.apply(targets, process: process, backend: backend, journal: journal)
-        }.value
+        }
         activity.record("Tile once completed")
         message = "Tiled. Restore before changing the layout."
       } catch {
@@ -260,7 +274,7 @@ final class Manager: ObservableObject {
     Task {
       defer { finish() }
       do {
-        try await Task.detached {
+        try await worker.run {
           guard
             session.originals.allSatisfy({ sample in
               screens.contains { $0.area.intersects(sample.frame) }
@@ -268,10 +282,14 @@ final class Manager: ObservableObject {
           else { throw MoveError.invalid }
           let backend = try connect(session.process, true)
           try Moves.restore(session, backend: backend, journal: journal)
-        }.value
+        }
         activity.record("Original frames restored")
         message =
           reason.isEmpty ? "Original frames restored." : reason + " Original frames restored."
+      } catch let error as AccessError where error.isPermissionLoss {
+        activity.failure("Restore", target: target, error)
+        message =
+          "Accessibility access is off. Original frames are saved. Allow access in System Settings, then restore."
       } catch {
         activity.failure("Restore", target: target, error)
         message = "Restoration incomplete. Reconnect displays, unminimize windows and retry."
@@ -332,103 +350,84 @@ extension Manager {
     focusStep = 0
     message = "Automatic tiling is on."
     activity.record(message)
-    loop = Task { await runAutomatic(process) }
+    loop = ObservationLoop(
+      engine: Automatic(process: process, tracker: tracker, layout: layout),
+      journal: journal, connect: connect, worker: worker, time: time, sources: sources,
+      screens: screens, held: held,
+      request: { [weak self] in
+        guard let self else { return nil }
+        defer { focusStep = 0 }
+        return .init(axis: axis, gap: gap, direction: focusStep)
+      },
+      report: { [weak self] in self?.handle($0, for: process) })
   }
 
   func handle(_ command: Shortcut) {
     guard automatic else { return }
     activity.record("Shortcut · \(command)")
     switch command {
-    case .previous: focusStep -= 1
-    case .next: focusStep += 1
+    case .previous, .next:
+      focusStep += command == .next ? 1 : -1
+      loop?.receive(.command)
     case .flip: axis = axis == .columns ? .rows : .columns
     case .increase: gap = min(SavedSettings.gaps.upperBound, gap + 2)
     case .decrease: gap = max(SavedSettings.gaps.lowerBound, gap - 2)
     case .stop: stopAutomatic()
     }
-    delay?.cancel()
   }
 
   func stopAutomatic() {
     guard automatic else { return }
     shortcuts.stop()
-    loop?.cancel()
-    delay?.cancel()
+    loop?.stop()
     message = "Stopping automatic tiling…"
   }
 
-  private func runAutomatic(_ process: ProcessIdentity) async {
-    var engine = Automatic(process: process, tracker: tracker, layout: layout)
-    var failures = 0
-    let journal = journal
-    let connect = connect
+  private func handle(_ report: ObservationLoop.Report, for process: ProcessIdentity) {
     let target = apps[process]
-    var reason = "Automatic tiling stopped."
-    while !Task.isCancelled {
-      let screens = screens()
-      if NSEvent.pressedMouseButtons == 0 && !screens.isEmpty {
-        let direction = focusStep
-        focusStep = 0
-        let current = engine
-        let axis = axis
-        let gap = gap
-        do {
-          let result = try await Task.detached {
-            let backend = try connect(process, false)
-            var next = current
-            try next.reflow(
-              windows: backend.samples, focused: backend.focused, displays: screens,
-              axis: axis, gap: gap, backend: backend, journal: journal)
-            if direction != 0, let id = next.neighbor(of: backend.focused, offset: direction) {
-              try backend.raise(id)
-            }
-            return next
-          }.value
-          if result.plan.map(\.target) != engine.plan.map(\.target)
-            || result.plan.contains(where: { $0.window.frame != $0.target })
-          {
-            activity.record(
-              "Reflow · \(result.plan.count) windows · \(axis.rawValue) · gap \(Int(gap)) pt")
-          }
-          engine = result
-          if direction != 0, let app = NSRunningApplication(processIdentifier: process.pid),
-            ProcessIdentity(app) == process && !Task.isCancelled
-          {
-            app.activate(options: [])
-          }
-          tracker = result.tracker
-          layout = result.layout
-          chosen = Set(tracker.slots.map(\.id))
-          displays = screens
-          failures = 0
-          message = "Automatic tiling · \(result.plan.count) windows"
-        } catch AccessError.incomplete(let detail) {
-          failures += 1
-          activity.failure(
-            "Automatic snapshot \(failures)/4", target: target, AccessError.incomplete(detail))
-          message = "Waiting for a complete window snapshot…"
-          if failures >= 4 {
-            reason = "Automatic tiling stopped after repeated incomplete reads."
-            break
-          }
-        } catch AccessError.exited {
-          reason = "The selected app exited."
-          break
-        } catch {
-          activity.failure("Automatic tiling", target: target, error)
-          reason = "Automatic tiling stopped. Check Accessibility and window size constraints."
-          break
-        }
+    switch report {
+    case .update(let update):
+      let plan = update.engine.plan
+      if update.changed {
+        activity.record(
+          "Reflow · \(plan.count) windows · \(update.request.axis.rawValue) · gap \(Int(update.request.gap)) pt"
+        )
       }
-      if !Task.isCancelled && focusStep == 0 {
-        let wait = Task<Void, Never> { try? await Task.sleep(for: .milliseconds(400)) }
-        delay = wait
-        await wait.value
-        delay = nil
-      } else if NSEvent.pressedMouseButtons != 0 || screens.isEmpty {
-        try? await Task.sleep(for: .milliseconds(100))
+      if let failure = update.focusFailure {
+        activity.failure("Focus", target: target, failure)
+      } else if update.request.direction != 0,
+        let app = NSRunningApplication(processIdentifier: process.pid),
+        ProcessIdentity(app) == process
+      {
+        app.activate(options: [])
       }
+      tracker = update.engine.tracker
+      layout = update.engine.layout
+      chosen = Set(tracker.slots.map(\.id))
+      displays = update.displays
+      message = "Automatic tiling · \(plan.count) windows"
+    case .retry(let attempt, let error, let request):
+      focusStep += request.direction
+      activity.failure(
+        "Automatic snapshot \(attempt)/\(ObservationSchedule.attempts)", target: target, error)
+      message = "Waiting for a complete window snapshot…"
+    case .failure(let error): activity.failure("Automatic tiling", target: target, error)
+    case .polling:
+      activity.record("Some window notifications are unavailable. Checking for changes more often.")
+    case .ended(let end): endAutomatic(end)
     }
+  }
+
+  private func endAutomatic(_ end: ObservationLoop.End) {
+    let reason =
+      switch end {
+      case .stopped: "Automatic tiling stopped."
+      case .incomplete: "Automatic tiling stopped after repeated incomplete reads."
+      case .exited: "The selected app exited."
+      case .denied: "Automatic tiling stopped because Accessibility access was lost."
+      case .failed:
+        "Automatic tiling stopped. Check Accessibility and window size constraints."
+      }
     shortcuts.stop()
     loop = nil
     automatic = false

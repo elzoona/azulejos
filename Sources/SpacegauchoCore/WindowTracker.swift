@@ -32,9 +32,22 @@ public struct Slot: Identifiable, Equatable, Sendable {
   public let process: ProcessIdentity
   public fileprivate(set) var lastSeen: WindowSample
   fileprivate var misses = 0
+  /// When the latest counted miss was read.
+  fileprivate var missedAt: Duration?
 
   /// A pending slot keeps its place but has no target for native writes.
   public var binding: WindowSample? { misses == 0 ? lastSeen : nil }
+
+  /// Measured from the end of one read to the start of the next, so slow reads never count early.
+  fileprivate mutating func miss(during read: ClosedRange<Duration>?) {
+    if misses > 0, let read, let missedAt,
+      read.lowerBound - missedAt < WindowTracker.settleSpacing
+    {
+      return
+    }
+    misses += 1
+    missedAt = read?.upperBound
+  }
 }
 
 public enum Change: Equatable, Sendable {
@@ -49,15 +62,27 @@ public struct WindowTracker: Sendable {
   private var nextID = 1
   private let tolerance: CGFloat
   private let settleCycles = 3
+  /// Misses closer together than this count once, so frequent reads cannot shorten the settle period.
+  public static let settleSpacing = Duration.milliseconds(400)
 
   public init(frameTolerance: CGFloat = 2) {
     precondition(frameTolerance.isFinite && frameTolerance >= 0)
     tolerance = frameTolerance
   }
 
+  /// Give every missing slot a full settle period from `now`, for example after the Mac wakes.
+  public mutating func restartSettling(at now: Duration) {
+    for index in slots.indices where slots[index].misses > 0 {
+      slots[index].misses = 1
+      slots[index].missedAt = now
+    }
+  }
+
   /// Observations arrive in discovery order. Reject stale cycles and malformed batches atomically.
+  /// Pass the time the read took as `during`. Without it every complete miss counts.
   public mutating func observe(
-    cycle: UInt64, applications: [(ProcessIdentity, Evidence)], intendedFrames: [Int: CGRect] = [:]
+    cycle: UInt64, applications: [(ProcessIdentity, Evidence)], intendedFrames: [Int: CGRect] = [:],
+    during read: ClosedRange<Duration>? = nil
   ) throws
     -> [Change]
   {
@@ -76,7 +101,8 @@ public struct WindowTracker: Sendable {
       let ids = Set(windows.map(\.id))
       guard ids.count == windows.count else { throw ObservationError.duplicateWindow }
       changes += next.reconcile(
-        process, windows, focused: allowsTabs ? focused : nil, intendedFrames: intendedFrames)
+        process, windows, focused: allowsTabs ? focused : nil, intendedFrames: intendedFrames,
+        during: read)
     }
     next.revision = cycle
     self = next
@@ -85,7 +111,7 @@ public struct WindowTracker: Sendable {
 
   private mutating func reconcile(
     _ process: ProcessIdentity, _ windows: [WindowSample], focused: UInt32?,
-    intendedFrames: [Int: CGRect]
+    intendedFrames: [Int: CGRect], during read: ClosedRange<Duration>?
   ) -> [Change] {
     var available = Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0) })
     var missing: [Int] = []
@@ -94,7 +120,7 @@ public struct WindowTracker: Sendable {
         slots[index].lastSeen = sample
         slots[index].misses = 0
       } else {
-        slots[index].misses += 1
+        slots[index].miss(during: read)
         missing.append(index)
       }
     }

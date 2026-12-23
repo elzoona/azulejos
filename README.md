@@ -53,7 +53,7 @@ If a preview is stale or an app refuses the requested size, the manager stops an
 
 ## Automatic tiling and shortcuts
 
-Follow steps 1–4 above. Enable **Include all current and future eligible windows of this app**, confirm **Other managers are off. Test windows only.**, and click **Start automatic tiling**. This covers the selected app until it exits or you stop. In Test Windows press ⌘N to add a window. Try resizing one and releasing the mouse. The manager reapplies the layout and includes new windows automatically.
+Follow steps 1–4 above. Enable **Include all current and future eligible windows of this app**, confirm **Other managers are off. Test windows only.**, and click **Start automatic tiling**. This covers the selected app until it exits or you stop. In Test Windows press ⌘N to add a window. Try resizing one and releasing the mouse. The manager reapplies the layout and includes new windows automatically. It responds to window, display and app changes and also checks every two seconds. Tiling pauses while the Mac or its displays sleep. If you turn off Accessibility access, tiling stops and the original frames stay saved. Allow access again and click **Restore originals**.
 
 The following global shortcuts are active only during automatic tiling. If another app owns a shortcut, the manager releases the whole set and leaves automatic tiling off.
 

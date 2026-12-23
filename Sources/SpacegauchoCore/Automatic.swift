@@ -25,10 +25,16 @@ public struct Automatic: Sendable {
     return ids[(index + offset % ids.count + ids.count) % ids.count]
   }
 
+  /// Missing slots keep their place until enough separate reads agree.
+  public var settling: Bool { tracker.slots.contains { $0.binding == nil } }
+
+  public mutating func restartSettling(at now: Duration) { tracker.restartSettling(at: now) }
+
   /// Keep the first pre-tiling frame across every reflow, even when the physical ID changes.
   public mutating func reflow(
     windows: [WindowSample], focused: UInt32?, displays: [Display],
-    axis: Axis, gap: CGFloat, backend: WindowBackend, journal: Journal
+    axis: Axis, gap: CGFloat, backend: WindowBackend, journal: Journal,
+    during read: ClosedRange<Duration>? = nil
   ) throws {
     guard !displays.isEmpty, tracker.slots.allSatisfy({ $0.process == process }) else {
       throw MoveError.invalid
@@ -38,7 +44,7 @@ public struct Automatic: Sendable {
       cycle: tracker.revision + 1,
       applications: [
         (process, .complete(windows: windows, focused: focused, allowsTabReplacement: true))
-      ], intendedFrames: intended)
+      ], intendedFrames: intended, during: read)
     let slots = next.tracker.slots
     next.layout.update(slots, displays: displays, focused: focused)
     next.plan = next.layout.plan(slots, displays: displays, axis: axis, gap: gap)

@@ -1,6 +1,6 @@
 # Spacegaucho Swift roadmap
 
-**Next task — R1.** P2 needs an isolated Mac. P3 waits for the owner to place or drop the unassigned features. Read [AGENTS.md](../AGENTS.md) and [architecture](architecture.md) first.
+**Next task — R2.** P2 needs an isolated Mac. P3 waits for the owner to place or drop the unassigned features. Read [AGENTS.md](../AGENTS.md) and [architecture](architecture.md) first.
 
 **Proposed 1.0 outcome.** A macOS 14+ user can install a signed Swift app, grant Accessibility access, tile multiple apps across displays, navigate workspaces, configure rules and shortcuts, and recover every managed window after interruption. The app remains usable without Screen Recording, SIP changes or telemetry. The Rust app supplies behavior examples and migration cases. Decide feature parity explicitly in P3.
 
@@ -40,11 +40,13 @@ For each change, add the regression, run the [checks](../AGENTS.md#verification)
 
 ## 2 · Reliable observation and recovery
 
-- [ ] R1 — Separate the observation loop from `Manager.swift`. Inject time, sample delivery and cancellation. Coalesce AX, application and display events with a bounded polling fallback. Replay bursts, delayed results, permission loss and sleep/wake. Only one writer may run and stale results must never trigger a move.
-  - From P1: a failed AX readback during a write is retried as an incomplete snapshot up to four times. [Architecture](architecture.md#automatic-sessions) says a failed move ends the session. Separate the two cases and test them here.
+- [x] R1 — Separate the observation loop from `Manager.swift`. Inject time, sample delivery and cancellation. Coalesce AX, application and display events with a bounded polling fallback. Replay bursts, delayed results, permission loss and sleep/wake. Only one writer may run and stale results must never trigger a move.
+  - Evidence: `ScheduleTests.swift` and `ObservationTests.swift` replay bursts, delayed results, permission loss, sleep and wake. See `burstsAndDelayedResultsRunOnePassAtATime`, `passThatGoesStaleBetweenWritesStopsAndStaysRecoverable`, `resultAfterADisplayChangeNeverWrites`, `permissionLossEndsTheSessionAndKeepsOriginals` and `sleepSuspendsPassesUntilAFreshReadAfterWake`. `failedReadbackAfterAMoveEndsTheSessionWithoutARetry` separates failed moves from incomplete reads. Design and timings are in [observation loop](architecture.md#observation-loop). Real notification delivery, sleep and permission changes remain P2.
 - [ ] R2 — Extend `Accessibility.swift` and tracker fixtures for minimized, hidden, fullscreen, modal, non-resizable and temporarily inaccessible windows. Distinguish exclusion from closure. Replay ambiguous tabs, detach, process restart and ID reuse from [reported cases](../reference/rust/src/app/tests/reported/). Assert stable slot ownership and no duplicate tiles.
+  - From R1: a complete but empty list behind a locked screen retires slots after about 1.3 s and loses layout order. If a pass goes stale after moving a window and its native tab switches before the next pass, the tab can get a new slot whose recorded original is the tiled frame. Reproduce both, then fix them.
 - [ ] R3 — Design versioned multi-process recovery in `Recovery.swift` and `FileJournal.swift`. Test old preview records, unknown versions, corruption, lock contention, interrupted replacement and disk errors using temporary directories. Preserve readable originals and block writes when recovery is uncertain.
 - [ ] R4 — Coordinate a batch across two fake processes. Validate launch identities, bindings, frames and display generation before applying. Inject failure before and after every save, move and readback. On restart restore only verified owners, preserve unresolved entries and prove repeated recovery is safe.
+  - From R1: one-time tiling has no lease, so a display change partway through does not stop it. Cover it when batches validate display generation.
 
 **Exit check.** A replay with a timed-out app, replaced tab and partial write leaves no unjournaled move. Require R4 before enabling multi-app writes.
 

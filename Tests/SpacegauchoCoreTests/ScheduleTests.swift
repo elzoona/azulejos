@@ -1,0 +1,306 @@
+import CoreGraphics
+import SpacegauchoCore
+import Testing
+
+private typealias Schedule = ObservationSchedule
+
+private func ms(_ value: Int) -> Duration { .milliseconds(value) }
+
+private func begin(_ schedule: inout Schedule, at time: Duration) throws -> Schedule.Pass {
+  let pass = schedule.begin(at: time)
+  return try #require(pass)
+}
+
+/// Run one pass at its deadline and return when it started.
+@discardableResult
+private func pass(
+  _ schedule: inout Schedule, wrote: Bool = false, settling: Bool = false, taking: Duration = .zero
+) throws -> Duration {
+  let start = try #require(schedule.deadline)
+  let pass = try begin(&schedule, at: start)
+  #expect(schedule.deadline == nil)
+  #expect(schedule.begin(at: start + ms(9999)) == nil)
+  let outcome = Schedule.Outcome.complete(wrote: wrote, settling: settling)
+  #expect(schedule.finish(pass, outcome, at: start + taking) == .commit)
+  return start
+}
+
+/// A schedule after its first pass at zero, with notifications working and nothing pending.
+private func idle() throws -> Schedule {
+  var schedule = Schedule(at: .zero)
+  schedule.receive(.notifications(true), at: .zero)
+  #expect(try pass(&schedule) == .zero)
+  return schedule
+}
+
+@Test func pollingFallsBackDeliberately() throws {
+  var schedule = Schedule(at: .zero)
+  // Notifications count as missing until they are known to work.
+  try pass(&schedule)
+  #expect(schedule.deadline == ms(400))
+  schedule.receive(.notifications(true), at: ms(100))
+  // The first read may have come before the subscription.
+  #expect(schedule.deadline == ms(200))
+  try pass(&schedule)
+  #expect(schedule.deadline == ms(2200))
+  schedule.receive(.notifications(false), at: ms(300))
+  #expect(schedule.deadline == ms(600))
+  schedule = try idle()
+  schedule.receive(.changed, at: ms(1000))
+  try pass(&schedule, settling: true)
+  #expect(schedule.deadline == ms(1450))
+}
+
+@Test func burstsCoalesceWithinABoundedDelay() throws {
+  var schedule = try idle()
+  schedule.receive(.changed, at: ms(1000))
+  #expect(schedule.deadline == ms(1050))
+  schedule.receive(.changed, at: ms(1040))
+  #expect(schedule.deadline == ms(1090))
+  try pass(&schedule)
+  #expect(schedule.deadline == ms(3090))
+
+  // An event every 10 ms for ten seconds never lets the burst pause.
+  schedule = try idle()
+  var starts: [Duration] = []
+  var waiting: Duration?
+  var longest = Duration.zero
+  for time in stride(from: 1000, to: 11000, by: 10) {
+    if let due = schedule.deadline, due <= ms(time) {
+      if let first = waiting { longest = max(longest, due - first) }
+      waiting = nil
+      starts.append(try pass(&schedule))
+    }
+    schedule.receive(.changed, at: ms(time))
+    waiting = waiting ?? ms(time)
+  }
+  #expect(starts.count >= 40 && starts.count <= 51)
+  #expect(longest <= ms(200))
+}
+
+@Test func ownWritesCauseOneConfirmingPass() throws {
+  var schedule = try idle()
+  schedule.receive(.changed, at: ms(1000))
+  let start = try #require(schedule.deadline)
+  let writing = try begin(&schedule, at: start)
+  // Echoes arrive both before and after the pass returns.
+  schedule.receive(.changed, at: start + ms(5))
+  #expect(schedule.isCurrent(writing))
+  _ = schedule.finish(writing, .complete(wrote: true, settling: false), at: start + ms(20))
+  schedule.receive(.changed, at: start + ms(30))
+  #expect(schedule.deadline == start + ms(420))
+  try pass(&schedule)
+  #expect(schedule.deadline == start + ms(2420))
+}
+
+@Test func commandsSkipTheRestButNotTheRetryDelay() throws {
+  var schedule = try idle()
+  schedule.receive(.changed, at: ms(1000))
+  try pass(&schedule, wrote: true)
+  schedule.receive(.command, at: ms(1060))
+  #expect(try #require(schedule.deadline) <= ms(1060))
+  let failed = try begin(&schedule, at: ms(1060))
+  #expect(schedule.finish(failed, .incomplete, at: ms(1100)) == .retry(1))
+  schedule.receive(.command, at: ms(1110))
+  #expect(schedule.deadline == ms(1500))
+}
+
+@Test func eventsCannotUseUpTheReadAttemptsEarly() throws {
+  var schedule = try idle()
+  schedule.receive(.changed, at: ms(1000))
+  var decisions: [Schedule.Decision] = []
+  var starts: [Duration] = []
+  func fail() throws {
+    let start = try #require(schedule.deadline)
+    let pass = try begin(&schedule, at: start)
+    decisions.append(schedule.finish(pass, .incomplete, at: start))
+    starts.append(start)
+    for offset in 1...30 { schedule.receive(.changed, at: start + ms(offset * 10)) }
+  }
+  for _ in 0..<3 { try fail() }
+  try pass(&schedule)
+  // A complete read starts the count again.
+  schedule.receive(.changed, at: ms(5000))
+  for _ in 0..<4 { try fail() }
+  #expect(
+    decisions == [.retry(1), .retry(2), .retry(3), .retry(1), .retry(2), .retry(3), .exhausted])
+  #expect(starts[2] - starts[0] == ms(800))
+  #expect(starts[6] - starts[3] == ms(1200))
+}
+
+@Test func displayChangesAndSleepDiscardTheRunningPass() throws {
+  for event in [ObservationEvent.displays, .sleep, .wake] {
+    var schedule = try idle()
+    schedule.receive(.changed, at: ms(1000))
+    let old = try begin(&schedule, at: ms(1050))
+    #expect(schedule.isCurrent(old))
+    schedule.receive(event, at: ms(1060))
+    #expect(!schedule.isCurrent(old))
+    if event == .sleep { schedule.receive(.wake, at: ms(1070)) }
+    #expect(schedule.deadline == nil)
+    // Even a complete result no longer counts, and a failed one uses no attempt.
+    #expect(
+      schedule.finish(old, .complete(wrote: true, settling: false), at: ms(1080)) == .discard)
+    let start = try #require(schedule.deadline)
+    #expect(start == ms(event == .sleep ? 1570 : 1560))
+    let next = try begin(&schedule, at: start)
+    #expect(next != old)
+    #expect(!schedule.isCurrent(old))
+    #expect(schedule.isCurrent(next))
+    schedule.receive(.displays, at: start)
+    #expect(schedule.finish(next, .incomplete, at: start) == .discard)
+    let last = try #require(schedule.deadline)
+    let retry = try begin(&schedule, at: last)
+    #expect(schedule.finish(retry, .incomplete, at: last) == .retry(1))
+  }
+}
+
+@Test func displaysSettleBeforeAnyPassWithinALimit() throws {
+  var schedule = try idle()
+  for time in stride(from: 1000, through: 2900, by: 100) {
+    schedule.receive(.displays, at: ms(time))
+    schedule.receive(.command, at: ms(time))
+    schedule.receive(.changed, at: ms(time))
+    #expect(schedule.deadline == min(ms(time + 500), ms(3000)))
+  }
+}
+
+@Test func sleepSuspendsUntilWakeAndRestartsTheAttempts() throws {
+  var schedule = try idle()
+  schedule.receive(.changed, at: ms(1000))
+  let failed = try begin(&schedule, at: ms(1050))
+  #expect(schedule.finish(failed, .incomplete, at: ms(1050)) == .retry(1))
+  schedule.receive(.sleep, at: ms(1100))
+  for event in [ObservationEvent.changed, .command, .displays, .notifications(true)] {
+    schedule.receive(event, at: ms(2000))
+    #expect(schedule.deadline == nil)
+    #expect(schedule.begin(at: ms(60000)) == nil)
+  }
+  schedule.receive(.wake, at: ms(60000))
+  #expect(schedule.deadline == ms(60500))
+  let next = try begin(&schedule, at: ms(60500))
+  #expect(schedule.finish(next, .incomplete, at: ms(60500)) == .retry(1))
+}
+
+@Test func holdKeepsWhatWasRequested() throws {
+  var schedule = try idle()
+  schedule.receive(.command, at: ms(1000))
+  schedule.hold(at: ms(1000))
+  schedule.receive(.changed, at: ms(1010))
+  #expect(schedule.deadline == ms(1100))
+}
+
+private let owner = ProcessIdentity(pid: 42, launchedAt: 1000)
+private let area = Display(id: 1, area: CGRect(x: 0, y: 0, width: 1000, height: 800))
+private let home = [1, 2].map {
+  WindowSample(id: $0, frame: CGRect(x: 0, y: 0, width: 500, height: 800))
+}
+
+/// Replays a burst of events through the schedule and tracker. Reads take 30 ms.
+private func missing(
+  until limit: Int, returning: WindowSample? = nil, at due: Int = .max
+) throws -> (tracker: WindowTracker, removed: Duration?, passes: Int) {
+  var schedule = try idle()
+  var tracker = WindowTracker()
+  _ = try tracker.observe(
+    cycle: 1,
+    applications: [(owner, .complete(windows: home, focused: 1, allowsTabReplacement: true))],
+    during: .zero ... .zero)
+  var passes = 0
+  for time in stride(from: 1000, to: limit, by: 10) {
+    schedule.receive(.changed, at: ms(time))
+    if time % 50 == 0 { schedule.receive(.command, at: ms(time)) }
+    guard let pass = schedule.begin(at: ms(time)) else { continue }
+    passes += 1
+    let windows = [home[1]] + (time >= due ? [returning].compactMap { $0 } : [])
+    let changes = try tracker.observe(
+      cycle: tracker.revision + 1,
+      applications: [
+        (
+          owner, .complete(windows: windows, focused: returning?.id, allowsTabReplacement: true)
+        )
+      ], during: ms(time)...ms(time + 30))
+    let settling = tracker.slots.contains { $0.binding == nil }
+    _ = schedule.finish(pass, .complete(wrote: false, settling: settling), at: ms(time + 30))
+    if changes.contains(.removed(slot: 1)) { return (tracker, ms(time), passes) }
+  }
+  return (tracker, nil, passes)
+}
+
+@Test func eventBurstsNeitherShortenNorStarveTheSettlePeriod() throws {
+  let gone = try missing(until: 10000)
+  let removed = try #require(gone.removed)
+  // The first miss ends at 1030 ms. Three more must each start 400 ms after the last one ended.
+  #expect(removed >= ms(1030 + 3 * 400))
+  #expect(removed <= ms(1030 + 3 * 600))
+  // Far more reads than misses, or the replay proves nothing.
+  #expect(gone.passes > 12)
+
+  // A native tab that shows up late in the period still inherits its slot.
+  let tab = WindowSample(id: 9, frame: home[0].frame)
+  let replaced = try missing(until: 3000, returning: tab, at: 2100)
+  #expect(replaced.removed == nil)
+  #expect(replaced.tracker.slots.map(\.id) == [1, 2])
+  #expect(replaced.tracker.slots.first?.binding?.id == 9)
+}
+
+@Test func slowReadsDoNotCountTowardTheSettlePeriod() throws {
+  var tracker = WindowTracker()
+  func read(_ windows: [WindowSample], _ start: Int, _ end: Int) throws -> [Change] {
+    try tracker.observe(
+      cycle: tracker.revision + 1,
+      applications: [
+        (owner, .complete(windows: windows, focused: nil, allowsTabReplacement: true))
+      ],
+      during: ms(start)...ms(end))
+  }
+  _ = try read(home, 0, 0)
+  // Reads that begin within 400 ms of the last counted one are the same miss, however long they run.
+  for start in stride(from: 100, to: 500, by: 100) {
+    #expect(try read([home[1]], start, start + 5000).isEmpty)
+  }
+  #expect(try read([home[1]], 5499, 5500).isEmpty)
+  #expect(try read([home[1]], 5500, 5500).isEmpty)
+  #expect(try read([home[1]], 5900, 5900).isEmpty)
+  #expect(try read([home[1]], 6299, 6299).isEmpty)
+  #expect(try read([home[1]], 6300, 6300) == [.removed(slot: 1)])
+}
+
+@Test func wakeRestartsTheSettlePeriod() throws {
+  var tracker = WindowTracker()
+  func read(_ windows: [WindowSample], _ time: Int) throws -> [Change] {
+    try tracker.observe(
+      cycle: tracker.revision + 1,
+      applications: [
+        (owner, .complete(windows: windows, focused: nil, allowsTabReplacement: true))
+      ],
+      during: ms(time)...ms(time))
+  }
+  _ = try read(home, 0)
+  for time in [400, 800, 1200] { #expect(try read([home[1]], time).isEmpty) }
+  tracker.restartSettling(at: ms(2000))
+  #expect(tracker.slots[0].binding == nil)
+  for time in [2500, 2900] { #expect(try read([home[1]], time).isEmpty) }
+  #expect(try read([home[1]], 3300) == [.removed(slot: 1)])
+  // A slot that is present is unaffected.
+  #expect(tracker.slots.map { $0.binding?.id } == [2])
+}
+
+@Test func leaseStopsWritesAndRemembersThem() throws {
+  let fake = Fake()
+  let lease = PassLease()
+  let backend = LeasedBackend(fake, lease: lease)
+  let target = CGRect(x: 0, y: 0, width: 300, height: 300)
+  _ = try backend.frame(1)
+  #expect(!backend.wrote)
+  fake.failMove = 2
+  // A move that fails may still have changed the window.
+  #expect(throws: MoveError.failed) { try backend.move(2, to: target) }
+  #expect(backend.wrote)
+  lease.revoke()
+  #expect(throws: Superseded.self) { try backend.move(1, to: target) }
+  #expect(fake.moved == [2])
+  let stale = LeasedBackend(fake, lease: lease)
+  #expect(throws: Superseded.self) { try stale.move(1, to: target) }
+  #expect(!stale.wrote)
+}

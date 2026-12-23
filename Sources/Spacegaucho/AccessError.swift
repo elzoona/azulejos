@@ -4,13 +4,22 @@ enum AccessError: Error, CustomStringConvertible {
   case denied, unsupported, exited
   case incomplete(String)
   case write(String)
+  /// Accessibility was turned off after the process was found to be trusted.
+  case disabled(String)
+
+  var isPermissionLoss: Bool {
+    switch self {
+    case .denied, .disabled: true
+    default: false
+    }
+  }
 
   var description: String {
     switch self {
     case .denied: "AXIsProcessTrusted() returned false"
     case .unsupported: "_AXUIElementGetWindow is unavailable"
     case .exited: "The selected process exited or its launch identity changed"
-    case .incomplete(let detail), .write(let detail): detail
+    case .incomplete(let detail), .write(let detail), .disabled(let detail): detail
     }
   }
 
@@ -36,6 +45,7 @@ enum AccessError: Error, CustomStringConvertible {
       default: "AXError"
       }
     let detail = "\(operation) returned \(name) (\(status.rawValue))"
+    if status == .apiDisabled { throw AccessError.disabled(detail) }
     throw writing ? AccessError.write(detail) : AccessError.incomplete(detail)
   }
 }

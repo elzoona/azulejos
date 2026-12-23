@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SpacegauchoCore
 import Testing
+import os
 
 @testable import Spacegaucho
 
@@ -113,6 +114,16 @@ final class Worker: @unchecked Sendable {
   var visible: [UInt32]
   /// Also block an automatic pass before it writes this window.
   var holdMove: UInt32?
+  /// Fail the next connections, including restores.
+  var failConnect: (any Error)?
+  /// Fail this window's readback once an automatic pass has moved it.
+  var failReadback: (id: UInt32, error: any Error)?
+  var failRaise: (any Error)?
+  /// Change a window between the sample and the check before writing.
+  var disturb: UInt32?
+  private(set) var raised: [UInt32] = []
+  private(set) var overlapped = false
+  private var open = 0
   private(set) var steps: [Step] = []
   private(set) var usedMainThread = false
   private let gate = DispatchSemaphore(value: 0)
@@ -138,24 +149,127 @@ final class Worker: @unchecked Sendable {
     if Thread.isMainThread { usedMainThread = true } else { gate.wait() }
   }
 
-  func connect(restoring: Bool) -> any WindowConnection {
+  func connect(restoring: Bool) throws -> any WindowConnection {
+    if open > 0 { overlapped = true }
+    open += 1
     block(at: restoring ? .restore : .tick)
+    if let failConnect {
+      open -= 1
+      throw failConnect
+    }
     return Connection(worker: self, restoring: restoring, samples: samples)
   }
 
-  private struct Connection: WindowConnection {
+  private final class Connection: WindowConnection {
     let worker: Worker
     let restoring: Bool
     let samples: [WindowSample]
     let focused: UInt32? = 2
+    private var moved: Set<UInt32> = []
 
-    func frame(_ id: UInt32) throws -> CGRect { try worker.fake.frame(id) }
+    init(worker: Worker, restoring: Bool, samples: [WindowSample]) {
+      self.worker = worker
+      self.restoring = restoring
+      self.samples = samples
+    }
+    deinit { worker.open -= 1 }
+
+    func frame(_ id: UInt32) throws -> CGRect {
+      if let failure = worker.failReadback, failure.id == id, moved.contains(id) {
+        throw failure.error
+      }
+      let frame = try worker.fake.frame(id)
+      return id == worker.disturb && !restoring ? frame.offsetBy(dx: 1, dy: 0) : frame
+    }
     func move(_ id: UInt32, to frame: CGRect) throws {
       if !restoring && id == worker.holdMove { worker.block(at: .move(id)) }
+      if !restoring { moved.insert(id) }
       try worker.fake.move(id, to: frame)
     }
-    func raise(_ id: UInt32) throws {}
+    func raise(_ id: UInt32) throws {
+      if let failure = worker.failRaise { throw failure }
+      worker.raised.append(id)
+    }
   }
+}
+
+/// Time that only tests advance. Workers read it from their own threads.
+final class ManualTime: LoopTime, @unchecked Sendable {
+  private let current = OSAllocatedUnfairLock(initialState: Duration.zero)
+  @MainActor private var timers: [(id: Int, due: Duration, action: @MainActor () -> Void)] = []
+  @MainActor private var next = 0
+  @MainActor private var waiter: AsyncStream<Duration>.Continuation?
+
+  var now: Duration { current.withLock { $0 } }
+
+  func wake(at time: Duration, _ action: @escaping @MainActor () -> Void) -> @MainActor () -> Void {
+    next += 1
+    let id = next
+    timers.append((id, time, action))
+    if time <= now {
+      Task { fire(id) }
+    } else {
+      waiter?.yield(time)
+      waiter = nil
+    }
+    return { [self] in timers.removeAll { $0.id == id } }
+  }
+
+  @MainActor private func fire(_ id: Int) {
+    guard let index = timers.firstIndex(where: { $0.id == id }) else { return }
+    timers.remove(at: index).action()
+  }
+
+  /// Wait for the loop to finish its work and report when it will wake next.
+  @MainActor func idle() async -> Duration {
+    if let due = timers.first?.due, due > now { return due }
+    let (stream, continuation) = AsyncStream<Duration>.makeStream()
+    waiter = continuation
+    for await due in stream { return due }
+    return .zero
+  }
+
+  /// False while a pass runs or the loop is suspended or over. Unlike the worker's steps, this
+  /// shows at once whether a pass began.
+  @MainActor var armed: Bool { !timers.isEmpty }
+
+  @MainActor func advance(by duration: Duration) {
+    let target = now + duration
+    while let timer = timers.filter({ $0.due <= target }).min(by: { $0.due < $1.due }) {
+      current.withLock { $0 = max($0, timer.due) }
+      fire(timer.id)
+    }
+    current.withLock { $0 = target }
+  }
+}
+
+@MainActor
+final class FakeSources: ObservationSources {
+  private(set) var starts = 0
+  private(set) var receive: (@MainActor @Sendable (ObservationEvent) -> Void)?
+  func start(
+    _ process: ProcessIdentity, _ receive: @escaping @MainActor @Sendable (ObservationEvent) -> Void
+  ) {
+    starts += 1
+    self.receive = receive
+  }
+  func stop() { receive = nil }
+}
+
+/// What the main actor would read from AppKit.
+@MainActor
+final class Desktop {
+  var held = false
+  /// Goes up whenever a pass is due.
+  private(set) var reads = 0
+  func read() -> [Display] {
+    reads += 1
+    return displays
+  }
+  var displays = [
+    Display(id: 1, area: CGRect(x: -1000, y: 24, width: 1000, height: 800)),
+    Display(id: 2, area: CGRect(x: 0, y: 0, width: 1200, height: 900)),
+  ]
 }
 
 /// A manager previewed and started through its normal consent path, with fake windows and displays.
@@ -163,6 +277,9 @@ final class Worker: @unchecked Sendable {
 struct AutomaticSession {
   let manager: Manager
   let keys = FakeKeys()
+  let time = ManualTime()
+  let sources = FakeSources()
+  let desktop = Desktop()
   let journal: FileJournal
   private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
     UUID().uuidString)
@@ -172,16 +289,12 @@ struct AutomaticSession {
     self.worker = worker
     journal = FileJournal(directory: folder)
     keys.available = true
+    let desktop = desktop
     manager = Manager(
       folder: folder, shortcuts: keys,
       snapshot: { _ in (worker.samples, 2) },
-      connect: { _, restoring in worker.connect(restoring: restoring) },
-      screens: {
-        [
-          Display(id: 1, area: CGRect(x: -1000, y: 24, width: 1000, height: 800)),
-          Display(id: 2, area: CGRect(x: 0, y: 0, width: 1200, height: 900)),
-        ]
-      })
+      connect: { _, restoring in try worker.connect(restoring: restoring) },
+      screens: { desktop.read() }, time: time, sources: sources, held: { desktop.held })
     manager.selection = ProcessIdentity(pid: 73, launchedAt: 99)
     await manager.preview()?.value
     manager.chosen = Set(manager.tracker.slots.map(\.id))
@@ -225,8 +338,9 @@ func stopDuringTickReleasesShortcutsThenRestoresAfterTheWorkerFinishes() async t
   #expect(worker.fake.moved == [1])
   worker.release()
 
+  // The move under way completes. The rest of the pass does not run.
   try #require(await worker.reached() == .restore)
-  #expect(worker.fake.moved == [1, 2, 3])
+  #expect(worker.fake.moved == [1, 2])
   #expect(!manager.automatic)
   #expect(manager.pending == saved)
   await session.releaseAndFinish()
@@ -267,7 +381,7 @@ func quitDuringTickRepliesOnceAfterRestoration(_ scenario: QuitCase) async throw
 
   try #require(await worker.reached() == .restore)
   #expect(answers.isEmpty)
-  #expect(worker.fake.moved == (scenario == .failedTick ? [1, 2] : [1, 2, 3]))
+  #expect(worker.fake.moved == [1, 2])
   worker.fake.failMove = scenario == .failedRestore ? 1 : nil
   worker.release()
   for await _ in replies.stream { break }
