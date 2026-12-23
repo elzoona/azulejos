@@ -69,7 +69,7 @@ Rust defaults are shown. Swift registers six fixed ⌃⌥⌘ [shortcuts](../READ
 | Open new windows floating | `float_new_windows` | Planned | U1 | Depends on floats in T2 |
 | Reflow on close, minimize or hide | Immediate | Supported | B4, R2 | Minimize and hide reflow at once. A closed window settles for four reads first. `minimizedAndHiddenWindowsReturnAndSessionStaysQuiet`, `closingEveryWindowStillRetiresTheSlots` |
 | Native fullscreen | The slot retires after 2 seconds and the window returns to its old position | Supported | R2 | Siblings fill the space and the window returns to its place. Live check in P2. `excludedSlotLastsAsLongAsItsWindow` |
-| App refuses a size | The tile grows to its minimum and siblings shrink | Planned | T2 | Swift stops and restores the original frames |
+| App refuses a size | The tile grows to its minimum and siblings shrink | Planned | T2 | Automatic tiling stops and restores the original frames. One-time tiling keeps the refused size. `refusedSizeStillEndsAnAutomaticSession` |
 | Native tabs | A tab change keeps the slot, order and weight. Unclear changes wait. | Supported | B2, R2 | `ghosttyReplayPreservesSlot`, `ambiguityCanResolveBeforeExpiry`, `reportedCaseReplay`, `tabSwitchAfterADiscardedPassKeepsSlotAndFirstOriginal` |
 | Standard windows | Tiled by default | Supported | B4 | [Accessibility](../Sources/Spacegaucho/Accessibility.swift) requires a movable, resizable standard window |
 | Dialogs and fixed-size windows | Float on their workspace | Partial | T2 | Swift ignores them and leaves the tiles alone. Floating them needs T2. `reportedCaseReplay` |

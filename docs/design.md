@@ -6,37 +6,12 @@ The Rust app is the source for macOS behavior. Read the code and its [reported c
 
 ## Order of work
 
-1. R3 and R4: recovery and move batches that cover several processes.
-2. T2 core: the split tree, directional navigation and minimum sizes, as pure values.
-3. T1: enroll every eligible app, with exclusions. This joins 1 and 2 in the host.
-4. T3, then T4 on two displays.
-5. W1 to W4: workspaces, then parking.
+1. T2 core: the split tree, directional navigation and minimum sizes, as pure values.
+2. T1: enroll every eligible app, with exclusions. This joins the tree and the [move batches](architecture.md#move-batches) in the host.
+3. T3, then T4 on two displays.
+4. W1 to W4: workspaces, then parking.
 
-Steps 1 and 2 are independent. Nothing writes to a second process before R4 is done. Nothing parks a window before W2 is done.
-
-## Recovery record
-
-One file holds the originals of every process. It replaces the single-process record.
-
-- The new format has an explicit `version`. A record without one is the old format and is still read. It is rewritten only by the next ordinary save.
-- An unknown version, damaged JSON or an entry that fails validation blocks new moves and leaves the file untouched. The app says which of these happened.
-- Entries are grouped by process identity (PID and launch time). A window ID is unique only among live windows, so the same ID may appear under two launches.
-- A save replaces the whole file atomically, as now. Any failed save blocks writes that depend on it.
-- Restoring one process never drops the entries of another. An exited process can be cleared alone.
-- Later parking adds a kind to an entry. Leave room for it with the version, and do not add it yet.
-
-## Move batches
-
-A batch is a set of moves across processes with one lease and one display snapshot.
-
-1. Check every launch identity, window binding, exclusion, current frame and the displays. Any mismatch cancels the batch before the first write.
-2. Save the originals of all windows that will move, in one save.
-3. Move and read back each window. Check the lease and the exclusion before each one.
-4. On failure, restore what this batch moved and keep the entries that could not be confirmed.
-
-An app that hangs, exits or loses its connection affects its own windows. Windows of other apps are still restored. One-time tiling uses the same path, which closes the lease gap noted in R4.
-
-A refused size is a result, not a failure. The batch reports the actual frame. The layout learns a minimum from it. A window that cannot be read back is a failure.
+Writes to more than one process always go through a move batch. Nothing parks a window before W2 is done.
 
 ## Layout tree
 
@@ -67,6 +42,8 @@ All regular apps are included, except this app and an exclusion list. The user s
 ## Workspaces and parking
 
 A workspace has an opaque ID, a name, a tree, floats, last focus and a home display. A slot belongs to exactly one workspace. A display shows one workspace. The core model does not know how a window is hidden.
+
+A parked window needs its own kind of recovery entry. That is a new version of the [recovery record](architecture.md#recovery-record).
 
 Hiding means parking: moving the window just past a display's bottom corner with one point still on screen, clear of every other display. macOS moves fully off-screen windows back and may hold a titled window higher than asked, so only the horizontal position proves that it is parked. See `parked_frame_clear_of` in [geometry.rs](../reference/rust/src/geometry.rs). A switch shows the incoming windows first, then parks the outgoing ones, and undoes both on failure.
 

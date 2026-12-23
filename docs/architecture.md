@@ -1,6 +1,6 @@
 # Swift preview architecture
 
-The root Swift package has two products. SpacegauchoCore provides the deterministic tracker, layout planner and move coordinator with an injectable recovery journal. Spacegaucho hosts the AppKit lifecycle and SwiftUI controls. The disposable Test Windows app is built separately by `scripts/build-preview`. Neither app depends on the Rust reference.
+The root Swift package has two products. SpacegauchoCore provides the deterministic tracker, layout planner and move batches with an injectable recovery journal. Spacegaucho hosts the AppKit lifecycle and SwiftUI controls. The disposable Test Windows app is built separately by `scripts/build-preview`. Neither app depends on the Rust reference.
 
 ## Snapshot and layout
 
@@ -45,7 +45,7 @@ The host requires explicit consent for all eligible windows of one process launc
 
 Each pass observes and reconciles the process on a worker, compares the proposed layout with current geometry and writes only changed frames. [Observation loop](#observation-loop) describes when passes run. New windows join the layout and missing slots retain their space through the settle period. The planner retains the last target for native-tab matching even across missing observations.
 
-The journal keeps each window's first pre-tiling frame across reflows. Newly managed windows are added before movement. A confirmed tab replacement carries the original frame to the new physical ID. A window that first appears exactly in a tile, such as the tab left behind when another is dragged out, takes that tile's original, because its own frame is one the manager wrote. Closed, minimized, hidden and fullscreen windows can leave pending recovery entries. Show the window and retry, or clear obsolete entries only after the original app exits. Stop, quit, app exit, lost Accessibility access, four consecutive incomplete observations or a failed move end the session and trigger restoration. A read that fails before any move, or a window that moves during the read, is an incomplete observation and is retried after 400 ms. Once a pass has moved a window, any failure counts as a failed move, including a failed readback. A refused focus change is logged and does not end the session. Without Accessibility access restoration fails, the journal stays, and the message asks for access before a retry.
+The journal keeps each window's first pre-tiling frame across reflows. Newly managed windows are added before movement. A confirmed tab replacement carries the original frame to the new physical ID. A window that first appears exactly in a tile, such as the tab left behind when another is dragged out, takes that tile's original, because its own frame is one the manager wrote. Closed, minimized, hidden and fullscreen windows can leave pending recovery entries. Show the window and retry, or clear obsolete entries only after the original app exits. Stop, quit, app exit, lost Accessibility access, four consecutive incomplete observations, a failed move or a refused size end the session and trigger restoration. A read that fails before any move, or a window that moves during the read, is an incomplete observation and is retried after 400 ms. Once a pass has moved a window, any failure counts as a failed move, including a failed readback. The engine reports a refused size as a result, and the host ends the session, because the layout cannot use minimum sizes yet. This changes with T2. A refused focus change is logged and does not end the session. Without Accessibility access restoration fails, the journal stays, and the message asks for access before a retry.
 
 ## Observation loop
 
@@ -81,14 +81,52 @@ The `com.apple.screenIsLocked` and `com.apple.screenIsUnlocked` distributed noti
 
 ## Recovery and limitations
 
-The one-time mode applies a single explicit operation. The host checks the display snapshot and reopens the exact process. The coordinator verifies selected window IDs and original frames before committing the recovery record. It then resizes, positions and resizes each window again, then checks the result. The second resize is needed because macOS limits the first to the space available at the old position. A mismatch triggers rollback. Some apps constrain size, delay readback or replace their physical windows, which may prevent a successful operation.
+### Move batches
+
+`MoveBatch` moves windows of any number of processes under one lease and one display snapshot. The host still gives it one process. One-time tiling uses it. An automatic session writes in `Automatic.reflow`, which follows the same rules for its single process but leaves restoration to the host.
+
+1. The record on disk must be the one the caller names, which is empty for one-time tiling. Anything else is unresolved recovery.
+2. Every process is opened by its exact launch. Every window must still be listed, eligible and at its planned frame. That frame and the target must be on a display of the snapshot. Any mismatch cancels the batch before the first save.
+3. The originals of all windows that will move are saved at once. A window that already has an entry keeps it. A window already at its target is neither saved nor written.
+4. Each window is checked for an exclusion, written after a lease check, and read back.
+5. On failure, the batch puts each window it wrote back where it found it. It retires only the entries it added, and only for windows that were confirmed or never written.
+
+A size that the app refuses is a `MoveResult` with the actual frame. One-time tiling keeps it and says how many windows have another size. A window at another position, or one that cannot be read back, is a failure. The frame is read once, directly after the write, so an app that resizes with a delay can report a frame that is not final.
+
+The lease also applies to the rollback. After a display change the old snapshot proves nothing, so the batch writes nothing more and keeps the entries. The host then restores with the current displays. During one-time tiling a display change, sleep or lock revokes the lease, and the host compares the displays again when the batch returns.
+
+An app that hangs or exits fails the batch and keeps its own entries. The other apps' windows are still put back. If the save after a rollback fails, extra entries stay for windows that are already back, which is harmless.
+
+Each write resizes, positions and resizes the window again. The second resize is needed because macOS limits the first to the space available at the old position.
+
+### Recovery record
+
+The preview holds an exclusive session lock in `~/Library/Application Support/Spacegaucho Swift Preview/`. The private `restore.json` contains only a format version, process identities, physical window IDs and original frames. Entries are grouped by process launch (PID and launch time), so the same window ID can appear under two launches. Writes use a mode-0600 temporary file, synchronization and atomic rename. If a save fails, the old or the new record is whole on disk, and nothing that depends on it is written. The preview never touches the installed app's recovery data.
+
+```json
+{"version":2,"processes":[{"process":{"pid":42,"launchedAt":100},"originals":[{"id":1,"frame":[[0,0],[600,400]]}]}]}
+```
+
+A record without a version is the earlier format with one process at the top level. It is still read, and only the next ordinary save rewrites it. An earlier preview refuses the new format.
 
 The preview keeps `settings.json` beside the recovery record. Only the copy holding the session lock writes it, and an invalid file is never overwritten.
 
-The preview holds an exclusive session lock in `~/Library/Application Support/Spacegaucho Swift Preview/`. The private `restore.json` contains only the process identity, physical window IDs and original frames. Writes use a mode-0600 temporary file, synchronization and atomic rename. Restoration removes only confirmed entries, retaining failed ones for retry. A failed journal update blocks further tiling while a record remains. A malformed record prevents live use. The preview never touches the installed app's recovery data.
+The preview does not move windows if it cannot use the record. It leaves the file unchanged, and even a save refuses to replace it. `RecoveryError` keeps the reasons apart, and the panel names each one:
 
-A normal quit attempts restoration of moves initiated in this run. After an interruption the next launch waits for explicit restoration. Reconnect missing displays and expose the original windows first. Restoration uses the original physical IDs. A minimized, hidden or fullscreen window keeps its entry until it is shown and restoration is repeated. If a window has closed or changed identity, its entry may remain until the original process exits. The preview does not infer a replacement during recovery. Once the process has exited, use **Clear if app exited**. Do not delete a pending journal.
+| Reason | Meaning |
+| --- | --- |
+| `inUse` | Another copy holds the session lock |
+| `unreadable` | The file or its folder cannot be opened |
+| `damaged` | Not the expected JSON |
+| `invalid` | An entry cannot be right: a repeated process or window, no windows, ID or PID zero, or an unusable frame |
+| `unknownVersion` | Written by a version this copy does not know |
+
+### Restoration
+
+`Moves.restore` opens each process by its exact launch. An app that cannot be opened, a window that fails, or an original on a missing display keeps its own entries. Everything else is still restored. Entries are removed in one save at the end, and only for windows whose frame was read back. Repeating it is safe, because a window that is already back is not written. It has no lease. The host passes the displays that are present when it starts.
+
+A normal quit attempts restoration of moves initiated in this run. After an interruption the next launch waits for explicit restoration. Reconnect missing displays and expose the original windows first. Restoration uses the original physical IDs. A minimized, hidden or fullscreen window keeps its entry until it is shown and restoration is repeated. If a window has closed or changed identity, its entry may remain until the original process exits. The preview does not infer a replacement during recovery. Once the process has exited, use **Clear if app exited**. It drops the entries of apps that certainly exited and keeps those of all others. Do not delete a pending journal.
 
 ## Verification and next steps
 
-Run `scripts/test` for deterministic scenarios including display reconnects, tab replacement, stale frames, partial rollback, failed saves and private journal replay. Follow the [manual test](../README.md#test-real-windows) for isolated live qualification. The tests use fake windows and shortcut registration. Validate native key delivery, app focus and frame changes on an isolated test desktop. Workspace parking remains future work.
+Run `scripts/test` for deterministic scenarios including display reconnects, tab replacement, stale frames, partial rollback, failed saves and private journal replay. `BatchTests.swift` numbers every connection, read, save and move of a batch and a restore, then fails each one before and after its effect, and in pairs. Follow the [manual test](../README.md#test-real-windows) for isolated live qualification. The tests use fake windows and shortcut registration. Validate native key delivery, app focus and frame changes on an isolated test desktop. Workspace parking remains future work.
