@@ -75,7 +75,8 @@ public enum MoveError: Error, Equatable, CustomStringConvertible {
   case displayMissing(CGRect)
   /// The calls succeeded, but the window is somewhere else or has another size. `area` is the usable
   /// part of the display that the wanted frame is on.
-  case misplaced(wanted: CGRect, got: CGRect, area: CGRect?)
+  /// `steps` is where it was after each call, if that is known.
+  case misplaced(wanted: CGRect, got: CGRect, area: CGRect?, steps: [String] = [])
 
   public var description: String {
     switch self {
@@ -87,12 +88,13 @@ public enum MoveError: Error, Equatable, CustomStringConvertible {
       return "A window was left alone because it is \(reason.explanation)"
     case .displayMissing(let frame):
       return "The original frame, \(frame.readable), is on no connected display"
-    case .misplaced(let wanted, let got, let area):
+    case .misplaced(let wanted, let got, let area, let steps):
       var text = "A window should be \(wanted.readable), but is \(got.readable) after the move"
       if let area {
         text += ". The usable part of its display is \(area.readable)"
         if wanted.height > area.height { text += ", which is too short for this window" }
       }
+      if !steps.isEmpty { text += ". Steps: " + steps.joined(separator: ", ") }
       return text
     }
   }
@@ -130,6 +132,12 @@ public protocol WindowBackend {
   /// `area` is given when the frame has to be reached exactly, even if part of it is below the
   /// usable `area` of its display. See `Moves.place`.
   func move(_ id: UInt32, to frame: CGRect, within area: CGRect?) throws
+  /// What the last move with an `area` did to its window, call by call. For the log only.
+  var steps: [String] { get }
+}
+
+extension WindowBackend {
+  public var steps: [String] { [] }
 }
 
 public protocol Journal {
@@ -145,6 +153,7 @@ public struct Shortened: Equatable, Sendable {
   public let process: ProcessIdentity
   public let original: CGRect
   public let frame: CGRect
+  public var steps: [String] = []
 }
 
 /// One process's windows, opened, used and released within a single background operation.
@@ -215,10 +224,12 @@ public enum Moves {
             }
             try putBack(window, backend, displays)
             remaining[session.process].removeAll { $0.id == window.id }
-          } catch MoveError.misplaced(let wanted, let got, let area?)
+          } catch MoveError.misplaced(let wanted, let got, let area?, let steps)
             where isTallest(got, wanted, area)
           {
-            shortened.append(Shortened(process: session.process, original: wanted, frame: got))
+            shortened.append(
+              Shortened(
+                process: session.process, original: wanted, frame: got, steps: steps))
             remaining[session.process].removeAll { $0.id == window.id }
           } catch { errors.append(error) }
         }
@@ -243,7 +254,7 @@ public enum Moves {
     try backend.move(window.id, to: window.frame, within: area)
     let frame = try backend.frame(window.id)
     guard isBack(frame, window.frame) else {
-      throw MoveError.misplaced(wanted: window.frame, got: frame, area: area)
+      throw MoveError.misplaced(wanted: window.frame, got: frame, area: area, steps: backend.steps)
     }
   }
 

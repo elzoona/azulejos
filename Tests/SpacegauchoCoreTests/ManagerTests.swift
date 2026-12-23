@@ -419,6 +419,7 @@ private final class Clipping: WindowBackend, Journal {
     ])
   }
 
+  var steps: [String] { ["a step"] }
   func exclusion(_ id: UInt32) throws -> Exclusion? { nil }
   func frame(_ id: UInt32) throws -> CGRect { window }
   func move(_ id: UInt32, to frame: CGRect, within area: CGRect?) throws {
@@ -489,7 +490,22 @@ func aWindowBelowTheUsableAreaIsRestoredWhole(_ display: Display, _ original: CG
   #expect(try backend.restore().isEmpty)
   #expect(backend.window == got)
   #expect(backend.saved.isEmpty)
-  #expect(backend.shortened == [Shortened(process: key, original: original, frame: got)])
+  #expect(
+    backend.shortened == [
+      Shortened(process: key, original: original, frame: got, steps: ["a step"])
+    ])
+}
+
+/// This much is macOS's doing only if the window is too tall. Here the detour failed, and accepting
+/// that would hide it.
+@Test func aWindowThatOnlyReachesTheDockIsNotRestoredIfItWouldFit() throws {
+  let original = CGRect(x: 6, y: 43, width: 1506, height: 888)
+  let got = CGRect(x: 6, y: 43, width: 1506, height: 881)
+  let backend = Clipping(withDock, window: got, original: original)
+  backend.limit = 881
+  #expect(try backend.restore().count == 1)
+  #expect(backend.shortened.isEmpty)
+  #expect(backend.saved.originals.map(\.frame) == [original])
 }
 
 /// More height was to be had, so the app may still take it later.
@@ -503,7 +519,7 @@ func aWindowBelowTheUsableAreaIsRestoredWhole(_ display: Display, _ original: CG
   #expect(backend.shortened.isEmpty)
   #expect(
     errors.map { "\($0)" } == [
-      "A window should be 700 × 948 at (0, 34), but is 700 × 600 at (0, 34) after the move. The usable part of its display is 1512 × 890 at (0, 34), which is too short for this window"
+      "A window should be 700 × 948 at (0, 34), but is 700 × 600 at (0, 34) after the move. The usable part of its display is 1512 × 890 at (0, 34), which is too short for this window. Steps: a step"
     ])
 }
 

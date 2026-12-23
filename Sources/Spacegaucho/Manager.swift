@@ -501,9 +501,10 @@ final class Manager: ObservableObject {
   }
 
   private func show(_ window: Shortened) {
+    let steps = window.steps.isEmpty ? "" : " · steps: " + window.steps.joined(separator: ", ")
     activity.record(
       "Restored a window of \(name(window.process)) as tall as its display allows · was \(window.original.readable) · is \(window.frame.readable)"
-    )
+        + steps)
   }
 
   /// Every window that was not put back, each with its own reason.

@@ -313,6 +313,7 @@ public final class LeasedBackend: WindowBackend {
     self.lease = lease
   }
 
+  public var steps: [String] { backend.steps }
   public func exclusion(_ id: UInt32) throws -> Exclusion? { try backend.exclusion(id) }
   public func frame(_ id: UInt32) throws -> CGRect {
     let frame = try backend.frame(id)

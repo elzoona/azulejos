@@ -49,6 +49,7 @@ final class Accessibility: WindowConnection {
   private var handles: [UInt32: AXUIElement] = [:]
   private var levels: [UInt32: Int] = [:]
   private(set) var evidence = Evidence.incomplete
+  private(set) var steps: [String] = []
 
   private static func read<T>(_ element: AXUIElement, _ attribute: String) throws -> T {
     var raw: CFTypeRef?
@@ -254,22 +255,40 @@ final class Accessibility: WindowConnection {
     guard let window = handles[id] else {
       throw AccessError.incomplete("No eligible binding for the requested window")
     }
-    var origin = frame.origin
-    var size = frame.size
-    guard let position = AXValueCreate(.cgPoint, &origin),
-      let dimensions = AXValueCreate(.cgSize, &size)
-    else { throw AccessError.write("AXValueCreate failed for target frame") }
+    steps = []
+    // Tiles are written often and need no trace.
+    if area != nil, (try? Self.read(app, "AXEnhancedUserInterface") as Bool) == true {
+      steps.append("AXEnhancedUserInterface is on")
+    }
+    func note(_ call: String) {
+      guard area != nil else { return }
+      steps.append(call + " " + ((try? self.frame(id))?.readable ?? "unreadable"))
+    }
+    note("start")
+    try Self.place(window, frame, within: area, note: note)
+  }
+
+  /// Each call writes the value that it is given. On the way that is not always the final one.
+  static func place(
+    _ window: AXUIElement, _ frame: CGRect, within area: CGRect?, note: (String) -> Void = { _ in }
+  ) throws {
+    func write(_ attribute: String, _ value: AXValue?) throws {
+      guard let value else { throw AccessError.write("AXValueCreate(\(attribute)) failed") }
+      try AccessError.check(
+        AXUIElementSetAttributeValue(window, attribute as CFString, value),
+        "AXUIElementSetAttributeValue(\(attribute))", writing: true)
+    }
     try Moves.place(
       frame, within: area,
-      resize: { _ in
-        try AccessError.check(
-          AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, dimensions),
-          "AXUIElementSetAttributeValue(AXSize)", writing: true)
+      resize: { size in
+        var size = size
+        try write(kAXSizeAttribute, AXValueCreate(.cgSize, &size))
+        note("sized")
       },
-      reposition: { _ in
-        try AccessError.check(
-          AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position),
-          "AXUIElementSetAttributeValue(AXPosition)", writing: true)
+      reposition: { point in
+        var point = point
+        try write(kAXPositionAttribute, AXValueCreate(.cgPoint, &point))
+        note("moved")
       })
   }
 }
