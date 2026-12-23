@@ -9,6 +9,7 @@ This is a draft for roadmap item P3. It maps every user-facing feature in the Ru
 | Planned | Not in the preview. The roadmap ID covers it. |
 | Deferred | Not planned for 1.0. Rust Labs need D1 to accept them first. |
 | Unassigned | Not in the preview, and no roadmap item covers it. See [features without a roadmap ID](#features-without-a-roadmap-id). |
+| Dropped | Left out of Swift. See [decisions](#decisions). |
 | Proposed drop | Recommended to leave out of Swift. The owner has not confirmed it. |
 
 The preview tiles every included app on every display. It saves the layout, the gap, the choice of apps and the shortcuts between launches. "Settings" in the Rust column means the app's Settings window.
@@ -29,7 +30,7 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 | Balance a split | `balance` equalizes the immediate split | Supported | T2 | `sizesBalanceTurnAndFullscreenLayout` |
 | Fullscreen Layout | Option+Shift+F stacks all tiles at full size without native fullscreen | Supported | T2 | `sizesBalanceTurnAndFullscreenLayout` |
 | Float or retile | Option+Shift+Space. The state survives switches and restarts. | Partial | T2, W4 | Lasts for the session. `aFloatLeavesTheTreeAndIsNotWrittenAnyMore`, `aFloatComesBackWithItsDisplay` |
-| Pin | A float that shows on every workspace of its display | Partial | T2, W4 | A float that commands leave alone, for the session. `aPinnedWindowStaysPut`. See [decisions](#decisions) |
+| Pin | A float that shows on every workspace of its display | Dropped | None | A float does the same with one workspace per display. See [decisions](#decisions) |
 | Switch or send to a workspace | Option+1 to 0 and named letters. Shift sends the window. A repeat cycles windows. | Deferred | None | See [decisions](#decisions) |
 | Previous workspace | Option+Tab, across displays | Deferred | None | See [decisions](#decisions) |
 | Step along workspaces | `switch next` or `prev`, and `move next` or `prev`, on one display | Deferred | None | See [decisions](#decisions) |
@@ -114,7 +115,7 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
 | `float` and `tile` rules | Force a matching window to float or tile | Planned | U1 | |
-| `pin` rule | Pins a matching window | Planned | U1 | |
+| `pin` rule | Pins a matching window | Dropped | None | Use `float` |
 | `ignore` rule | Never manages the window | Partial | T1, U1 | Whole apps can be excluded in the window. `thePreviewShowsTheExactSetAndExcludedAppsAreNeverRead`. Rules for single windows need U1. |
 | `route` rule | Sends an app's first or every new window to a workspace | Planned | U1 | |
 | Rule matching | `bundle_id`, exact `title` or part of it with `title_contains`. The first match wins. | Planned | U1 | Titles must stay out of logs and saved state |
@@ -206,5 +207,6 @@ On 2026-12-23:
 - **Workspaces:** each display has one fixed workspace. Workspaces that span all displays are macOS Spaces with "Displays have separate Spaces" turned off, so the app has no mode of its own. Windows are moved between Spaces by hand in Mission Control, since there is no public API for it (D2). Windows never change display on their own. Numbered workspaces are deferred and may never be needed. This replaces the choice of 2026-12-22.
 - **Shortcuts:** all can be changed. The defaults are based on [Rectangle](design.md#shortcuts).
 - **Focus:** it goes with a window that is sent to another display. The pointer stays.
-- **Kept for 1.0:** pinned windows, remembered window positions, keyboards other than US and Mission Control. Trackpad swipes switch workspaces, so they are deferred with those.
+- **Pinned windows:** removed later the same day, because the owner found the name unclear. Float is the only way to take a window out of the layout. See [floats](design.md#floats).
+- **Kept for 1.0:** remembered window positions, keyboards other than US and Mission Control. Trackpad swipes switch workspaces, so they are deferred with those.
 - **Real windows:** the owner tests with everyday apps instead of the test windows.

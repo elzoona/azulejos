@@ -292,7 +292,7 @@ public struct ShortcutSettings: Equatable, Sendable {
       .larger: Chord(base, .character("=")), .smaller: Chord(base, .character("-")),
       .balance: Chord(base, .special(.delete)), .fullscreen: Chord(base, .special(.return)),
       .turn: Chord(more, .character("t")), .float: Chord(more, .character("f")),
-      .pin: Chord(more, .character("p")), .nextLayout: Chord(more, .special(.space)),
+      .nextLayout: Chord(more, .special(.space)),
       .widerGap: Chord(more, .character("=")), .narrowerGap: Chord(more, .character("-")),
       .stop: Chord(more, .special(.escape)),
     ]

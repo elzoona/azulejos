@@ -37,7 +37,11 @@ The owner chose this on 2026-12-23 after comparing the defaults of others, read 
 
 A new default must keep to arrows for windows and letters for focus, and avoid Rectangle's other ⌃⌥ letters and the shortcuts of macOS.
 
-A pinned window should also stay where it is after a restart. That comes with W4.
+## Floats
+
+A float is a window that is excluded from the layout. There is one such state. Pinned windows were removed on 2026-12-23. The owner found that the name suggests a window fixed in place, and the only difference was that commands ignored it.
+
+Floats snap to edges like windows do in macOS and Rectangle. This is our own snapping. The one of macOS has a single switch for all windows, so with it on, macOS would also move the tiles.
 
 ## Workspaces
 

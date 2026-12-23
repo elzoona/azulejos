@@ -357,6 +357,11 @@ extension Automatic {
   /// A dragged edge moves the split there. A tile dropped on another one, or on another display,
   /// goes there. Anything else changes nothing, and the window is put back into its tile.
   private mutating func apply(_ gesture: Gesture) {
+    if arrangement.floats[gesture.slot] != nil {
+      guard gesture.kind == .moved, let pointer = gesture.pointer else { return }
+      _ = edit { $0.snapFloat(gesture.slot, at: pointer, dropped: gesture.after) }
+      return
+    }
     guard let tile = plan.first(where: { $0.slot == gesture.slot }) else { return }
     _ = edit { arrangement in
       switch gesture.kind {
@@ -449,7 +454,6 @@ extension Automatic {
       if let place = places[slot.id], place != window.frame {
         if arrangement.floats[slot.id] != nil {
           pass.floats[slot.id] = window.frame
-          continue
         }
         if isHeld(slot.id, pass, now: read.upperBound),
           let gesture = Gesture(
@@ -458,6 +462,7 @@ extension Automatic {
           pass.gestures.append(gesture)
           continue
         }
+        if arrangement.floats[slot.id] != nil { continue }
       }
       // Some apps answer a resize late.
       if let target = answers.saw(slot.id, at: window.frame, now: read.upperBound) {
@@ -578,7 +583,7 @@ extension Automatic {
           item.slot, item.target, got: result.frame, again: isClipped(item, result.frame),
           now: now)
         _ = arrangement.learn(item.slot, asked: item.target, got: result.frame)
-        if !answers.isUnsettled(item.slot) { arrangement.settleFloat(item.slot) }
+        if !answers.isUnsettled(item.slot) { arrangement.settleFloat(item.slot, at: result.frame) }
       }
     case .failure(let error):
       try Self.check(error, pass.lease)

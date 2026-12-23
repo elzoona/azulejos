@@ -105,11 +105,13 @@ Fullscreen Layout is a flag beside the tree, so turning it off returns the same 
 | Neighbors on one side are chosen by shared edge, nearest first, then most recent focus | #525 |
 | A direction with no tile left on this display goes to the nearest display that way, then its closest tile | #356, #396 |
 
-### Floats and pins
+### Floats
 
-A [float](../Sources/SpacegauchoCore/Floating.swift) is a slot without a tile. The session reads it like any other window and follows where the user puts it. Its display is the one its center is on, also when the center is behind the menu bar or the Dock (#393). It is written in three cases only: a command sends it to another display, its display goes away, or its display returns (#405). Each time it is written until it arrives once, and then left alone. While its display is away its place there is kept, even if the user moves it meanwhile. When the displays change macOS moves windows itself, so frames seen then are not taken for a wish of the user.
+A [float](../Sources/SpacegauchoCore/Floating.swift) is a slot without a tile. The session reads it like any other window and follows where the user puts it. Its display is the one its center is on, also when the center is behind the menu bar or the Dock (#393). It is written in four cases only: a command sends it to another display, the user drags it to an edge or away from one, its display goes away, or its display returns (#405). Each time it is written until it arrives once, and then left alone. While its display is away its place there is kept, even if the user moves it meanwhile. When the displays change macOS moves windows itself, so frames seen then are not taken for a wish of the user.
 
-A pin is a mark on a float. Commands do not move or tile a pinned window. Both last for the session. A float keeps its first original, and stopping restores it.
+A float that is dragged to an edge of a display is snapped there: a half at the sides and the bottom, a quarter within 40 points of a corner, and all of the display at the top. It has the gaps of the tiles and stays outside the tree. It remembers the size it had and gets it back when it is dragged away, unless the user resized it meanwhile. An app that keeps a larger size is moved back inside the display once.
+
+Floats last for the session. A float keeps its first original, and stopping restores it.
 
 ### Pointer
 

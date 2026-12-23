@@ -19,7 +19,7 @@ struct MenuBar: View {
     ("Focus", Direction.allCases.map { .focus($0) } + [.focusNext, .focusPrevious]),
     (
       "Move Window",
-      Direction.allCases.map { .move($0) } + [.sendPrevious, .sendNext, .float, .pin]
+      Direction.allCases.map { .move($0) } + [.sendPrevious, .sendNext, .float]
     ),
     ("Size", [.larger, .smaller, .balance, .turn, .fullscreen]),
   ]
@@ -76,7 +76,7 @@ struct CommandBar: View {
     VStack(alignment: .leading, spacing: 8) {
       Text("Last focused window").font(.headline)
       HStack {
-        ForEach([Command.float, .pin, .fullscreen, .balance], id: \.self) { command in
+        ForEach([Command.float, .fullscreen, .balance], id: \.self) { command in
           Button(command.name) { model.perform(command) }
             .help(model.working(command)?.symbols ?? "No shortcut")
         }

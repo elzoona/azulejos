@@ -17,6 +17,8 @@ private struct Simulation {
   private var nextWindow: UInt32 = 1
   private var nextApp = 1
   private var lastDisplays: [Display] = []
+  /// Windows the user dragged since the last pass that counted. A float may be snapped then.
+  private var dragged: Set<UInt32> = []
 
   init(seed: UInt64, spaces: Bool = false) {
     dice = Dice(state: seed)
@@ -255,6 +257,7 @@ private struct Simulation {
       else { return }
       moved(id, in: process, to: frame)
       world.heldAt = world.now + ms(400)
+      dragged.insert(id)
       // Often at an edge.
       let bounds = world.displays.randomElement(using: &dice)?.bounds ?? .zero
       world.pointer = CGPoint(
@@ -321,10 +324,11 @@ private struct Simulation {
       where float.pending == nil && float == world.engine.arrangement.floats[slot] {
         let window = world.engine.tracker.slots.first { $0.id == slot }?.lastSeen.id
         #expect(
-          !world.writes.contains { $0 == window },
+          !world.writes.contains { $0 == window && !dragged.contains($0) },
           "Float \(slot) is written without a reason: \(log.suffix(12))")
       }
     }
+    dragged = []
     lastDisplays = world.displays
     world.overview = false
     world.check("After \(log.suffix(10).joined(separator: ", "))")

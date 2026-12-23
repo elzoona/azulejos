@@ -15,10 +15,8 @@ public enum Command: Hashable, Sendable {
   /// Flip the outermost split of the display.
   case turn
   case fullscreen
-  /// Lift a tile out of the layout, or put it back.
+  /// Take a window out of the layout, or put it back.
   case float
-  /// Float, and refuse to be moved or tiled by other commands.
-  case pin
   case layout(TileLayout)
   case nextLayout
   case gap(CGFloat)
@@ -30,7 +28,7 @@ public enum Command: Hashable, Sendable {
   public static let assignable: [Command] =
     Direction.allCases.map { .focus($0) } + [.focusNext, .focusPrevious]
     + Direction.allCases.map { .move($0) } + [
-      .sendPrevious, .sendNext, .larger, .smaller, .balance, .turn, .fullscreen, .float, .pin,
+      .sendPrevious, .sendNext, .larger, .smaller, .balance, .turn, .fullscreen, .float,
       .nextLayout, .layout(.dwindle), .layout(.columns), .layout(.rows), .widerGap, .narrowerGap,
       .stop,
     ]
@@ -50,7 +48,6 @@ public enum Command: Hashable, Sendable {
     case .turn: "turn"
     case .fullscreen: "fullscreen-layout"
     case .float: "float"
-    case .pin: "pin"
     case .layout(.dwindle): "layout-dwindle"
     case .layout(.columns): "layout-columns"
     case .layout(.rows): "layout-rows"
@@ -136,7 +133,6 @@ public struct CommandQueue: Sendable {
     case nothingThere = "nothing is that way"
     case noDisplay = "no other display shows a desktop"
     case floating = "the window floats"
-    case pinned = "the window is pinned"
     case fullscreen = "Fullscreen Layout is on"
     case unchanged = "there is nothing to change"
   }

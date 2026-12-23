@@ -51,7 +51,6 @@ extension Automatic {
       case .turn: done(edit { $0.turn(display) })
       case .fullscreen: done(edit { $0.toggleFullscreen(display) })
       case .float: float(subject)
-      case .pin: pin(subject)
       default: size(subject, on: display, command)
       }
     return refusal.map { .refused($0) } ?? .done
@@ -153,8 +152,7 @@ extension Automatic {
   private mutating func move(
     _ slot: Int, on display: UInt32, toward direction: Direction, _ pass: inout Pass
   ) -> CommandQueue.Refusal? {
-    if let float = arrangement.floats[slot] {
-      guard !float.isPinned else { return .pinned }
+    if arrangement.floats[slot] != nil {
       let others = Navigation(
         displays: arrangement.displays.filter { $0.showsDesktop || $0.id == display }, tiles: [])
       let area = arrangement.display(display)?.area ?? .zero
@@ -179,7 +177,6 @@ extension Automatic {
   private mutating func send(
     _ slot: Int, from display: UInt32, by step: Int, _ pass: inout Pass
   ) -> CommandQueue.Refusal? {
-    guard arrangement.floats[slot]?.isPinned != true else { return .pinned }
     let displays = arrangement.displays.filter { $0.showsDesktop || $0.id == display }.sorted {
       ($0.area.minX, $0.area.minY) < ($1.area.minX, $1.area.minY)
     }
@@ -206,24 +203,11 @@ extension Automatic {
   }
 
   private mutating func float(_ slot: Int) -> CommandQueue.Refusal? {
-    if let float = arrangement.floats[slot] {
-      return float.isPinned ? .pinned : done(edit { $0.retile(slot) })
-    }
+    if arrangement.floats[slot] != nil { return done(edit { $0.retile(slot) }) }
     guard let frame = tracker.slots.first(where: { $0.id == slot })?.lastSeen.frame else {
       return .noWindow
     }
     return done(edit { $0.float(slot, at: frame) })
-  }
-
-  /// Without its pin a window still floats where it is.
-  private mutating func pin(_ slot: Int) -> CommandQueue.Refusal? {
-    if let float = arrangement.floats[slot] {
-      edit { $0.pin(slot, !float.isPinned) }
-      return nil
-    }
-    if let refusal = float(slot) { return refusal }
-    edit { $0.pin(slot, true) }
-    return nil
   }
 
   private mutating func size(

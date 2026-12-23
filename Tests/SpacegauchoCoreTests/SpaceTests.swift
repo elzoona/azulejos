@@ -262,6 +262,24 @@ func missionControlCanTakeATileToAnotherDisplay(_ overview: Bool) throws {
   }
 }
 
+@Test func aFloatIsNotSnappedBehindAFullscreenWindow() throws {
+  let world = try world()
+  world.show(11, 99)
+  world.apps[one]?.focused = 14
+  try world.pass(commands: [.float])
+  try world.settle()
+  let dropped = CGRect(x: 700, y: 100, width: 405, height: 304)
+  world.apps[one]?.windows[14]?.frame = dropped
+  world.heldAt = world.now + ms(450)
+  world.pointer = CGPoint(x: 2199, y: 450)
+  try world.pass()
+  #expect(world.frame(14) == dropped && world.writes.isEmpty)
+  // And not later either, when that display shows its desktop.
+  world.show(11, 20)
+  try world.settle()
+  #expect(world.frame(14) == dropped)
+}
+
 /// macOS does not always say where a window is.
 @Test func aWindowOfAnUnknownSpaceIsNotTiledBehindAFullscreenWindow() throws {
   let world = try world()

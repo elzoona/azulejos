@@ -10,7 +10,7 @@ private let german = Keyboard(layout: .german, latin: .american)
 private let russian = Keyboard(layout: .russian, latin: .american)
 
 private func press(_ text: String, _ keyboard: Keyboard) -> Press? {
-  ShortcutSettings(changes: ["pin": text]).resolve(on: keyboard).presses[.pin]
+  ShortcutSettings(changes: ["fullscreen-layout": text]).resolve(on: keyboard).presses[.fullscreen]
 }
 
 // MARK: Shortcuts
@@ -66,24 +66,29 @@ private func press(_ text: String, _ keyboard: Keyboard) -> Press? {
 }
 
 @Test func aChordNeededForTypingIsReportedAndNotTaken() {
-  let settings = ShortcutSettings(changes: ["pin": "option+l", "float": "option+shift+7"])
+  let settings = ShortcutSettings(changes: [
+    "fullscreen-layout": "option+l", "float": "option+shift+7",
+  ])
   let onGerman = settings.resolve(on: german)
-  #expect(onGerman.problems == [.pin: .types("@"), .float: .types("\\")])
-  #expect(onGerman.presses[.pin] == nil && onGerman.presses[.float] == nil)
-  #expect(settings.resolve(on: american).problems == [.pin: .types("¬")])
+  #expect(onGerman.problems == [.fullscreen: .types("@"), .float: .types("\\")])
+  #expect(onGerman.presses[.fullscreen] == nil && onGerman.presses[.float] == nil)
+  #expect(settings.resolve(on: american).problems == [.fullscreen: .types("¬")])
   // Arrows and Space type nothing that is worth keeping.
-  let harmless = ShortcutSettings(changes: ["pin": "option+left", "float": "option+space"])
+  let harmless = ShortcutSettings(changes: [
+    "fullscreen-layout": "option+left", "float": "option+space",
+  ])
   #expect(harmless.resolve(on: american).problems.isEmpty)
 }
 
 @Test func oneBadBindingCostsOnlyItself() {
   let settings = ShortcutSettings(changes: [
-    "pin": "nonsense", "float": "control+option+left", "turn": "k", "balance": "", "later": "f5",
+    "fullscreen-layout": "nonsense", "float": "control+option+left", "turn": "k", "balance": "",
+    "later": "f5",
   ])
   let (presses, problems) = settings.resolve(on: american)
   #expect(
     problems == [
-      .pin: .unreadable("nonsense"), .turn: .needsModifier, .move(.left): .taken(.float),
+      .fullscreen: .unreadable("nonsense"), .turn: .needsModifier, .move(.left): .taken(.float),
     ])
   #expect(presses[.float]?.code == 0x7B, "The user's choice goes before a default")
   #expect(presses[.balance] == nil)
@@ -98,12 +103,12 @@ private func press(_ text: String, _ keyboard: Keyboard) -> Press? {
 
 @Test func changesAreSetAndReset() {
   var settings = ShortcutSettings()
-  settings.set(nil, for: .pin)
-  #expect(settings.chord(for: .pin) == nil && settings.isChanged(.pin))
+  settings.set(nil, for: .fullscreen)
+  #expect(settings.chord(for: .fullscreen) == nil && settings.isChanged(.fullscreen))
   settings.set(Chord("f5"), for: .stop)
   #expect(settings.chord(for: .stop)?.symbols == "F5")
-  settings.reset(.pin)
-  #expect(settings.chord(for: .pin) == ShortcutSettings.defaults[.pin])
+  settings.reset(.fullscreen)
+  #expect(settings.chord(for: .fullscreen) == ShortcutSettings.defaults[.fullscreen])
   // Choosing the default again is no change.
   settings.set(ShortcutSettings.defaults[.stop], for: .stop)
   #expect(settings == ShortcutSettings())
@@ -116,13 +121,13 @@ private func press(_ text: String, _ keyboard: Keyboard) -> Press? {
   let file = SettingsFile(directory: folder)
   let url = folder.appendingPathComponent("settings.json")
   let text = """
-    {"version":1,"layout":"rows","gap":4,"shortcuts":{"pin":"control+option+k","float":7,\
+    {"version":1,"layout":"rows","gap":4,"shortcuts":{"fullscreen-layout":"control+option+k","float":7,\
     "turn":"what","new":"f5","balance":""}}
     """
   try Data(text.utf8).write(to: url)
   var saved = try #require(try file.load())
   #expect(saved.layout == .rows)
-  #expect(saved.shortcuts.chord(for: .pin)?.symbols == "⌃⌥K")
+  #expect(saved.shortcuts.chord(for: .fullscreen)?.symbols == "⌃⌥K")
   #expect(saved.shortcuts.resolve(on: american).problems[.turn] == .unreadable("what"))
   #expect(saved.shortcuts.resolve(on: american).problems[.float] != nil)
   saved.shortcuts.reset(.float)
@@ -145,10 +150,10 @@ func aRefusedShortcutIsNamedAndTilingStillStartsAndStops() async throws {
   #expect(manager.automatic)
   #expect(Set(manager.shortcutProblems.keys) == [.stop, .float])
   #expect(manager.shortcutProblems[.stop]?.explanation.contains("Rectangle") == true)
-  #expect(manager.working(.stop) == nil && manager.working(.pin) != nil)
+  #expect(manager.working(.stop) == nil && manager.working(.fullscreen) != nil)
   let log = manager.activity.entries.map(\.line).joined(separator: "\n")
-  #expect(log.contains("Stop and restore") && log.contains("Float or tile"))
-  #expect(session.keys.presses[.pin] != nil && session.keys.presses[.stop] == nil)
+  #expect(log.contains("Stop and restore") && log.contains("Float or return"))
+  #expect(session.keys.presses[.fullscreen] != nil && session.keys.presses[.stop] == nil)
   try #require(await worker.reached() == .tick)
   worker.release()
   _ = await session.time.idle()
@@ -167,28 +172,28 @@ func shortcutsFollowTheKeyboardAndTheSettings() async throws {
   let session = try await AutomaticSession(worker)
   defer { session.remove() }
   let (manager, keys) = (session.manager, session.keys)
-  manager.setShortcut(Chord("control+option+z"), for: .pin)
-  #expect(keys.presses[.pin]?.code == 0x06)
+  manager.setShortcut(Chord("control+option+z"), for: .fullscreen)
+  #expect(keys.presses[.fullscreen]?.code == 0x06)
   session.keyboard.keyboard = german
   session.keyboard.changed?()
-  #expect(keys.presses[.pin]?.code == 0x10)
-  manager.setShortcut(Chord("option+l"), for: .pin)
-  #expect(keys.presses[.pin] == nil)
-  #expect(manager.shortcutProblems == [.pin: .types("@")])
+  #expect(keys.presses[.fullscreen]?.code == 0x10)
+  manager.setShortcut(Chord("option+l"), for: .fullscreen)
+  #expect(keys.presses[.fullscreen] == nil)
+  #expect(manager.shortcutProblems == [.fullscreen: .types("@")])
 
   // The key that is being recorded must not act.
   let recorder = Recorder()
-  recorder.start(.pin, manager)
+  recorder.start(.fullscreen, manager)
   #expect(keys.action == nil)
   recorder.press(code: 0x28, plain: "k", modifiers: [], manager)
-  #expect(recorder.command == .pin, "It cannot be a shortcut")
+  #expect(recorder.command == .fullscreen, "It cannot be a shortcut")
   recorder.press(code: 0x28, plain: "k", modifiers: [.control, .option], manager)
   #expect(recorder.command == nil)
-  #expect(keys.presses[.pin]?.code == 0x28)
+  #expect(keys.presses[.fullscreen]?.code == 0x28)
   #expect(keys.action != nil)
-  recorder.start(.pin, manager)
+  recorder.start(.fullscreen, manager)
   recorder.press(code: 0x35, plain: nil, modifiers: [], manager)
-  #expect(manager.keys.chord(for: .pin)?.symbols == "⌃⌥K")
+  #expect(manager.keys.chord(for: .fullscreen)?.symbols == "⌃⌥K")
   manager.resetShortcuts()
   #expect(manager.keys == ShortcutSettings())
 

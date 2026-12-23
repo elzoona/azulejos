@@ -1,10 +1,9 @@
 import CoreGraphics
 
 /// A managed window outside the tree. The user moves and sizes it. It is written only when it is sent
-/// to another display, or when its display goes away or returns.
+/// to another display, taken to an edge of one or away from there, or when its display goes away or
+/// returns.
 public struct FloatingWindow: Equatable, Sendable {
-  /// Commands leave it where it is.
-  public internal(set) var isPinned = false
   /// The display its center is on. Kept while that is away.
   public internal(set) var home: UInt32
   /// Where it stays meanwhile.
@@ -12,6 +11,8 @@ public struct FloatingWindow: Equatable, Sendable {
   /// From the top left of its home, because a display can get other coordinates.
   private var offset: CGPoint
   private var size: CGSize
+  /// The size it had before it was snapped to an edge. It gets that back when it is taken away.
+  private(set) var unsnapped: CGSize?
   /// The frame it should be given. Nil as soon as it was there once.
   var pending: CGRect?
 
@@ -22,9 +23,23 @@ public struct FloatingWindow: Equatable, Sendable {
   }
 
   mutating func place(_ frame: CGRect, on display: Display) {
-    let isPinned = isPinned
+    let kept = frame.size == size ? unsnapped : nil
     self = FloatingWindow(frame, on: display)
-    self.isPinned = isPinned
+    unsnapped = kept
+  }
+
+  mutating func snap(to frame: CGRect, on display: Display) {
+    let before = unsnapped ?? size
+    self = FloatingWindow(frame, on: display)
+    unsnapped = before
+    pending = frame
+  }
+
+  /// The app chose another size than it was asked for. It is still snapped.
+  mutating func adjust(to frame: CGRect, on display: Display) {
+    let kept = unsnapped
+    self = FloatingWindow(frame, on: display)
+    unsnapped = kept
   }
 
   /// Its size and place in an area. It is moved as far as needed to be visible, never resized.
@@ -93,8 +108,48 @@ extension Arrangement {
     floats[slot] = float
   }
 
-  /// A float was given its frame, or keeps another one.
-  mutating func settleFloat(_ slot: Int) { floats[slot]?.pending = nil }
+  /// The user took a float to an edge of a display, or a snapped one away from there. Returns false if
+  /// it stays where it was dropped. While its own display is away it keeps its place on that.
+  mutating func snapFloat(_ slot: Int, at pointer: CGPoint, dropped frame: CGRect) -> Bool {
+    guard var float = floats[slot],
+      let display = displays.first(where: { $0.bounds.contains(pointer) }), display.showsDesktop
+    else { return false }
+    let isHome = self.display(float.home) != nil
+    if let target = rooms[display.id]?.snapped(at: pointer, of: display) {
+      if isHome {
+        float.snap(to: target, on: display)
+      } else {
+        float.host = display.id
+        float.pending = target
+      }
+    } else if isHome, let size = float.unsnapped, frame.width > 0,
+      let home = self.display(float.home)
+    {
+      // The pointer keeps its place along the title bar.
+      let share = min(max((pointer.x - frame.minX) / frame.width, 0), 1)
+      let target = CGRect(
+        origin: CGPoint(x: (pointer.x - share * size.width).rounded(), y: frame.minY), size: size)
+      float.place(target, on: home)
+      float.pending = target
+    } else {
+      return false
+    }
+    floats[slot] = float
+    return true
+  }
+
+  /// A float was given its frame, or keeps another one. If it is larger than asked, it is moved once
+  /// more so that it does not reach past its display.
+  mutating func settleFloat(_ slot: Int, at frame: CGRect) {
+    guard var float = floats[slot], let asked = float.pending else { return }
+    float.pending = nil
+    if float.unsnapped != nil, frame.size != asked.size, let display = display(float.home) {
+      float.adjust(to: frame, on: display)
+      let inside = float.frame(in: display.area)
+      if inside != frame { float.pending = inside }
+    }
+    floats[slot] = float
+  }
 
   /// Floats to write now.
   func strays(_ slots: [Slot]) -> [Placement] {
@@ -118,8 +173,6 @@ extension Arrangement {
     floats[slot] = FloatingWindow(frame, on: display)
     return true
   }
-
-  mutating func pin(_ slot: Int, _ isPinned: Bool) { floats[slot]?.isPinned = isPinned }
 
   /// Put a float back beside the tile that had focus last on its display.
   mutating func retile(_ slot: Int) -> Bool {

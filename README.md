@@ -24,7 +24,7 @@ The layout and gap are saved in `~/Library/Application Support/Spacegaucho Swift
 | `gap` | 0 to 48 points |
 | `newApps` | Whether apps you did not decide about are tiled. True by default |
 | `included`, `excluded` | Bundle identifiers of the apps you turned on or off |
-| `shortcuts` | The shortcuts you changed, such as `"pin": "control+option+k"`. Empty text turns one off |
+| `shortcuts` | The shortcuts you changed, such as `"float": "control+option+k"`. Empty text turns one off |
 
 Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. To edit it, quit the preview first. If the file is invalid, the preview logs an error, uses defaults and leaves the file unchanged. The Rust app's configuration is never read.
 
@@ -91,8 +91,7 @@ Shortcuts work only during automatic tiling. Change, clear or reset each one in 
 | ⌃⌥⌫ | Balance the split |
 | ⌃⌥↩ | Fullscreen Layout on and off. Every tile of the display covers it |
 | ⌃⌥⌘T | Turn the outermost split of the display |
-| ⌃⌥⌘F | Float the window, or tile it again |
-| ⌃⌥⌘P | Pin or unpin the window |
+| ⌃⌥⌘F | Float the window, which takes it out of the layout, or put it back |
 | ⌃⌥⌘Space | Switch between dwindle, columns and rows. This arranges all windows again |
 | ⌃⌥⌘= / ⌃⌥⌘- | Widen or narrow the gap by 2 points, from 0 to 48 |
 | ⌃⌥⌘⎋ | Stop and restore original frames |
@@ -106,13 +105,15 @@ Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so
 - VoiceOver uses ⌃⌥ by default. Choose other keys for it or here.
 - While a password is typed, macOS can withhold keys from other apps. The menu bar item says so until that ends.
 
-### Floats and pins
+### Floats
 
-A float leaves the layout and stays where you put it, at any size. It belongs to the display its center is on. If that display is disconnected, the float moves to another one and returns later. Otherwise only sending it to another display moves it. A pinned window is a float that shortcuts do not move or tile until you unpin it. macOS has no public way to keep another app's window above all others, so a pinned window can be covered. Floats and pins last until you stop.
+A float leaves the layout and stays where you put it, at any size. It belongs to the display its center is on. If that display is disconnected, the float moves to another one and returns later. Otherwise only sending it to another display moves it. macOS has no public way to keep another app's window above all others, so a float can be covered. Floats last until you stop.
+
+Drag a float to an edge of any display to snap it there. The sides and the bottom give it that half, the corners a quarter and the top the whole display. It stays a float and the tiles do not change. Drag it away and it gets its size back.
 
 ### Pointer
 
-Drag the edge of a tile to resize the split. Drop a tile in the middle of another one to swap them, or near one of its sides to put it there. Drop it on another display to move it there. The center of the dragged window decides there, not the pointer. Any other move snaps back when you release the button. There is no preview while you drag. On macOS 15 and later, turn off tiling by dragging to a screen edge in System Settings under **Desktop & Dock**, or macOS also moves the window. Turn off dragging windows to the top of the screen to enter Mission Control there too.
+Drag the edge of a tile to resize the split. Drop a tile in the middle of another one to swap them, or near one of its sides to put it there. Drop it on another display to move it there. The center of the dragged window decides there, not the pointer. Any other move snaps back when you release the button. There is no preview while you drag. On macOS 15 and later, turn off tiling by dragging to a screen edge in System Settings under **Desktop & Dock**, or macOS also moves the window. It has one switch for all windows, so it cannot be on for floats only. Turn off dragging windows to the top of the screen to enter Mission Control there too.
 
 You can also take a tile to an edge of any display, and there the pointer decides:
 
@@ -122,7 +123,7 @@ You can also take a tile to an edge of any display, and there the pointer decide
 | The bottom edge | The lower half |
 | The top edge or the menu bar | The whole display, in Fullscreen Layout. Take it to another edge or press ⌃⌥↩ to leave that |
 
-A window that is alone on its display always fills it. Floats are not snapped.
+A window that is alone on its display always fills it.
 
 Minimized, hidden and fullscreen windows are not moved when you stop. Their original frames stay saved. Show them and click **Restore originals**. Some apps keep a window after you close it. Its frame stays saved too, so show it again, or quit the app and use **Clear exited apps**. Automatic tiling does not resume at launch.
 

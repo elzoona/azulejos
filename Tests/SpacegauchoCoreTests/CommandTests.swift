@@ -324,7 +324,7 @@ func aCommandIsCarriedOutOnceHoweverOftenPassesAreDiscarded(_ point: Int) throws
   #expect(Set(queue.entries.map(\.id)).count == CommandQueue.limit)
 }
 
-// MARK: Floats and pins
+// MARK: Floats
 
 @Test func aFloatLeavesTheTreeAndIsNotWrittenAnyMore() throws {
   let world = try desk()
@@ -395,27 +395,9 @@ func aCommandIsCarriedOutOnceHoweverOftenPassesAreDiscarded(_ point: Int) throws
   try expectHome(world)
 }
 
-@Test func aPinnedWindowStaysPut() throws {
-  let world = try desk()
-  try world.pass(commands: [.pin])
-  #expect(order(world) == [12, 21])
-  for command in [.float, .move(.right), .sendNext] as [Command] {
-    let report = try world.pass(commands: [command])
-    #expect(report.outcomes.values.map { $0 } == [.refused(.pinned)])
-    #expect(world.writes.isEmpty)
-  }
-  let sized = try world.pass(commands: [.larger])
-  #expect(sized.outcomes.values.map { $0 } == [.refused(.floating)])
-  try world.pass(commands: [.pin])
-  #expect(world.writes.isEmpty, "Without the pin it still floats")
-  try world.pass(commands: [.float])
-  #expect(Set(order(world)) == [11, 12, 21])
-  try expectHome(world)
-}
-
 @Test func aFloatKeepsItsStateWhenItsTabChanges() throws {
   let world = try desk()
-  try world.pass(commands: [.pin])
+  try world.pass(commands: [.float])
   let id = try slot(11, world)
   let frame = try #require(world.frame(11))
   let home = try #require(world.window(11)?.home)
@@ -424,7 +406,7 @@ func aCommandIsCarriedOutOnceHoweverOftenPassesAreDiscarded(_ point: Int) throws
   world.apps[one]?.focused = 19
   try world.settle()
   #expect(try slot(19, world) == id)
-  #expect(world.engine.arrangement.floats[id]?.isPinned == true)
+  #expect(world.engine.arrangement.floats[id] != nil)
   world.check()
   try expectHome(world)
 }
@@ -606,6 +588,8 @@ func aGestureSurvivesADiscardedPass(_ point: Int) throws {
   let world = try desk()
   try focus(21, world)
   try world.pass(commands: [.float])
+  // The one that is dragged has the focus.
+  try focus(11, world)
   let free = CGRect(x: 1300, y: 50, width: 300, height: 300)
   world.apps[two]?.windows[21]?.frame = free
   world.apps[one]?.windows[11]?.frame.size.width = 700
@@ -625,6 +609,142 @@ func aGestureSurvivesADiscardedPass(_ point: Int) throws {
   #expect(world.frame(12)?.width == 500)
   #expect(world.frame(21) == free)
   #expect(world.engine.arrangement.floats.values.first?.home == 2)
+}
+
+/// One that floats at 100, 200 with 500 by 300 points.
+private func floating() throws -> World {
+  let world = try desk()
+  try world.pass(commands: [.float])
+  world.apps[one]?.windows[11]?.frame = CGRect(x: 100, y: 200, width: 500, height: 300)
+  try world.settle()
+  return world
+}
+
+@Test(arguments: [
+  (CGPoint(x: 2, y: 400), CGRect(x: 10, y: 10, width: 585, height: 780)),
+  (CGPoint(x: 1198, y: 400), CGRect(x: 605, y: 10, width: 585, height: 780)),
+  (CGPoint(x: 600, y: 798), CGRect(x: 10, y: 405, width: 1180, height: 385)),
+  (CGPoint(x: 600, y: 0), CGRect(x: 10, y: 10, width: 1180, height: 780)),
+  (CGPoint(x: 2, y: 20), CGRect(x: 10, y: 10, width: 585, height: 385)),
+  (CGPoint(x: 1180, y: 0), CGRect(x: 605, y: 10, width: 585, height: 385)),
+  (CGPoint(x: 20, y: 798), CGRect(x: 10, y: 405, width: 585, height: 385)),
+  (CGPoint(x: 1198, y: 780), CGRect(x: 605, y: 405, width: 585, height: 385)),
+  (CGPoint(x: 1202, y: 450), CGRect(x: 1210, y: 10, width: 485, height: 880)),
+])
+func aFloatTakenToAnEdgeIsSnappedThere(_ pointer: CGPoint, _ target: CGRect) throws {
+  let world = try floating()
+  world.gap = 10
+  try world.settle()
+  let tiles = world.engine.plan
+  try drag(
+    11, world, to: CGRect(x: pointer.x - 250, y: pointer.y - 5, width: 500, height: 300),
+    pointer: pointer)
+  #expect(world.frame(11) == target)
+  #expect(world.engine.plan == tiles, "It is still outside the layout")
+  try world.settle()
+  #expect(world.writes.isEmpty)
+  // Taken away again it gets its size back, with the pointer at the same share of its width.
+  let start = target.minX + 100
+  try drag(
+    11, world, to: target.offsetBy(dx: 90, dy: 60),
+    pointer: CGPoint(x: start + 90 + target.width / 2 - 100, y: 300))
+  let free = try #require(world.frame(11))
+  #expect(free.size == CGSize(width: 500, height: 300))
+  #expect(abs(free.midX - (target.midX + 90)) <= 1 && free.minY == target.minY + 60)
+  try world.settle()
+  #expect(world.writes.isEmpty)
+  try expectHome(world)
+}
+
+@Test func onlyADragSnapsAFloat() throws {
+  let world = try floating()
+  // Its app moved it while the pointer happened to be at an edge.
+  world.pointer = CGPoint(x: 2, y: 400)
+  let moved = CGRect(x: 10, y: 200, width: 500, height: 300)
+  world.apps[one]?.windows[11]?.frame = moved
+  try world.pass()
+  #expect(world.writes.isEmpty)
+  // Resized to the edge.
+  let wide = CGRect(x: 0, y: 200, width: 510, height: 300)
+  try drag(11, world, to: wide, pointer: CGPoint(x: 0, y: 400))
+  #expect(world.writes.isEmpty && world.frame(11) == wide)
+  // Dropped elsewhere.
+  try drag(11, world, to: wide.offsetBy(dx: 50, dy: 50), pointer: CGPoint(x: 300, y: 260))
+  #expect(world.writes.isEmpty)
+}
+
+@Test func aFloatTakenFromEdgeToEdgeStillKnowsItsSize() throws {
+  let world = try floating()
+  try drag(
+    11, world, to: CGRect(x: 0, y: 200, width: 500, height: 300), pointer: CGPoint(x: 2, y: 400))
+  try drag(
+    11, world, to: CGRect(x: 610, y: 100, width: 600, height: 800),
+    pointer: CGPoint(x: 1198, y: 400))
+  #expect(world.frame(11) == CGRect(x: 600, y: 0, width: 600, height: 800))
+  try drag(
+    11, world, to: CGRect(x: 300, y: 100, width: 600, height: 800), pointer: CGPoint(x: 600, y: 110)
+  )
+  #expect(world.frame(11) == CGRect(x: 350, y: 100, width: 500, height: 300))
+}
+
+/// The user chose this size, so it is the one to keep.
+@Test func aSnappedFloatThatIsResizedKeepsThatSize() throws {
+  let world = try floating()
+  try drag(
+    11, world, to: CGRect(x: 0, y: 200, width: 500, height: 300), pointer: CGPoint(x: 2, y: 400))
+  #expect(world.frame(11) == CGRect(x: 0, y: 0, width: 600, height: 800))
+  let size = CGRect(x: 0, y: 0, width: 700, height: 800)
+  try drag(11, world, to: size, pointer: CGPoint(x: 700, y: 400))
+  try drag(11, world, to: size.offsetBy(dx: 100, dy: 50), pointer: CGPoint(x: 300, y: 60))
+  #expect(world.frame(11) == size.offsetBy(dx: 100, dy: 50))
+}
+
+@Test func aSnappedFloatThatRefusesItsSizeStaysOnItsDisplay() throws {
+  let world = try floating()
+  world.apps[one]?.windows[11]?.minimum = CGSize(width: 700, height: 100)
+  world.apps[one]?.windows[11]?.frame.size.width = 700
+  try world.settle()
+  try drag(
+    11, world, to: CGRect(x: 450, y: 200, width: 700, height: 300),
+    pointer: CGPoint(x: 1198, y: 400))
+  try world.settle()
+  #expect(world.frame(11) == CGRect(x: 500, y: 0, width: 700, height: 800))
+  try drag(
+    11, world, to: CGRect(x: 300, y: 100, width: 700, height: 800), pointer: CGPoint(x: 650, y: 110)
+  )
+  #expect(world.frame(11)?.size == CGSize(width: 700, height: 300))
+}
+
+@Test func aFloatSnapSurvivesADiscardedPass() throws {
+  let world = try floating()
+  world.apps[one]?.windows[11]?.frame.origin = CGPoint(x: 700, y: 100)
+  world.heldAt = world.now + ms(450)
+  world.pointer = CGPoint(x: 1199, y: 400)
+  world.beforeMove = { [unowned world] _, _ in world.lease.revoke() }
+  #expect(throws: Superseded.self) { try world.pass(isDiscarded: true) }
+  (world.beforeMove, world.lease) = (nil, PassLease())
+  (world.heldAt, world.pointer) = (nil, CGPoint(x: 300, y: 400))
+  try world.settle()
+  #expect(world.frame(11) == CGRect(x: 600, y: 0, width: 600, height: 800))
+}
+
+/// Its own display is away. It is snapped here, and still returns to its place there.
+@Test func aVisitingFloatCanBeSnappedAndReturns() throws {
+  let world = try desk()
+  try focus(22, world)
+  try world.pass(commands: [.float])
+  let place = CGRect(x: 1500, y: 300, width: 600, height: 500)
+  world.apps[two]?.windows[22]?.frame = place
+  try world.settle()
+  let both = world.displays
+  world.displays.removeLast()
+  try world.settle()
+  try drag(
+    22, world, to: CGRect(x: 5, y: 100, width: 600, height: 500), pointer: CGPoint(x: 2, y: 400))
+  #expect(world.frame(22) == CGRect(x: 0, y: 0, width: 600, height: 800))
+  world.displays = both
+  try world.settle()
+  #expect(world.frame(22) == place)
 }
 
 /// The first pass that sees the drop is discarded, and the pointer has moved on since.
