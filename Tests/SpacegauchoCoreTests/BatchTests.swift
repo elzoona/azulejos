@@ -101,7 +101,7 @@ final class Desk: Journal, @unchecked Sendable {
 
   private func perform<T>(
     _ process: ProcessIdentity?, _ id: UInt32? = nil, partial: (() -> Void)? = nil,
-    _ effect: () throws -> T
+    effect: () throws -> T
   ) throws -> T {
     point += 1
     guard !crashed else { throw Broken() }
@@ -183,15 +183,12 @@ final class Desk: Journal, @unchecked Sendable {
         window.exclusion == nil || desk.minimizedAt == desk.point,
         "Window \(id) must not be written")
       #expect(!desk.revoked, "Window \(id) moves without a lease")
-      try desk.perform(
-        process, id,
-        partial: {
-          desk.apps[process]?[id]?.frame.origin = CGPoint(x: frame.midX, y: frame.midY)
-        }
-      ) {
+      let halfway: () -> Void = {
+        desk.apps[process]?[id]?.frame.origin = CGPoint(x: frame.midX, y: frame.midY)
+      }
+      try desk.perform(process, id, partial: halfway) {
         desk.moved.append(id)
-        let size = CGSize(
-          width: min(frame.width, window.maximum), height: frame.height)
+        let size = CGSize(width: min(frame.width, window.maximum), height: frame.height)
         desk.apps[process]?[id]?.frame = CGRect(origin: frame.origin, size: size)
       }
       desk.onMove?(id)
@@ -278,7 +275,7 @@ final class Desk: Journal, @unchecked Sendable {
 }
 
 /// Accepts a write but leaves the window where it was, like an app that ignores its position.
-private struct Stuck: WindowBackend {
+struct Stuck: WindowBackend {
   let window: any WindowBackend
   func exclusion(_ id: UInt32) throws -> Exclusion? { try window.exclusion(id) }
   func frame(_ id: UInt32) throws -> CGRect { try window.frame(id) }
@@ -596,4 +593,26 @@ private struct Plain: WindowBackend {
   #expect(desk.saves == 0)
   #expect(try desk.restore().isEmpty)
   #expect(desk.frames == Desk().frames)
+}
+
+@Test func leaseLostDuringTheChecksSavesNothing() throws {
+  let desk = Desk()
+  // The last read before the save.
+  desk.strikes = [.init(point: 11, after: true, fault: .revoke)]
+  #expect(throws: Superseded.self) { try desk.apply(desk.moves()) }
+  #expect(desk.saves == 0)
+  #expect(desk.moved.isEmpty)
+}
+
+@Test func restoreRefusesARecordThatIsNotOnDisk() throws {
+  let desk = Desk()
+  try desk.apply(desk.moves())
+  let (record, moved) = (desk.record, desk.moved)
+  var older = record
+  older[notes] = []
+  #expect(throws: MoveError.stale) {
+    try Moves.restore(older, displays: [screen], connect: desk.connect, journal: desk)
+  }
+  #expect(desk.record == record)
+  #expect(desk.moved == moved)
 }

@@ -277,6 +277,18 @@ extension Automatic {
   #expect(engine.tracker.revision == 1)
 }
 
+@Test func reflowFailsWhenAWindowStaysWhereItWas() throws {
+  let fake = Fake()
+  var engine = Automatic(process: key)
+  #expect(throws: MoveError.failed) {
+    try engine.reflow(
+      .complete(windows: windows, focused: 2, allowsTabReplacement: true),
+      displays: [left, right], axis: .columns, gap: 8, backend: Stuck(window: fake), journal: fake)
+  }
+  #expect(engine.tracker.revision == 0)
+  #expect(fake.saved.count == 3)
+}
+
 @Test func failedReflowCommitsNothingAndRetryRestoresOnlyOutstandingWindows() throws {
   let fake = Fake()
   var engine = Automatic(process: key)
