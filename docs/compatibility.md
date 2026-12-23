@@ -11,39 +11,39 @@ This is a draft for roadmap item P3. It maps every user-facing feature in the Ru
 | Unassigned | Not in the preview, and no roadmap item covers it. See [features without a roadmap ID](#features-without-a-roadmap-id). |
 | Proposed drop | Recommended to leave out of Swift. The owner has not confirmed it. |
 
-The preview tiles every included app on every display. It saves the layout, the gap and the choice of apps between launches. "Settings" in the Rust column means the app's Settings window.
+The preview tiles every included app on every display. It saves the layout, the gap, the choice of apps and the shortcuts between launches. "Settings" in the Rust column means the app's Settings window.
 
 ## Shortcuts and focus
 
-Rust defaults are shown. Swift registers six fixed ⌃⌥⌘ [shortcuts](../README.md#automatic-tiling-and-shortcuts) and none of the Rust chords.
+Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), and every shortcut can be changed.
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| Cycle windows | Option-backtick and Shift go through tiles, then floats, on the workspace | Partial | T2 | ⌃⌥⌘← and → cycle the tiles of all apps across displays. There are no floats yet. `focusCyclesAcrossAppsAndDisplays` |
-| Focus by direction | Option+H/J/K/L, including across displays | Planned | T2 | |
-| Last used window | `focus recent`, unbound, on the current workspace | Planned | T2 | The host already keeps the order of focus |
+| Cycle windows | Option-backtick and Shift go through tiles, then floats, on the workspace | Supported | T2 | ⌃⌥⌘↑ and ↓ cycle the tiles of all displays, then the floats. `focusCyclesAcrossAppsAndDisplays`, `aFloatLeavesTheTreeAndIsNotWrittenAnyMore` |
+| Focus by direction | Option+H/J/K/L, including across displays | Supported | T2 | `directionalFocusFollowsFramesAcrossDisplays`. An empty display cannot take focus. Directions reach tiles, not floats |
+| Last used window | `focus recent`, unbound, on the current workspace | Unassigned | None | The session keeps the order of focus. No command uses it for this yet |
 | Focus one window only | Sibling windows of the app stay behind on other displays | Partial | T2 | [Accessibility](../Sources/Spacegaucho/Accessibility.swift) raises one window, then [Manager](../Sources/Spacegaucho/Manager.swift) activates the app. Sibling order is untested. |
-| Move or nest a tile | Option+Shift+H/J/K/L, including across displays | Planned | T2 | |
-| Toggle split axis | Option+/ flips the workspace's root split | Partial | T2 | ⌃⌥⌘Space changes the layout of every display instead. `automaticRequiresConsentAndShortcutsAndStopsBeforeFirstTick` |
-| Resize a tile | Option+- and Option+= change it by 50 points. The CLI also sets an exact width or height. | Planned | T2 | The core resizes splits, but no control does |
-| Balance a split | `balance` equalizes the immediate split | Planned | T2 | |
-| Fullscreen Layout | Option+Shift+F stacks all tiles at full size without native fullscreen | Planned | T2 | |
-| Float or retile | Option+Shift+Space. The state survives switches and restarts. | Planned | T2 | |
-| Pin | A float that shows on every workspace of its display | Planned | T2 | A float that stays where it was put. See [decisions](#decisions) |
+| Move or nest a tile | Option+Shift+H/J/K/L, including across displays | Supported | T2 | `aTileMovesPastItsNeighborThenDocksThenLeavesForTheNextDisplay` |
+| Toggle split axis | Option+/ flips the workspace's root split | Supported | T2 | ⌃⌥⌘T, for one display. `sizesBalanceTurnAndFullscreenLayout` |
+| Resize a tile | Option+- and Option+= change it by 50 points. The CLI also sets an exact width or height. | Partial | T2 | By 50 points. An exact size needs a CLI. `sizesBalanceTurnAndFullscreenLayout` |
+| Balance a split | `balance` equalizes the immediate split | Supported | T2 | `sizesBalanceTurnAndFullscreenLayout` |
+| Fullscreen Layout | Option+Shift+F stacks all tiles at full size without native fullscreen | Supported | T2 | `sizesBalanceTurnAndFullscreenLayout` |
+| Float or retile | Option+Shift+Space. The state survives switches and restarts. | Partial | T2, W4 | Lasts for the session. `aFloatLeavesTheTreeAndIsNotWrittenAnyMore`, `aFloatComesBackWithItsDisplay` |
+| Pin | A float that shows on every workspace of its display | Partial | T2, W4 | A float that commands leave alone, for the session. `aPinnedWindowStaysPut`. See [decisions](#decisions) |
 | Switch or send to a workspace | Option+1 to 0 and named letters. Shift sends the window. A repeat cycles windows. | Deferred | None | See [decisions](#decisions) |
 | Previous workspace | Option+Tab, across displays | Deferred | None | See [decisions](#decisions) |
 | Step along workspaces | `switch next` or `prev`, and `move next` or `prev`, on one display | Deferred | None | See [decisions](#decisions) |
-| Move window to another display | `move-display`, unbound, follows the window | Planned | T2 | Focus goes with the window |
+| Move window to another display | `move-display`, unbound, follows the window | Supported | T2 | Focus goes with the window. `sendingGoesAroundTheDisplaysWithFocus` |
 | Move workspace to another display | Option+Shift+Tab | Deferred | None | See [decisions](#decisions) |
 | Send tab to workspace | `move-tab` uses the app's Move Tab to New Window menu item | Deferred | None | See [decisions](#decisions) |
-| Rebind or unbind | `[shortcuts.bindings]` or Settings, with a recorder | Planned | U1 | |
-| Base modifier | `alt` by default. Settings offers ⌥, ⌃⌥ and ⌃⌥⌘. | Planned | U1 | Swift is fixed at ⌃⌥⌘ |
-| Turn off default shortcuts | `defaults = false` keeps only custom bindings | Planned | U1 | |
-| Shortcut conflict | Tiling pauses with `Hotkeys unavailable` | Supported | B4 | Swift releases the set and does not start. [Shortcuts](../Sources/Spacegaucho/Shortcuts.swift), `automaticRequiresConsentAndShortcutsAndStopsBeforeFirstTick` |
-| Keyboard layouts | Character keys follow the input source. Chords needed for typing are skipped. | Planned | T3 | |
-| Secure Input | Plain Option chords pause and the holding app is named | Planned | T3 | |
+| Rebind or unbind | `[shortcuts.bindings]` or Settings, with a recorder | Supported | T3 | A Shortcuts pane with a recorder. `shortcutsFollowTheKeyboardAndTheSettings`, `shortcutsAreSavedWithMistakesInPlace` |
+| Base modifier | `alt` by default. Settings offers ⌥, ⌃⌥ and ⌃⌥⌘. | Planned | U1 | Each shortcut can be changed on its own |
+| Turn off default shortcuts | `defaults = false` keeps only custom bindings | Partial | U1 | Each can be cleared, not all at once |
+| Shortcut conflict | Tiling pauses with `Hotkeys unavailable` | Supported | T3 | The shortcut is named and tiling starts without it. `aRefusedShortcutIsNamedAndTilingStillStartsAndStops`, `oneBadBindingCostsOnlyItself`. macOS does not report every conflict |
+| Keyboard layouts | Character keys follow the input source. Chords needed for typing are skipped. | Supported | T3 | `characterKeysFollowTheInputSource`, `aChordNeededForTypingIsReportedAndNotTaken` |
+| Secure Input | Plain Option chords pause and the holding app is named | Partial | T3 | Shown until it ends. The app that holds it is not named. `secureInputIsShownAndEnds` |
 | Option-click keeps the app visible | `option_click_keep_visible`, on by default | Unassigned | None | |
-| Input queue | Up to 64 commands and gestures run in order while busy | Partial | T3 | Focus steps add up between passes. There is no general queue. [Manager](../Sources/Spacegaucho/Manager.swift) |
+| Input queue | Up to 64 commands and gestures run in order while busy | Supported | T3 | Up to 32 commands. `theQueueIsBounded`, `aCommandIsCarriedOutOnceHoweverOftenPassesAreDiscarded` |
 
 ## Gestures and pointer
 
@@ -51,9 +51,9 @@ Rust defaults are shown. Swift registers six fixed ⌃⌥⌘ [shortcuts](../READ
 | --- | --- | --- | --- | --- |
 | Trackpad swipe | `trackpad_swipe`, on by default. A horizontal swipe steps through workspaces. | Deferred | None | See [decisions](#decisions) |
 | Swipe tuning | `trackpad_swipe_fingers` (3 or 4), `trackpad_swipe_threshold` (3 to 40%) and `trackpad_swipe_suppress_scroll` | Deferred | None | See [decisions](#decisions) |
-| Drag a tile | Previews the landing slot, then swaps, splits or docks | Planned | T3 | |
-| Resize with the pointer | Updates split weights | Planned | T3 | Swift waits for the mouse button, then restores the planned size |
-| Drag a float to another display | The float joins that display's visible workspace | Planned | T3 | Depends on floats in T2 |
+| Drag a tile | Previews the landing slot, then swaps, splits or docks | Partial | T3 | Swaps, docks to a side of a tile or moves to another display, decided by the center of the window. No preview. `aDroppedTileSwapsOrDocks`, `aTileDroppedOnAnotherDisplayMovesThere` |
+| Resize with the pointer | Updates split weights | Supported | T3 | `aDraggedEdgeResizesTheSplit`, `aDragIsReadOnceTheButtonIsReleased` |
+| Drag a float to another display | The float joins that display's visible workspace | Supported | T3 | `aFloatBelongsToTheDisplayOfItsCenterAndIsRetiledThere` |
 | Mouse follows focus | `mouse_follows_focus` is `off`, `display` or `window` | Unassigned | None | |
 
 ## Layout and window eligibility
@@ -63,17 +63,17 @@ Rust defaults are shown. Swift registers six fixed ⌃⌥⌘ [shortcuts](../READ
 | Automatic tiling | Tiles eligible windows of all apps | Supported | T1 | All regular apps that the user includes. `everyAppIsTiledOnItsOwnDisplay`, `longRandomSessionsKeepEveryInvariant` |
 | Dwindle layout | Default. New windows split the focused tile along its longer side. | Supported | T2 | Also the default. [LayoutTree](../Sources/SpacegauchoCore/LayoutTree.swift), `aNewWindowGoesBesideTheFocusedTileOfItsDisplay` |
 | Columns layout | New windows join the focused tile's split as equal siblings | Supported | T2 | [LayoutTree](../Sources/SpacegauchoCore/LayoutTree.swift), `aNewWindowGoesBesideTheFocusedTileOfItsDisplay`. Swift also has rows. |
-| Inner gap | 0 to 48 points, default 0 | Partial | U1 | Same range, but one value sets both gaps, and defaults to 8. `settingsStartWithDefaultsAndSurviveRelaunch`, `automaticRequiresConsentAndShortcutsAndStopsBeforeFirstTick` |
+| Inner gap | 0 to 48 points, default 0 | Partial | U1 | Same range, but one value sets both gaps, and defaults to 8. `settingsStartWithDefaultsAndSurviveRelaunch`, `automaticRequiresConsentAndStopsBeforeFirstTick` |
 | Screen-edge gaps | `outer` plus a value per edge, 0 to 128 points | Partial | U1 | The edges use the inner gap. `displaysReconnectAndTabKeepsWeightedSlot` |
 | Lone-window size limit | `single_window_max_width` and `single_window_max_height` center one tile on wide displays | Unassigned | None | T2 covers minimum sizes, not this limit |
-| Open new windows floating | `float_new_windows` | Planned | U1 | Depends on floats in T2 |
+| Open new windows floating | `float_new_windows` | Planned | U1 | T2 has floats |
 | Reflow on close, minimize or hide | Immediate | Supported | B4, R2 | Minimize and hide reflow at once. A closed window settles for four reads first. `minimizedAndHiddenWindowsReturnAndSessionStaysQuiet`, `closingEveryWindowStillRetiresTheSlots` |
 | Native fullscreen | The slot retires after 2 seconds and the window returns to its old position | Supported | R2 | Siblings fill the space and the window returns to its place. Live check in P2. `excludedSlotLastsAsLongAsItsWindow` |
 | App refuses a size | The tile grows to its minimum and siblings shrink | Supported | T2 | `refusedSizesSettleWithinOnePass`, `terminalsThatRoundTheirSizeSettle`, `aLateAnswerIsLearnedAndNotFought` |
 | Native tabs | A tab change keeps the slot, order and weight. Unclear changes wait. | Supported | B2, R2 | `ghosttyReplayPreservesSlot`, `ambiguityCanResolveBeforeExpiry`, `reportedCaseReplay`, `tabSwitchAfterADiscardedPassKeepsSlotAndFirstOriginal` |
 | Standard windows | Tiled by default | Supported | B4 | [Accessibility](../Sources/Spacegaucho/Accessibility.swift) requires a movable, resizable standard window |
-| Dialogs and fixed-size windows | Float on their workspace | Partial | T2 | Swift ignores them and leaves the tiles alone. Floating them needs T2. `reportedCaseReplay` |
-| Built-in floating utilities | A list of 20 bundle IDs floats by default | Planned | U1 | Depends on floats in T2 |
+| Dialogs and fixed-size windows | Float on their workspace | Partial | T2 | Swift leaves them alone, so they stay where the app puts them. `reportedCaseReplay` |
+| Built-in floating utilities | A list of 20 bundle IDs floats by default | Planned | U1 | T2 has floats |
 | Overlays, sheets and popovers | Never managed | Partial | R2, U1 | [Exclusion](../Sources/SpacegauchoCore/Exclusion.swift) skips other subroles and raised window levels. Popups that present as standard windows are tiled until U1 adds rules. |
 
 ## Workspaces
@@ -119,7 +119,7 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 | `route` rule | Sends an app's first or every new window to a workspace | Planned | U1 | |
 | Rule matching | `bundle_id`, exact `title` or part of it with `title_contains`. The first match wins. | Planned | U1 | Titles must stay out of logs and saved state |
 | No regex or app-space schemas | Left out on purpose | Proposed drop | None | Keep the Rust limit |
-| Config file | `config.toml`, checked, with atomic edits that keep comments | Partial | U1 | A JSON file with the layout, the gap and the choice of apps. `invalidSettingsUseDefaultsAndStayUntouched`, `settingsOfEarlierPreviewsStillLoad` |
+| Config file | `config.toml`, checked, with atomic edits that keep comments | Partial | U1 | A JSON file with the layout, the gap, the choice of apps and the shortcuts. `invalidSettingsUseDefaultsAndStayUntouched`, `settingsOfEarlierPreviewsStillLoad` |
 | Live reload | Applies edits and keeps the last valid file | Planned | U1 | In Rust, a new workspace letter gets its shortcuts at the next start |
 | Config paths | `SPACEGAUCHO_CONFIG` and `SPACEGAUCHO_APPLICATION_SUPPORT` | Unassigned | None | Swift tests inject a folder. The app has no override. |
 | Display scope | `SPACEGAUCHO_MANAGED_DISPLAY` limits test processes | Proposed drop | None | A Rust test aid |
@@ -128,8 +128,8 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| Menu-bar item | Shows layouts, workspaces and errors. `menu_bar_icon` is `full`, `compact` or `off`. | Planned | U2 | |
-| Settings window | General, Layout, Rules, Workspaces, Shortcuts, Activity and Labs panes | Partial | U2 | [Preferences](../Sources/Spacegaucho/App.swift) sets and saves the layout and gap |
+| Menu-bar item | Shows layouts, workspaces and errors. `menu_bar_icon` is `full`, `compact` or `off`. | Partial | U2 | Status, start and stop, layouts and the main commands. No workspaces or icon styles |
+| Settings window | General, Layout, Rules, Workspaces, Shortcuts, Activity and Labs panes | Partial | U2 | [Preferences](../Sources/Spacegaucho/App.swift) sets and saves the layout and gap, and there is a pane for shortcuts |
 | Setup tour | Guides permission, suggests an arrangement and offers practice | Planned | U2 | U2 covers onboarding, not the suggested arrangement |
 | Launch at login | Off or on, with approval status | Planned | U2 | |
 | Pause and resume | Pause restores parked windows. Tiling resumes at launch. | Partial | U2 | Stop restores original frames. Each start needs new consent. `automaticReflowsNewWindowsAndRestoresFirstFrames` |
@@ -184,7 +184,7 @@ All eight are off by default in Rust.
 
 ## Features without a roadmap ID
 
-The owner has not asked for these, so they are not planned for 1.0: the lone-window size limit, mouse follows focus, Option-click keeps the app visible, pause on the built-in display, config path overrides, web links, a saved journal with `doctor`, the suggested arrangement in the setup tour and update channels.
+The owner has not asked for these, so they are not planned for 1.0: a shortcut for the last used window, the lone-window size limit, mouse follows focus, Option-click keeps the app visible, pause on the built-in display, config path overrides, web links, a saved journal with `doctor`, the suggested arrangement in the setup tour and update channels.
 
 ## Differences in the Rust sources
 
@@ -197,7 +197,7 @@ These affect how the Rust documents should be read.
 
 The owner settled these on 2026-12-22.
 
-- **Settings:** Swift has its own settings file, written from scratch, and does not import the Rust configuration. It started with only the layout and gap. See [settings](../README.md#settings).
+- **Settings:** Swift has its own settings file, written from scratch, and does not import the Rust configuration. See [settings](../README.md#settings).
 - **CLI:** none for now. U3 is a placeholder, so no command, socket or format is promised.
 - **Hardware:** Apple silicon Macs on macOS 14 or later. Test with a built-in display and one external display.
 

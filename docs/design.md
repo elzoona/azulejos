@@ -6,39 +6,17 @@ The Rust app is the source for macOS behavior. Read the code and its [reported c
 
 ## Order of work
 
-1. T3 and the rest of T2: directional navigation, shortcuts, floats and Fullscreen Layout in the host. Then T4 on two displays.
+1. T4 on two displays.
 2. W3 and W4: Spaces, Mission Control and remembered places.
 3. W2: one big workspace over all displays.
 
 Every write to a window goes through a [move batch](architecture.md#move-batches).
 
-## Navigation
-
-[Layout](architecture.md#layout) describes the trees. `Navigation` is built and tested in the core but not used by the host yet.
-
-| Rule | Reason in the reference |
-| --- | --- |
-| Neighbors on one side are chosen by shared edge, nearest first, then most recent focus | #525 |
-| A direction with no tile left on this display goes to the nearest display that way, then its closest tile | #356, #396 |
-
-Fullscreen Layout and floats are states beside the tree, so turning them off returns the same tree.
-
-A pinned window floats and stays exactly where the user puts it, also after a restart. macOS has no public way to keep another app's window above all others, so a pin does not promise that.
-
 ## Shortcuts
 
-All of them can be changed or turned off in the settings. The defaults come from Rectangle's recommended set, so a window action keeps its keys. Rectangle has no focus commands, and those use its base keys with Shift.
+The defaults come from Rectangle's recommended set, so a window action keeps its keys. Rectangle has no focus commands, and those use its base keys with Shift. The commands that Rectangle does not have use ⌃⌥⌘. The [README](../README.md#shortcuts) lists all of them. A new default must avoid both groups, Rectangle's ⌃⌥ letters and the shortcuts of macOS.
 
-| Default | Action | In Rectangle |
-| --- | --- | --- |
-| ⌃⌥ and an arrow | Move the tile that way, also onto the next display | Halves |
-| ⌃⌥⌘← / ⌃⌥⌘→ | Send the window to the previous or next display. Focus goes with it | The same |
-| ⌃⌥↩ | Fullscreen Layout on and off | Maximize |
-| ⌃⌥= / ⌃⌥- | Make the tile larger or smaller | The same |
-| ⌃⌥⌫ | Balance the split | Restore |
-| ⌃⌥⇧ and an arrow | Focus that way, also onto the next display | None, except ⌃⌥⇧↑ for maximum height |
-
-Floating, pinning, turning a split, choosing a layout, the gap and stopping also need defaults that do not collide with these.
+A pinned window should also stay where it is after a restart. That comes with W4.
 
 ## Workspaces
 
