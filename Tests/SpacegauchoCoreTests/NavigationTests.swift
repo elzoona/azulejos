@@ -152,6 +152,14 @@ private let right = Display(id: 9, area: rect(2560, -539, 1440, 2530))
   #expect(tiles.slot(10, .down) == 90)
 }
 
+@Test func aTileBesideWinsOverOneThatAlmostMissesTheRow() {
+  let tiles = map([
+    tile(1, rect(0, 400, 500, 400)), tile(2, rect(500, 0, 500, 405)),
+    tile(3, rect(560, 405, 440, 395)),
+  ])
+  #expect(tiles.slot(1, .right) == 3)
+}
+
 @Test func anOffsetBetweenDisplaysIsNotADirection() {
   let tiles = map([tile(1, rect(0, 30, 500, 500)), tile(2, rect(2560, 0, 500, 500), on: 6)])
   #expect(tiles.slot(1, .right) == 2)
@@ -212,7 +220,9 @@ private let right = Display(id: 9, area: rect(2560, -539, 1440, 2530))
   let panel = rect(700, 300, 600, 200)
   #expect(rescued(panel, .left) == 1)
   #expect(rescued(panel, .right) == 2)
-  #expect(rescued(dialog, .right) == 2, "nothing lies that way, so the nearest tile takes focus")
+  #expect(rescued(dialog, .right) == 2)
+  let far = rect(1700, 200, 300, 300)
+  #expect(rescued(far, .right) == 2, "nothing lies that way, so the nearest tile takes focus")
   #expect(map([]).destination(from: dialog, toward: .left) == nil)
   // A float on a tall display goes to the neighbor, not to the far side.
   let three = map(

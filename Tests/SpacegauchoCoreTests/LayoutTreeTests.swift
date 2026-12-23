@@ -108,6 +108,15 @@ extension LayoutTree {
   #expect(nested.frame(4, in: area) == rect(0, 300, 600, 300))
 }
 
+@Test func tilesThatArriveTogetherFollowEachOther() throws {
+  let area = try room(rect(0, 0, 1200, 900))
+  for layout in TileLayout.allCases {
+    var tree = opened(2, layout, in: area)
+    tree.sync([1, 2, 3, 4], beside: 1, layout: layout, in: area)
+    #expect(tree.slots == [1, 3, 4, 2])
+  }
+}
+
 @Test func aNewSiblingUsesTheWeightScaleOfAResizedSplit() throws {
   let area = try room(rect(0, 0, 1000, 800))
   var tree = opened(3, .columns, in: area)
@@ -186,6 +195,14 @@ extension LayoutTree {
   check(nested.nest(3, beside: 2, toward: .down))
   nested.remove([1], layout: .dwindle, in: area)
   #expect(nested.shows([2: rect(0, 0, 1280, 400), 3: rect(0, 400, 1280, 400)], in: area))
+
+  // Placing a tile in an automatic split along its direction confirms that direction.
+  var confirmed = opened(3, in: area)
+  confirmed.insert(4, beside: 3, layout: .rows, in: area)
+  check(confirmed.nest(4, beside: 2, toward: .up))
+  confirmed.remove([1], layout: .dwindle, in: area)
+  #expect(confirmed.axis == .rows)
+  #expect(confirmed.slots == [4, 2, 3])
 }
 
 @Test func aFlippedRootKeepsItsDirectionWithOneTileLeft() throws {  // #507
@@ -359,7 +376,7 @@ private func stackAfterClose(in area: Room) throws -> LayoutTree {
   check(!tree.resize(1, axis: .columns, to: 600, in: area))
   check(!tree.resize(1, axis: .rows, to: 300, in: area))
   check(tree.resize(1, axis: .columns, to: 200, in: area))
-  #expect(tree.frame(1, in: area)?.width == 200)
+  #expect(tree.frames(in: area).map(\.frame.width) == [200, 504, 296])
 }
 
 @Test func resizeToAnExtentUsesTheNearestSplitOnThatAxis() throws {
@@ -464,6 +481,14 @@ private func stackAfterClose(in area: Room) throws -> LayoutTree {
   #expect(tree.fitted(to: [:], in: area) == tree)
 }
 
+@Test func balanceSharesWhatMinimumsLeave() throws {
+  let area = try room(rect(0, 0, 1000, 800))
+  var tree = opened(3, .columns, in: area)
+  let minimums = [1: CGSize(width: 600, height: 0), 2: CGSize(width: 250, height: 0)]
+  check(tree.balance(3, in: area, minimums: minimums))
+  #expect(tree.frames(in: area).map(\.frame.width) == [600, 250, 150])
+}
+
 @Test func aFitReachesNestedSplitsAndLeavesImpossibleOnesAlone() throws {
   let area = try room(rect(0, 0, 1000, 800))
   var tree = opened(3, .columns, in: area)
@@ -499,8 +524,12 @@ private func stackAfterClose(in area: Room) throws -> LayoutTree {
   let pair = LayoutTree(slots: [1, 2], axis: .rows)
   let fitted = pair.fitted(to: [1: CGSize(width: 1000, height: 500)], in: area)
   #expect(fitted.frame(1, in: area) == rect(20, 20, 960, 500))
+  // Capped, a window that wants the whole width can have it above its neighbor.
+  let row = LayoutTree(slots: [1, 2], axis: .columns)
+  let stacked = row.fitted(to: [1: CGSize(width: 5000, height: 0)], in: area)
+  #expect(stacked.frame(1, in: area) == rect(20, 20, 960, 375))
   let odd = pair.fitted(
-    to: [1: CGSize(width: CGFloat.nan, height: -5), 2: CGSize(width: 0, height: CGFloat.infinity)],
+    to: [1: CGSize(width: CGFloat.nan, height: -1e300), 2: CGSize(width: 0, height: CGFloat.infinity)],
     in: area)
   #expect(odd == pair, "an unreadable size is not a minimum")
 }
@@ -553,7 +582,9 @@ private func stackAfterClose(in area: Room) throws -> LayoutTree {
   #expect(frames.first?.minX == -1440 && frames.last?.maxX == 0)
   // More tiles than points must overlap, but never leave.
   let tiny = try room(rect(-20, 0, 20, 900), inner: 48)
-  for tile in crowded.frames(in: tiny) { #expect(tiny.bounds.contains(tile.frame)) }
+  for tile in crowded.frames(in: tiny) {
+    #expect(!tile.frame.isEmpty && tiny.bounds.contains(tile.frame))
+  }
   // A heavy sibling cannot squeeze a tile to nothing.
   let data = Data(
     #"{"axis":"columns","children":[{"weight":1000000,"slot":1},{"weight":1,"slot":2}]}"#.utf8)

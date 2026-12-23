@@ -147,7 +147,8 @@ extension Room {
     { slot, axis in
       let size = minimums[slot] ?? .zero
       let known = axis == .columns ? size.width : size.height
-      let points = known.isFinite ? min(known.rounded(.up), CGFloat(usable.extent(axis))) : 0
+      let points =
+        known.isFinite ? min(max(0, known.rounded(.up)), CGFloat(usable.extent(axis))) : 0
       return max(LayoutTree.leastExtent, Int(points)) + gap
     }
   }

@@ -72,7 +72,7 @@ public struct Room: Equatable, Sendable {
   /// The smallest cell that leaves its tile one point.
   var unit: Int { gap + 1 }
 
-  private var lead: Int { gap - gap / 2 }
+  private var lead: Int { gap / 2 }
 
   var canvas: Cell { cell(around: usable) }
 
@@ -92,13 +92,12 @@ public struct Room: Equatable, Sendable {
     return Room(usable: usable, gap: min(gap, gaps.min() ?? gap))
   }
 
-  /// A tile keeps its corner on the display even if there are more tiles than points.
+  /// If there are more tiles than points some cells are empty. They still start inside the area, so
+  /// their tiles overlap by a point but stay on the display.
   func frame(of cell: Cell) -> CGRect {
-    let width = max(1, cell.width - gap)
-    let height = max(1, cell.height - gap)
-    return Cell(
-      x: min(cell.x + lead, usable.x + usable.width - width),
-      y: min(cell.y + lead, usable.y + usable.height - height), width: width, height: height
+    Cell(
+      x: cell.x + lead, y: cell.y + lead, width: max(1, cell.width - gap),
+      height: max(1, cell.height - gap)
     ).rect
   }
 }

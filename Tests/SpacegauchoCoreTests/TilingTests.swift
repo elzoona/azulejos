@@ -186,6 +186,10 @@ private func stackedThree() -> Tiling {
     #expect(tilingMove == .edge)
     #expect(tiling == before)
   }
+  // Along the outermost split there is nothing to dock across.
+  var row = columns([1, 2, 3])
+  let rowMove = row.move(3, toward: .right, in: area)
+  #expect(rowMove == .edge)
   var lone = columns([1])
   let loneMove = lone.move(1, toward: .up, in: area)
   #expect(loneMove == .edge)
