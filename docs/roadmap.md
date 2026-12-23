@@ -28,6 +28,8 @@ For each change, add the regression, run the [checks](../AGENTS.md#verification)
 - [x] B11 — `scripts/build-preview` refuses to replace running preview apps and leaves only app bundles in its output. Errors name the selected app. See `failedSnapshotIsCopyableAfterAnotherEvent`.
 - [x] B12 — `scripts/build-preview` signs both apps with hardened runtime. Verified the runtime flag and a permission-check launch on an isolated ad hoc build.
 
+- [ ] B13 — Remove **Simulate**, since the preview shows real windows. Label each display in the diagram with its name and each tile with its app, never with a window title. Do it after T3, which changes the same window. Update the README, which starts with the simulation.
+
 ## 1 · Qualify the preview
 
 - [x] P1 — In `ManagerTests.swift`, reuse the fake backend and journal to fail the second move and then fail a restore during `Automatic.reflow` and its caller's cleanup. Assert no failed revision commits, original frames survive, retry restores only outstanding entries and shortcuts are released. Exercise stop and quit during an in-flight tick in `PreviewTests.swift` with a controllable worker.
