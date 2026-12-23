@@ -1,0 +1,230 @@
+{
+  "cases": [
+    {
+      "name": "tab arrives after its predecessor left",
+      "source": "native_tab_switch_gap (#707, #719)",
+      "steps": [
+        {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
+        {"do": "old tab leaves, nothing replaces it yet", "background": [101], "focus": null, "owners": {"2": 201}, "slots": [1, 2], "tiles": [201], "writes": []},
+        {"do": "next tab shows up", "tab": {"from": 101, "to": 111}, "focus": 111, "owners": {"1": 111, "2": 201}, "tiles": [111, 201], "writes": []}
+      ]
+    },
+    {
+      "name": "next tab never shows up",
+      "source": "native_tab_switch_gap (#707)",
+      "steps": [
+        {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
+        {"do": "old tab leaves", "background": [101], "focus": null, "slots": [1, 2], "tiles": [201], "writes": [], "reads": 3},
+        {"do": "the bounded wait ends", "slots": [2], "tiles": [201], "writes": [201]}
+      ]
+    },
+    {
+      "name": "window closed by ordering it out",
+      "source": "native_tab_switch_gap (#707)",
+      "steps": [
+        {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
+        {"do": "the window server still lists it", "background": [101], "focus": 201, "slots": [2], "reads": 4, "tiles": [201], "writes": [201]}
+      ]
+    },
+    {
+      "name": "tab switch in the second group of one app",
+      "source": "native_tab_second_group (#749)",
+      "steps": [
+        {"do": "open three windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500], "301": [200, 200, 400, 400]}, "focus": 101, "owners": {"1": 101, "2": 201, "3": 301}, "tiles": [101, 201, 301]},
+        {"do": "focus passes through the first group", "tab": {"from": 201, "to": 211}, "focus": 101, "owners": {"1": 101, "3": 301}, "slots": [1, 2, 3], "writes": []},
+        {"do": "focus arrives", "focus": 211, "owners": {"1": 101, "2": 211, "3": 301}, "tiles": [101, 211, 301], "writes": []}
+      ]
+    },
+    {
+      "name": "tab switch right after a resize",
+      "source": "native_tab_after_resize (#624), native_tab_cli_resize_reorder (#763)",
+      "steps": [
+        {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
+        {"do": "every tile changes size", "axis": "rows", "writes": [101, 201]},
+        {"do": "focus lags one read", "tab": {"from": 101, "to": 111}, "focus": null, "owners": {"2": 201}, "slots": [1, 2], "writes": []},
+        {"do": "focus catches up", "focus": 111, "owners": {"1": 111, "2": 201}, "tiles": [111, 201], "writes": []}
+      ]
+    },
+    {
+      "name": "both tabs listed for a moment",
+      "source": "native_tab_cli_resize_reorder (#763)",
+      "steps": [
+        {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
+        {"do": "the incoming tab is listed on top of the old one", "open": {"111": "101"}, "focus": 111, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": []},
+        {"do": "the old tab leaves", "background": [101], "owners": {"1": 111, "2": 201}, "tiles": [111, 201], "writes": []}
+      ]
+    },
+    {
+      "name": "new window opened exactly on a tile",
+      "source": "native_tab_cli_resize_reorder (#763)",
+      "steps": [
+        {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
+        {"do": "it waits one interval", "open": {"111": "101"}, "focus": 111, "slots": [1, 2], "writes": []},
+        {"do": "both stay, so it is a window", "owners": {"1": 101, "2": 201, "3": 111}, "tiles": [101, 201, 111]}
+      ]
+    },
+    {
+      "name": "two candidates claim no slot",
+      "source": "move_app_tab_switch (#759), paused_tab_switch (#753)",
+      "steps": [
+        {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
+        {"do": "two windows appear where the tab was", "tab": {"from": 101, "to": 111}, "open": {"112": "111"}, "focus": 111, "owners": {"2": 201}, "slots": [1, 2], "tiles": [201], "writes": [], "reads": 3},
+        {"do": "the wait ends and both are new", "owners": {"2": 201, "3": 111, "4": 112}, "tiles": [201, 111, 112]}
+      ]
+    },
+    {
+      "name": "detached tab gets a second slot",
+      "source": "native tab detach",
+      "steps": [
+        {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
+        {"do": "101 is dragged out and the group shows its other tab", "detach": {"window": 101, "to": [700, 300, 400, 300], "shows": 111}, "focus": 101, "owners": {"1": 101, "2": 201, "3": 111}, "tiles": [101, 201, 111]}
+      ]
+    },
+    {
+      "name": "minimized focused tile",
+      "source": "minimize_focused_tile_sibling (#746), native_tab_switch_gap",
+      "steps": [
+        {"do": "open three windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500], "301": [200, 200, 400, 400]}, "focus": 101, "owners": {"1": 101, "2": 201, "3": 301}, "tiles": [101, 201, 301]},
+        {"do": "siblings fill at once", "exclude": {"201": "minimized"}, "focus": 101, "owners": {"1": 101, "3": 301}, "slots": [1, 2, 3], "tiles": [101, 301], "writes": [101, 301]},
+        {"do": "it is remembered as long as it exists", "reads": 20, "slots": [1, 2, 3], "writes": []},
+        {"do": "it returns to its place", "include": [201], "focus": 201, "owners": {"1": 101, "2": 201, "3": 301}, "tiles": [101, 201, 301]}
+      ]
+    },
+    {
+      "name": "minimized window closed",
+      "source": "minimize_focused_tile_sibling (#876)",
+      "steps": [
+        {"do": "open three windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500], "301": [200, 200, 400, 400]}, "focus": 101, "owners": {"1": 101, "2": 201, "3": 301}, "tiles": [101, 201, 301]},
+        {"do": "minimize", "exclude": {"201": "minimized"}, "focus": 101, "tiles": [101, 301]},
+        {"do": "close it", "close": [201], "reads": 3, "slots": [1, 2, 3], "tiles": [101, 301], "writes": []},
+        {"do": "the close is confirmed", "slots": [1, 3], "tiles": [101, 301], "writes": []}
+      ]
+    },
+    {
+      "name": "lone tile minimized",
+      "source": "minimize_focused_tile_sibling",
+      "steps": [
+        {"do": "open one window", "open": {"101": [100, 60, 500, 400]}, "focus": 101, "tiles": [101]},
+        {"do": "minimize it", "exclude": {"101": "minimized"}, "focus": null, "reads": 10, "slots": [1], "tiles": [], "writes": []},
+        {"do": "show it", "include": [101], "focus": 101, "owners": {"1": 101}, "tiles": [101], "writes": []}
+      ]
+    },
+    {
+      "name": "app hidden and shown twice",
+      "source": "unhide_multi_window_app (#787)",
+      "steps": [
+        {"do": "open three windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500], "301": [200, 200, 400, 400]}, "focus": 101, "owners": {"1": 101, "2": 201, "3": 301}, "tiles": [101, 201, 301]},
+        {"do": "hide", "hidden": true, "focus": null, "reads": 10, "slots": [1, 2, 3], "tiles": [], "writes": []},
+        {"do": "show, clamped and listed in another order", "hidden": false, "move": {"301": [0, 0, 400, 400]}, "order": [301, 201, 101], "focus": 301, "owners": {"1": 101, "2": 201, "3": 301}, "tiles": [101, 201, 301], "writes": [301]},
+        {"do": "hide again", "hidden": true, "focus": null, "reads": 2, "slots": [1, 2, 3], "tiles": [], "writes": []},
+        {"do": "only one window is back", "hidden": false, "elsewhere": [101, 301], "focus": 201, "owners": {"2": 201}, "slots": [1, 2, 3], "tiles": [201]},
+        {"do": "the others follow", "here": [101, 301], "owners": {"1": 101, "2": 201, "3": 301}, "tiles": [101, 201, 301]}
+      ]
+    },
+    {
+      "name": "tab selected while the app is hidden mid-switch",
+      "source": "unhide_multi_window_app, native_tab_switch_gap",
+      "steps": [
+        {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
+        {"do": "old tab leaves", "background": [101], "focus": null, "slots": [1, 2], "writes": []},
+        {"do": "hide", "hidden": true, "reads": 5, "slots": [1, 2], "writes": []},
+        {"do": "show with the next tab", "hidden": false, "tab": {"from": 101, "to": 111}, "focus": 111, "owners": {"1": 111, "2": 201}, "tiles": [111, 201], "writes": []}
+      ]
+    },
+    {
+      "name": "native fullscreen on its own Space",
+      "source": "safari_video_fullscreen_order (#1000)",
+      "steps": [
+        {"do": "open three windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500], "301": [200, 200, 400, 400]}, "focus": 101, "owners": {"1": 101, "2": 201, "3": 301}, "tiles": [101, 201, 301]},
+        {"do": "siblings fill while it is still listed", "exclude": {"101": "fullscreen"}, "focus": 101, "owners": {"2": 201, "3": 301}, "slots": [1, 2, 3], "tiles": [201, 301], "writes": [201, 301]},
+        {"do": "only its Space is shown", "elsewhere": [201, 301], "reads": 10, "owners": {}, "slots": [1, 2, 3], "writes": []},
+        {"do": "back on the desktop", "elsewhere": [101], "here": [201, 301], "focus": 201, "reads": 10, "owners": {"2": 201, "3": 301}, "slots": [1, 2, 3], "tiles": [201, 301], "writes": []},
+        {"do": "leave fullscreen", "here": [101], "include": [101], "focus": 101, "owners": {"1": 101, "2": 201, "3": 301}, "tiles": [101, 201, 301]}
+      ]
+    },
+    {
+      "name": "separate fullscreen video window",
+      "source": "safari_video_fullscreen_order (#1000)",
+      "steps": [
+        {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
+        {"do": "a window that never tiled goes fullscreen", "open": {"900": [0, 0, 1200, 900]}, "exclude": {"900": "fullscreen"}, "elsewhere": [101, 201], "focus": 900, "reads": 10, "slots": [1, 2], "writes": []},
+        {"do": "the video ends", "close": [900], "here": [101, 201], "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": []}
+      ]
+    },
+    {
+      "name": "another app's fullscreen or desktop Space",
+      "source": "activation_space_change (#745)",
+      "steps": [
+        {"do": "open three windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500], "301": [200, 200, 400, 400]}, "focus": 101, "tiles": [101, 201, 301]},
+        {"do": "windows disappear one after another", "elsewhere": [101], "focus": null, "slots": [1, 2, 3], "writes": []},
+        {"do": "none is left on this Space", "elsewhere": [201, 301], "reads": 10, "slots": [1, 2, 3], "writes": []},
+        {"do": "they return in another order", "here": [101, 201, 301], "order": [301, 101, 201], "focus": 301, "owners": {"1": 101, "2": 201, "3": 301}, "tiles": [101, 201, 301], "writes": []}
+      ]
+    },
+    {
+      "name": "last window closed by ordering it out",
+      "source": "native_tab_switch_gap (#707)",
+      "steps": [
+        {"do": "open one window", "open": {"101": [100, 60, 500, 400]}, "focus": 101, "tiles": [101]},
+        {"do": "the app keeps the closed window", "background": [101], "focus": null, "reads": 10, "slots": [1], "tiles": [], "writes": []},
+        {"do": "a new window ends the doubt", "open": {"111": [200, 200, 400, 400]}, "focus": 111, "reads": 3, "slots": [1], "tiles": [], "writes": []},
+        {"do": "it takes over", "owners": {"2": 111}, "slots": [2], "tiles": [111], "writes": [111]}
+      ]
+    },
+    {
+      "name": "window closed behind a fullscreen one",
+      "source": "safari_video_fullscreen_order (#1000)",
+      "steps": [
+        {"do": "open three windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500], "301": [200, 200, 400, 400]}, "focus": 101, "owners": {"1": 101, "2": 201, "3": 301}, "tiles": [101, 201, 301]},
+        {"do": "fullscreen", "exclude": {"101": "fullscreen"}, "elsewhere": [201, 301], "focus": 101, "slots": [1, 2, 3], "writes": []},
+        {"do": "the window server confirms that one is gone", "close": [201], "reads": 4, "slots": [1, 3], "writes": []}
+      ]
+    },
+    {
+      "name": "popups and dialogs leave the tiles alone",
+      "source": "chrome_extension_popup (#485), little_browser_popup (#705), chrome_profile_menu (#970), closed_aux_window_sibling (#906)",
+      "steps": [
+        {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
+        {"do": "a popup, a modal dialog and a fixed panel open", "open": {"900": [420, 120, 480, 570], "901": [300, 300, 300, 200], "902": [10, 10, 200, 200]}, "exclude": {"900": "auxiliary", "901": "modal", "902": "fixed"}, "focus": 901, "reads": 5, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": []},
+        {"do": "they close", "close": [900, 901, 902], "focus": 101, "reads": 5, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": []}
+      ]
+    },
+    {
+      "name": "menu that Accessibility never lists",
+      "source": "chrome_profile_menu (#970)",
+      "steps": [
+        {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
+        {"do": "it takes focus", "focus": 999, "reads": 5, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": []},
+        {"do": "focus moves to the picked window", "focus": 201, "tiles": [101, 201], "writes": []}
+      ]
+    },
+    {
+      "name": "managed window that cannot be moved for a while",
+      "source": "dialog and fixed windows",
+      "steps": [
+        {"do": "open three windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500], "301": [200, 200, 400, 400]}, "focus": 101, "owners": {"1": 101, "2": 201, "3": 301}, "tiles": [101, 201, 301]},
+        {"do": "it keeps its space because it is still there", "exclude": {"201": "fixed"}, "reads": 10, "owners": {"1": 101, "3": 301}, "slots": [1, 2, 3], "tiles": [101, 301], "writes": []},
+        {"do": "it can be moved again", "include": [201], "owners": {"1": 101, "2": 201, "3": 301}, "tiles": [101, 201, 301], "writes": []}
+      ]
+    },
+    {
+      "name": "app moves its tile once",
+      "source": "app_moves_tile_once (#723)",
+      "steps": [
+        {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
+        {"do": "moved over its neighbor", "move": {"101": [56, 68, 628, 764]}, "owners": {"1": 101, "2": 201}, "writes": [101]},
+        {"do": "nothing left to do", "reads": 5, "writes": []}
+      ]
+    },
+    {
+      "name": "all windows closed on an unlocked Mac",
+      "source": "close_all_frontmost (#516)",
+      "steps": [
+        {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
+        {"do": "close both", "close": [101, 201], "focus": null, "reads": 3, "slots": [1, 2], "writes": []},
+        {"do": "retired", "slots": [], "writes": []},
+        {"do": "a new window reuses an old ID", "open": {"101": [200, 200, 400, 400]}, "focus": 101, "owners": {"3": 101}, "tiles": [101], "reused": [101]}
+      ]
+    }
+  ]
+}

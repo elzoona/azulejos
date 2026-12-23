@@ -11,9 +11,13 @@ public struct Session: Codable, Equatable, Sendable {
 
 public enum MoveError: Error {
   case pending, stale, failed, invalid
+  /// Minimized, hidden, fullscreen or otherwise excluded. It has to be shown before it can move.
+  case excluded
 }
 
 public protocol WindowBackend {
+  /// Read again just before a write. A window with an exclusion must not be moved.
+  func exclusion(_ id: UInt32) throws -> Exclusion?
   func frame(_ id: UInt32) throws -> CGRect
   func move(_ id: UInt32, to frame: CGRect) throws
 }
@@ -40,12 +44,15 @@ public enum Moves {
     guard try journal.load() == nil else { throw MoveError.pending }
     guard !plan.isEmpty else { throw MoveError.invalid }
     for item in plan {
-      guard try backend.frame(item.window.id) == item.window.frame else { throw MoveError.stale }
+      guard try backend.exclusion(item.window.id) == nil,
+        try backend.frame(item.window.id) == item.window.frame
+      else { throw MoveError.stale }
     }
     let session = Session(process: process, originals: plan.map(\.window))
     try journal.save(session)
     do {
       for item in plan {
+        guard try backend.exclusion(item.window.id) == nil else { throw MoveError.excluded }
         try backend.move(item.window.id, to: item.target)
         guard try backend.frame(item.window.id) == item.target else { throw MoveError.failed }
       }
@@ -55,12 +62,20 @@ public enum Moves {
     }
   }
 
+  /// Excluded windows are left alone and stay in the journal. `MoveError.excluded` means that they
+  /// are all that remains.
   public static func restore(_ session: Session, backend: WindowBackend, journal: Journal) throws {
     guard try journal.load() == session else { throw MoveError.stale }
     var remaining: [WindowSample] = []
     var firstFailure: Error?
+    var excluded = false
     for window in session.originals {
       do {
+        guard try backend.exclusion(window.id) == nil else {
+          excluded = true
+          remaining.append(window)
+          continue
+        }
         if try backend.frame(window.id) != window.frame {
           try backend.move(window.id, to: window.frame)
         }
@@ -73,5 +88,6 @@ public enum Moves {
     try journal.save(
       remaining.isEmpty ? nil : Session(process: session.process, originals: remaining))
     if let firstFailure { throw firstFailure }
+    if excluded { throw MoveError.excluded }
   }
 }

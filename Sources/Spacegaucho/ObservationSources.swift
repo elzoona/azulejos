@@ -17,17 +17,21 @@ final class SystemSources: ObservationSources {
   typealias Register = @Sendable (_ pid: Int32, EventThread) -> EventThread.Registration?
   private let workspace: NotificationCenter
   private let application: NotificationCenter
+  private let locks: NotificationCenter
   private let register: Register
+  private var lockObserver: LockObserver?
   private var windows: EventThread?
   private var tokens: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
 
   init(
     workspace: NotificationCenter = NSWorkspace.shared.notificationCenter,
     application: NotificationCenter = .default,
+    locks: NotificationCenter = DistributedNotificationCenter.default(),
     register: @escaping Register = { WindowNotifications.register($0, on: $1) }
   ) {
     self.workspace = workspace
     self.application = application
+    self.locks = locks
     self.register = register
   }
 
@@ -52,6 +56,11 @@ final class SystemSources: ObservationSources {
       (workspace, NSWorkspace.screensDidSleepNotification, .sleep),
       (workspace, NSWorkspace.didWakeNotification, .wake),
       (workspace, NSWorkspace.screensDidWakeNotification, .wake),
+      // Fast user switching. Another user is on screen.
+      (workspace, NSWorkspace.sessionDidResignActiveNotification, .locked),
+      (workspace, NSWorkspace.sessionDidBecomeActiveNotification, .unlocked),
+      // Windows on the Space that was left disappear from Accessibility.
+      (workspace, NSWorkspace.activeSpaceDidChangeNotification, .changed),
       (application, NSApplication.didChangeScreenParametersNotification, .displays),
     ]
     for (center, name, event) in events {
@@ -60,6 +69,7 @@ final class SystemSources: ObservationSources {
       }
       tokens.append((center, token))
     }
+    lockObserver = LockObserver(locks, receive)
     let thread = EventThread(receive)
     let register = register
     thread.start(register: { register(process.pid, thread) })
@@ -69,8 +79,68 @@ final class SystemSources: ObservationSources {
   func stop() {
     windows?.stop()
     windows = nil
+    lockObserver?.stop()
+    lockObserver = nil
     for (center, token) in tokens { center.removeObserver(token) }
     tokens = []
+  }
+}
+
+/// The lock screen's distributed notifications. Apple does not document them, so they only save
+/// time and `SessionState` has the final say.
+@MainActor
+private final class LockObserver: NSObject {
+  private let center: NotificationCenter
+  private let receive: @MainActor @Sendable (ObservationEvent) -> Void
+
+  init(
+    _ center: NotificationCenter,
+    _ receive: @escaping @MainActor @Sendable (ObservationEvent) -> Void
+  ) {
+    self.center = center
+    self.receive = receive
+    super.init()
+    for (name, action) in [
+      ("com.apple.screenIsLocked", #selector(lock)),
+      ("com.apple.screenIsUnlocked", #selector(unlock)),
+    ] {
+      let name = Notification.Name(name)
+      if let center = center as? DistributedNotificationCenter {
+        // AppKit otherwise holds these back until this app is active.
+        center.addObserver(
+          self, selector: action, name: name, object: nil, suspensionBehavior: .deliverImmediately)
+      } else {
+        center.addObserver(self, selector: action, name: name, object: nil)
+      }
+    }
+  }
+
+  func stop() { center.removeObserver(self) }
+  @objc private func lock() { receive(.locked) }
+  @objc private func unlock() { receive(.unlocked) }
+}
+
+/// Whether windows can be read reliably. Reads can complete and still list nothing behind a lock
+/// screen, for another user's session or while every display is off, as in a dark wake.
+enum SessionState {
+  @MainActor static func locked() -> Bool {
+    var count: UInt32 = 0
+    var ids = [CGDirectDisplayID](repeating: 0, count: 32)
+    let known = CGGetOnlineDisplayList(UInt32(ids.count), &ids, &count) == .success
+    return locked(
+      session: CGSessionCopyCurrentDictionary() as? [String: Any],
+      frontmost: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+      asleep: known ? ids.prefix(Int(count)).map { CGDisplayIsAsleep($0) != 0 } : nil)
+  }
+
+  /// The console and display values are documented. The lock key and the lock screen's bundle ID are
+  /// not. If both change, a locked session looks unlocked, unless its notification still arrives.
+  static func locked(session: [String: Any]?, frontmost: String?, asleep: [Bool]?) -> Bool {
+    guard let session else { return true }
+    if session[kCGSessionOnConsoleKey] as? Bool == false { return true }
+    if session["CGSSessionScreenIsLocked"] as? Bool == true { return true }
+    if frontmost == "com.apple.loginwindow" { return true }
+    return asleep?.allSatisfy { $0 } ?? false
   }
 }
 

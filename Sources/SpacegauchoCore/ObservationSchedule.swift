@@ -9,6 +9,9 @@ public enum ObservationEvent: Equatable, Sendable {
   /// A keyboard command is waiting for a pass.
   case command
   case displays, sleep, wake
+  /// The screen is locked, another user is active or every display is off. Windows may be missing
+  /// from reads until this ends.
+  case locked, unlocked
   /// Whether window notifications are working. Polling runs faster without them.
   case notifications(Bool)
 }
@@ -60,6 +63,8 @@ public struct ObservationSchedule: Sendable {
   private var generation: UInt64 = 0
   private var running = false
   private var suspended = false
+  /// Set by events and corrected by whoever checks the session, since an event can be lost.
+  public private(set) var locked = false
   private var notified = false
   private var settling = false
   private var failures = 0
@@ -76,9 +81,11 @@ public struct ObservationSchedule: Sendable {
     earliest = now
   }
 
-  /// When the next pass is due, or nil while one runs or the Mac sleeps.
+  /// When the next pass is due, or nil while one runs or the Mac sleeps. While locked no pass
+  /// starts, and this is when to check whether that is still so.
   public var deadline: Duration? {
     guard !running, !suspended else { return nil }
+    if locked { return earliest }
     // No read or write is useful until the display arrangement settles.
     if let displays {
       return max(earliest, displays.due(quiet: Self.displayQuiet, limit: Self.displayLimit))
@@ -112,15 +119,29 @@ public struct ObservationSchedule: Sendable {
       suspended = false
       failures = 0
       displays = Burst(first: now, last: now)
+    case .locked:
+      guard !locked else { return }
+      generation += 1
+      locked = true
+      hold(at: now)
+    case .unlocked:
+      guard locked else { return }
+      generation += 1
+      locked = false
+      failures = 0
+      earliest = now
+      displays = Burst(first: now, last: now)
     }
   }
 
-  /// Wait for the mouse button or a display without losing what was requested.
-  public mutating func hold(at now: Duration) { earliest = now + Self.hold }
+  /// Wait for the mouse button, a display or the end of a lock without losing what was requested.
+  public mutating func hold(at now: Duration) {
+    earliest = now + (locked ? Self.fallback : Self.hold)
+  }
 
   /// Start the due pass. Requests that arrive after this belong to the next one.
   public mutating func begin(at now: Duration) -> Pass? {
-    guard let deadline, deadline <= now else { return nil }
+    guard !locked, let deadline, deadline <= now else { return nil }
     generation += 1
     running = true
     changes = nil
@@ -166,7 +187,8 @@ public final class PassLease: Sendable {
   }
 }
 
-/// The pass lost its lease. Windows it already moved keep their journal entries.
+/// The pass lost its lease, or a window it was about to write can no longer be written. Windows it
+/// already moved keep their journal entries.
 public struct Superseded: Error {}
 
 /// Checks the lease before every move and remembers whether any move started.
@@ -180,6 +202,7 @@ public final class LeasedBackend: WindowBackend {
     self.lease = lease
   }
 
+  public func exclusion(_ id: UInt32) throws -> Exclusion? { try backend.exclusion(id) }
   public func frame(_ id: UInt32) throws -> CGRect { try backend.frame(id) }
 
   public func move(_ id: UInt32, to frame: CGRect) throws {

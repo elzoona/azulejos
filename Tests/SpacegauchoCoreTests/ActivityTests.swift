@@ -13,7 +13,7 @@ import Testing
     folder: folder,
     snapshot: { _ in
       try AccessError.check(.cannotComplete, "AXUIElementCopyAttributeValue(AXWindows)")
-      return ([], nil)
+      return .incomplete
     })
   model.apps[.init(pid: 1, launchedAt: 1)] = "Example"
   model.selection = .init(pid: 1, launchedAt: 1)

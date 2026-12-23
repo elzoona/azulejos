@@ -21,7 +21,7 @@ public enum Axis: String, CaseIterable, Sendable {
   case rows = "Rows"
 }
 
-/// Keep a slot's home display across temporary disconnections.
+/// Keep a slot's home display across temporary disconnections, and its place while it is set aside.
 public struct Layout: Sendable {
   private var homes: [Int: UInt32] = [:]
   public private(set) var order: [Int] = []
@@ -56,6 +56,7 @@ public struct Layout: Sendable {
     guard gap.isFinite, gap >= 0 else { return [] }
     return displays.flatMap { display -> [Placement] in
       let group = order.compactMap { id in slots.first { $0.id == id } }.filter { slot in
+        guard slot.keepsTile else { return false }
         let home = displays.first { $0.id == homes[slot.id] }
         return (home ?? closest(slot.lastSeen.frame, displays))?.id == display.id
       }

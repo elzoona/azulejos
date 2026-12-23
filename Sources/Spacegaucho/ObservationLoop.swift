@@ -70,7 +70,8 @@ final class ObservationLoop {
   private enum Result: Sendable {
     case complete(Automatic, wrote: Bool, focusFailure: (any Error)?)
     case incomplete(any Error)
-    case superseded
+    /// Carries the identities and frames that the pass left behind.
+    case superseded(Automatic)
     case ended(End, any Error)
   }
 
@@ -81,6 +82,8 @@ final class ObservationLoop {
   private let sources: any ObservationSources
   private let screens: @MainActor () -> [Display]
   private let held: @MainActor () -> Bool
+  /// Whether windows can be read reliably now. Events only make the answer arrive sooner.
+  private let locked: @MainActor () -> Bool
   private let request: @MainActor () -> Request?
   private let report: @MainActor (Report) -> Void
 
@@ -97,6 +100,7 @@ final class ObservationLoop {
     engine: Automatic, journal: FileJournal, connect: @escaping Manager.Connect,
     worker: SerialWorker, time: any LoopTime, sources: any ObservationSources,
     screens: @escaping @MainActor () -> [Display], held: @escaping @MainActor () -> Bool,
+    locked: @escaping @MainActor () -> Bool,
     request: @escaping @MainActor () -> Request?, report: @escaping @MainActor (Report) -> Void
   ) {
     self.engine = engine
@@ -107,6 +111,7 @@ final class ObservationLoop {
     self.sources = sources
     self.screens = screens
     self.held = held
+    self.locked = locked
     self.request = request
     self.report = report
     schedule = ObservationSchedule(at: time.now)
@@ -131,7 +136,7 @@ final class ObservationLoop {
     let now = time.now
     schedule.receive(event, at: now)
     if let running, !schedule.isCurrent(running.pass) { running.lease.revoke() }
-    if event == .wake { engine.restartSettling(at: now) }
+    if event == .wake || event == .unlocked { engine.restartSettling(at: now) }
     if case .notifications(let working) = event {
       if !working && !polling { report(.polling) }
       polling = !working
@@ -155,6 +160,13 @@ final class ObservationLoop {
     guard let due = schedule.deadline else { return }
     let now = time.now
     guard due <= now else { return wait(until: due) }
+    // A session can start, or the Mac can wake, while already locked, and then no event arrives.
+    let locked = locked()
+    if locked != schedule.locked { return receive(locked ? .locked : .unlocked) }
+    guard !locked else {
+      schedule.hold(at: now)
+      return wait(until: schedule.deadline ?? now)
+    }
     let displays = screens()
     guard !held(), !displays.isEmpty else {
       schedule.hold(at: now)
@@ -185,11 +197,13 @@ final class ObservationLoop {
     if stopping { return end(.stopped) }
     // The change may be visible here before its event arrives.
     if screens() != displays { schedule.receive(.displays, at: time.now) }
+    if locked() { schedule.receive(.locked, at: time.now) }
     var outcome = ObservationSchedule.Outcome.incomplete
     if case .complete(let next, let wrote, _) = result {
       outcome = .complete(wrote: wrote, settling: next.settling)
     }
-    switch (schedule.finish(pass, outcome, at: time.now), result) {
+    let decision = schedule.finish(pass, outcome, at: time.now)
+    switch (decision, result) {
     case (.commit, .complete(let next, let wrote, let focusFailure)):
       let changed = wrote || next.plan.map(\.target) != engine.plan.map(\.target)
       engine = next
@@ -203,6 +217,15 @@ final class ObservationLoop {
     case (.exhausted, .incomplete(let error)):
       report(.retry(ObservationSchedule.attempts, error, request))
       return end(.incomplete)
+    case (_, .superseded(let stale)):
+      engine.carry(stale, at: time.now)
+      // Without a revoked lease, a window became unwritable during the pass.
+      if case .retry(let attempt) = decision { report(.retry(attempt, MoveError.stale, request)) }
+      if decision == .exhausted {
+        report(.retry(ObservationSchedule.attempts, MoveError.stale, request))
+        return end(.incomplete)
+      }
+    case (.discard, .complete(let stale, _, _)): engine.carry(stale, at: time.now)
     default: break
     }
     advance()
@@ -223,6 +246,7 @@ final class ObservationLoop {
   ) -> @Sendable () -> Result {
     {
       var backend: LeasedBackend?
+      var next = engine
       do {
         try lease.check()
         let started = time.now
@@ -231,13 +255,13 @@ final class ObservationLoop {
         let leased = LeasedBackend(connection, lease: lease)
         backend = leased
         try lease.check()
-        var next = engine
+        let evidence = connection.evidence
         try next.reflow(
-          windows: connection.samples, focused: connection.focused, displays: displays,
-          axis: request.axis, gap: request.gap, backend: leased, journal: journal, during: read)
+          evidence, displays: displays, axis: request.axis, gap: request.gap, backend: leased,
+          journal: journal, during: read)
         var focusFailure: (any Error)?
         if request.direction != 0,
-          let id = next.neighbor(of: connection.focused, offset: request.direction)
+          let id = next.neighbor(of: evidence.focused, offset: request.direction)
         {
           try lease.check()
           // The layout is in place, so a refused focus change does not undo it.
@@ -245,7 +269,7 @@ final class ObservationLoop {
         }
         return .complete(next, wrote: leased.wrote, focusFailure: focusFailure)
       } catch is Superseded {
-        return .superseded
+        return .superseded(next)
       } catch let error as AccessError where error.isPermissionLoss {
         return .ended(.denied, error)
       } catch AccessError.exited {

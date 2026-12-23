@@ -68,8 +68,11 @@ final class Fake: WindowBackend, Journal {
   var failMove: UInt32?
   /// Accept the write but land one point short, like an app with its own size constraints.
   var constrain: UInt32?
+  /// Windows that are open but must never be written.
+  var excluded: [UInt32: Exclusion] = [:]
   var moved: [UInt32] = []
   var moves: Int { moved.count }
+  func exclusion(_ id: UInt32) throws -> Exclusion? { excluded[id] }
   func frame(_ id: UInt32) throws -> CGRect { try #require(frames[id]) }
   func move(_ id: UInt32, to frame: CGRect) throws {
     moved.append(id)
@@ -80,6 +83,18 @@ final class Fake: WindowBackend, Journal {
   func save(_ session: Session?) throws {
     if failSave { throw MoveError.failed }
     saved = session
+  }
+}
+
+extension Automatic {
+  /// A read in which every window is eligible.
+  mutating func reflow(
+    windows: [WindowSample], focused: UInt32?, displays: [Display], axis: Axis, gap: CGFloat,
+    backend: WindowBackend, journal: Journal
+  ) throws {
+    try reflow(
+      .complete(windows: windows, focused: focused, allowsTabReplacement: true),
+      displays: displays, axis: axis, gap: gap, backend: backend, journal: journal)
   }
 }
 

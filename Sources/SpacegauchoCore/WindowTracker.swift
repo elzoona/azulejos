@@ -20,23 +20,54 @@ public struct WindowSample: Codable, Equatable, Sendable {
   }
 }
 
-/// A complete sample contains every eligible window for this process.
-public enum Evidence: Sendable {
+/// What one read established about a process.
+public enum Evidence: Equatable, Sendable {
   case terminated
+  /// Something could not be read. This proves nothing about any window.
   case incomplete
-  case complete(windows: [WindowSample], focused: UInt32?, allowsTabReplacement: Bool)
+  /// The whole app is hidden. Its windows are set aside whether or not it still lists them.
+  case hidden
+  /// Every window the app listed. `windows` are eligible. `excluded` are present but not tiled.
+  /// `existing` are those the window server still knows, including windows on other Spaces, native
+  /// tabs in the background and closed windows the app keeps, so it never proves a window is open.
+  case complete(
+    windows: [WindowSample], excluded: [UInt32: Exclusion] = [:], existing: Set<UInt32> = [],
+    focused: UInt32?, allowsTabReplacement: Bool)
+
+  public var windows: [WindowSample] {
+    if case .complete(let windows, _, _, _, _) = self { windows } else { [] }
+  }
+
+  public var excluded: [UInt32: Exclusion] {
+    if case .complete(_, let excluded, _, _, _) = self { excluded } else { [:] }
+  }
+
+  public var focused: UInt32? {
+    if case .complete(_, _, _, let focused, _) = self { focused } else { nil }
+  }
 }
 
 public struct Slot: Identifiable, Equatable, Sendable {
   public let id: Int
   public let process: ProcessIdentity
+  /// Where the window was when it was last eligible.
   public fileprivate(set) var lastSeen: WindowSample
+  /// Why the window was last not eligible. The slot keeps its identity, order and home meanwhile.
+  public fileprivate(set) var exclusion: Exclusion?
+  /// Whether the latest complete read listed the window.
+  fileprivate var listed = true
   fileprivate var misses = 0
   /// When the latest counted miss was read.
   fileprivate var missedAt: Duration?
 
-  /// A pending slot keeps its place but has no target for native writes.
-  public var binding: WindowSample? { misses == 0 ? lastSeen : nil }
+  /// A missing or excluded slot keeps its place but has no target for native writes.
+  public var binding: WindowSample? { listed && exclusion == nil ? lastSeen : nil }
+
+  /// Whether the layout reserves space for this slot.
+  public var keepsTile: Bool { exclusion?.freesTile != true }
+
+  /// The window is missing and may have closed. More reads decide.
+  public var isSettling: Bool { misses > 0 }
 
   /// Measured from the end of one read to the start of the next, so slow reads never count early.
   fileprivate mutating func miss(during read: ClosedRange<Duration>?) {
@@ -47,6 +78,20 @@ public struct Slot: Identifiable, Equatable, Sendable {
     }
     misses += 1
     missedAt = read?.upperBound
+  }
+
+  fileprivate mutating func found(_ sample: WindowSample) {
+    lastSeen = sample
+    exclusion = nil
+    listed = true
+    misses = 0
+  }
+
+  /// Present without proof of closure, so nothing counts toward retirement.
+  fileprivate mutating func setAside(_ reason: Exclusion?, listed: Bool) {
+    exclusion = reason
+    self.listed = listed
+    misses = 0
   }
 }
 
@@ -60,6 +105,9 @@ public struct WindowTracker: Sendable {
   public private(set) var slots: [Slot] = []
   public private(set) var revision: UInt64 = 0
   private var nextID = 1
+  /// New windows found exactly on a managed one, and when. During a tab change an app can list both
+  /// tabs for a moment, so these wait one interval to see whether the managed one leaves.
+  private var arrivals: [ProcessIdentity: [UInt32: Duration]] = [:]
   private let tolerance: CGFloat
   private let settleCycles = 3
   /// Misses closer together than this count once, so frequent reads cannot shorten the settle period.
@@ -70,12 +118,26 @@ public struct WindowTracker: Sendable {
     tolerance = frameTolerance
   }
 
+  /// Whether another read soon can decide something.
+  public var isSettling: Bool { !arrivals.isEmpty || slots.contains(where: \.isSettling) }
+
   /// Give every missing slot a full settle period from `now`, for example after the Mac wakes.
   public mutating func restartSettling(at now: Duration) {
-    for index in slots.indices where slots[index].misses > 0 {
+    for index in slots.indices where slots[index].isSettling {
       slots[index].misses = 1
       slots[index].missedAt = now
     }
+    arrivals = arrivals.mapValues { $0.mapValues { _ in now } }
+  }
+
+  /// Take over the identities found by a pass that was discarded after it may have changed windows
+  /// or the journal. Its misses prove nothing, so missing slots settle again from `now`.
+  mutating func carry(_ stale: WindowTracker, at now: Duration) {
+    let retired = slots.filter { slot in !stale.slots.contains { $0.id == slot.id } }
+    slots = (stale.slots + retired).sorted { $0.id < $1.id }
+    nextID = stale.nextID
+    arrivals = stale.arrivals
+    restartSettling(at: now)
   }
 
   /// Observations arrive in discovery order. Reject stale cycles and malformed batches atomically.
@@ -93,16 +155,33 @@ public struct WindowTracker: Sendable {
     for (process, evidence) in applications {
       guard seen.insert(process).inserted else { throw ObservationError.duplicateProcess }
       if case .terminated = evidence {
+        next.arrivals[process] = nil
         changes += next.slots.filter { $0.process == process }.map { .removed(slot: $0.id) }
         next.slots.removeAll { $0.process == process }
         continue
       }
-      guard case .complete(let windows, let focused, let allowsTabs) = evidence else { continue }
+      if case .hidden = evidence {
+        for index in next.slots.indices where next.slots[index].process == process {
+          // A slot that was already missing, for example during a tab change, settles afterwards.
+          if next.slots[index].isSettling {
+            next.slots[index].exclusion = .hidden
+          } else {
+            next.slots[index].setAside(.hidden, listed: false)
+          }
+        }
+        continue
+      }
+      guard
+        case .complete(let windows, let excluded, let existing, let focused, let allowsTabs) =
+          evidence
+      else { continue }
       let ids = Set(windows.map(\.id))
-      guard ids.count == windows.count else { throw ObservationError.duplicateWindow }
+      guard ids.count == windows.count, ids.isDisjoint(with: excluded.keys) else {
+        throw ObservationError.duplicateWindow
+      }
       changes += next.reconcile(
-        process, windows, focused: allowsTabs ? focused : nil, intendedFrames: intendedFrames,
-        during: read)
+        process, windows, excluded: excluded, existing: existing,
+        focused: allowsTabs ? focused : nil, intendedFrames: intendedFrames, during: read)
     }
     next.revision = cycle
     self = next
@@ -110,16 +189,27 @@ public struct WindowTracker: Sendable {
   }
 
   private mutating func reconcile(
-    _ process: ProcessIdentity, _ windows: [WindowSample], focused: UInt32?,
-    intendedFrames: [Int: CGRect], during read: ClosedRange<Duration>?
+    _ process: ProcessIdentity, _ windows: [WindowSample], excluded: [UInt32: Exclusion],
+    existing: Set<UInt32>, focused: UInt32?, intendedFrames: [Int: CGRect],
+    during read: ClosedRange<Duration>?
   ) -> [Change] {
+    // Accessibility lists only the current Space. When no eligible window is listed, those that the
+    // window server still knows may be on another one. The first listed window ends the doubt.
+    let elsewhere = windows.isEmpty
     var available = Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0) })
     var missing: [Int] = []
     for index in slots.indices where slots[index].process == process {
-      if let sample = available.removeValue(forKey: slots[index].lastSeen.id) {
-        slots[index].lastSeen = sample
-        slots[index].misses = 0
+      let id = slots[index].lastSeen.id
+      if let sample = available.removeValue(forKey: id) {
+        slots[index].found(sample)
+      } else if let reason = excluded[id] {
+        slots[index].setAside(reason, listed: true)
+      } else if existing.contains(id),
+        elsewhere || !slots[index].keepsTile && !slots[index].isSettling
+      {
+        slots[index].setAside(slots[index].exclusion, listed: false)
       } else {
+        slots[index].listed = false
         slots[index].miss(during: read)
         missing.append(index)
       }
@@ -130,8 +220,8 @@ public struct WindowTracker: Sendable {
       matches(intendedFrames[slots[index].id] ?? slots[index].lastSeen.frame, candidate.frame)
     {
       let previous = slots[index].lastSeen.id
-      slots[index].lastSeen = candidate
-      slots[index].misses = 0
+      slots[index].found(candidate)
+      arrivals[process] = nil
       return [.replaced(slot: slots[index].id, previous: previous, current: candidate.id)]
     }
 
@@ -141,7 +231,16 @@ public struct WindowTracker: Sendable {
     for index in expired.reversed() { slots.remove(at: index) }
     guard missing.count == expired.count else { return changes }
 
+    let managed = slots.filter { $0.process == process }.compactMap(\.binding)
+    var waiting = (arrivals[process] ?? [:]).filter { available[$0.key] != nil }
+    defer { arrivals[process] = waiting.isEmpty ? nil : waiting }
     for window in windows where available[window.id] != nil {
+      if let read, managed.contains(where: { matches($0.frame, window.frame) }) {
+        let since = waiting[window.id] ?? read.upperBound
+        waiting[window.id] = since
+        if read.lowerBound - since < Self.settleSpacing { continue }
+      }
+      waiting[window.id] = nil
       slots.append(Slot(id: nextID, process: process, lastSeen: window))
       changes.append(.inserted(slot: nextID, window: window.id))
       nextID += 1
@@ -149,7 +248,7 @@ public struct WindowTracker: Sendable {
     return changes
   }
 
-  private func matches(_ a: CGRect, _ b: CGRect) -> Bool {
+  func matches(_ a: CGRect, _ b: CGRect) -> Bool {
     abs(a.minX - b.minX) <= tolerance && abs(a.minY - b.minY) <= tolerance
       && abs(a.width - b.width) <= tolerance && abs(a.height - b.height) <= tolerance
   }

@@ -5,7 +5,10 @@ public struct Automatic: Sendable {
   public let process: ProcessIdentity
   public private(set) var tracker: WindowTracker
   public private(set) var layout: Layout
+  /// Where each slot's window was last put, whether or not the pass that did it still counted.
   private var intended: [Int: CGRect] = [:]
+  /// Tiles of recently retired windows, kept while a new window in the same place may be waiting.
+  private var vacated: [UInt32: CGRect] = [:]
   public private(set) var plan: [Placement] = []
 
   public init(
@@ -25,59 +28,121 @@ public struct Automatic: Sendable {
     return ids[(index + offset % ids.count + ids.count) % ids.count]
   }
 
-  /// Missing slots keep their place until enough separate reads agree.
-  public var settling: Bool { tracker.slots.contains { $0.binding == nil } }
+  /// Missing slots keep their place until enough separate reads agree. Excluded ones do not settle.
+  public var settling: Bool { tracker.isSettling }
 
   public mutating func restartSettling(at now: Duration) { tracker.restartSettling(at: now) }
 
+  /// Keep what a discarded pass left behind: the windows it identified and the frames it wrote.
+  /// Without this a tab change before the next pass would look like a new window in our own tile.
+  public mutating func carry(_ stale: Automatic, at now: Duration) {
+    tracker.carry(stale.tracker, at: now)
+    intended.merge(stale.intended) { _, written in written }
+    vacated = stale.vacated
+  }
+
   /// Keep the first pre-tiling frame across every reflow, even when the physical ID changes.
+  ///
+  /// Nothing changes if this throws, except for `Superseded`. Then the identities and written frames
+  /// are kept for `carry`, and the layout and plan are those of the last complete pass.
   public mutating func reflow(
-    windows: [WindowSample], focused: UInt32?, displays: [Display],
-    axis: Axis, gap: CGFloat, backend: WindowBackend, journal: Journal,
-    during read: ClosedRange<Duration>? = nil
+    _ evidence: Evidence, displays: [Display], axis: Axis, gap: CGFloat, backend: WindowBackend,
+    journal: Journal, during read: ClosedRange<Duration>? = nil
   ) throws {
     guard !displays.isEmpty, tracker.slots.allSatisfy({ $0.process == process }) else {
       throw MoveError.invalid
     }
+    switch evidence {
+    case .complete, .hidden: break
+    case .incomplete, .terminated: throw MoveError.invalid
+    }
     var next = self
     let changes = try next.tracker.observe(
-      cycle: tracker.revision + 1,
-      applications: [
-        (process, .complete(windows: windows, focused: focused, allowsTabReplacement: true))
-      ], intendedFrames: intended, during: read)
+      cycle: tracker.revision + 1, applications: [(process, evidence)], intendedFrames: intended,
+      during: read)
     let slots = next.tracker.slots
-    next.layout.update(slots, displays: displays, focused: focused)
+    next.layout.update(slots, displays: displays, focused: evidence.focused)
     next.plan = next.layout.plan(slots, displays: displays, axis: axis, gap: gap)
     guard next.plan.count == slots.filter({ $0.binding != nil }).count else {
       throw MoveError.invalid
     }
     next.intended = intended.filter { id, _ in slots.contains { $0.id == id } }
-    for tile in next.plan { next.intended[tile.slot] = tile.target }
+    for slot in tracker.slots where next.intended[slot.id] == nil {
+      next.vacated[slot.lastSeen.id] = intended[slot.id]
+    }
     let prior = try journal.load()
     guard prior == nil || prior?.process == process else { throw MoveError.pending }
-    var originals = prior?.originals ?? []
-    for change in changes {
-      if case .replaced(_, let previous, let current) = change,
-        let index = originals.firstIndex(where: { $0.id == previous }),
-        !originals.contains(where: { $0.id == current })
-      {
-        originals[index] = WindowSample(id: current, frame: originals[index].frame)
+    let originals = next.originals(prior?.originals ?? [], after: changes, from: self)
+    if !next.settling { next.vacated = [:] }
+    var saved = originals
+    var writes: [Placement] = []
+    for item in next.plan {
+      guard item.window.frame != item.target else {
+        next.intended[item.slot] = item.target
+        continue
       }
-    }
-    let writes = next.plan.filter { $0.window.frame != $0.target }
-    for item in writes {
       guard displays.contains(where: { $0.area.intersects(item.window.frame) }),
+        try backend.exclusion(item.window.id) == nil,
         try backend.frame(item.window.id) == item.window.frame
       else { throw MoveError.stale }
-      if !originals.contains(where: { $0.id == item.window.id }) { originals.append(item.window) }
+      if !saved.contains(where: { $0.id == item.window.id }) { saved.append(item.window) }
+      writes.append(item)
     }
-    if !originals.isEmpty && originals != prior?.originals {
-      try journal.save(Session(process: process, originals: originals))
+    if !saved.isEmpty && saved != prior?.originals {
+      try journal.save(Session(process: process, originals: saved))
     }
-    for item in writes {
-      try backend.move(item.window.id, to: item.target)
-      guard try backend.frame(item.window.id) == item.target else { throw MoveError.failed }
+    do {
+      for item in writes {
+        guard Self.writable(item.window.id, backend) else { throw Superseded() }
+        try backend.move(item.window.id, to: item.target)
+        guard try backend.frame(item.window.id) == item.target else {
+          // The user may have minimized it or made it fullscreen during the write.
+          throw Self.writable(item.window.id, backend) ? MoveError.failed : Superseded()
+        }
+        next.intended[item.slot] = item.target
+      }
+    } catch let error as Superseded {
+      tracker = next.tracker
+      intended = next.intended
+      vacated = next.vacated
+      throw error
     }
     self = next
+  }
+
+  /// A window whose state cannot be read is not written. The next pass finds out why.
+  private static func writable(_ id: UInt32, _ backend: WindowBackend) -> Bool {
+    do { return try backend.exclusion(id) == nil } catch { return false }
+  }
+
+  /// Follow identity changes in the saved originals. A window that first appears exactly in a tile,
+  /// such as the tab left behind when another is dragged out, takes the original of that tile. Its
+  /// own frame is one of ours and must not be saved as an original.
+  private func originals(
+    _ saved: [WindowSample], after changes: [Change], from previous: Automatic
+  ) -> [WindowSample] {
+    var result = saved
+    var tiles = vacated
+    for slot in previous.tracker.slots { tiles[slot.lastSeen.id] = previous.intended[slot.id] }
+    for change in changes {
+      switch change {
+      case .replaced(_, let old, let current):
+        if let index = result.firstIndex(where: { $0.id == old }),
+          !result.contains(where: { $0.id == current })
+        {
+          result[index] = WindowSample(id: current, frame: result[index].frame)
+        }
+      case .inserted(let id, let window):
+        guard !result.contains(where: { $0.id == window }),
+          let frame = tracker.slots.first(where: { $0.id == id })?.lastSeen.frame,
+          let original = saved.first(where: { entry in
+            tiles[entry.id].map { tracker.matches($0, frame) } ?? false
+          })
+        else { continue }
+        result.append(WindowSample(id: window, frame: original.frame))
+      case .removed: break
+      }
+    }
+    return result
   }
 }

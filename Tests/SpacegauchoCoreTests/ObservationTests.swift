@@ -540,9 +540,10 @@ func eventThreadStoppedDuringRegistrationNeverRunsOrReports() async throws {
 func systemNotificationsBecomeEventsForTheSelectedAppOnly() async throws {
   let workspace = NotificationCenter()
   let application = NotificationCenter()
+  let locks = NotificationCenter()
   let received = Received()
   let sources = SystemSources(
-    workspace: workspace, application: application, register: { _, _ in nil })
+    workspace: workspace, application: application, locks: locks, register: { _, _ in nil })
   let app = NSRunningApplication.current
   func post(_ name: Notification.Name) {
     workspace.post(
@@ -558,8 +559,15 @@ func systemNotificationsBecomeEventsForTheSelectedAppOnly() async throws {
     workspace.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
     workspace.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
     application.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    workspace.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+    workspace.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+    workspace.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    locks.post(name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+    locks.post(name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
   }
-  let system: [ObservationEvent] = [.sleep, .wake, .sleep, .wake, .displays]
+  let system: [ObservationEvent] = [
+    .sleep, .wake, .sleep, .wake, .displays, .locked, .unlocked, .changed, .locked, .unlocked,
+  ]
   sources.start(.init(pid: app.processIdentifier, launchedAt: 1)) { received.add($0) }
   postAll()
   // Delivered before the post returns, so a pass is stopped before the Mac sleeps.
@@ -576,8 +584,8 @@ func systemNotificationsBecomeEventsForTheSelectedAppOnly() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
-func missingWindowGetsAFullSettlePeriodAfterWake() async throws {
+@Test(.timeLimit(.minutes(1)), arguments: [ObservationEvent.sleep, .locked])
+func missingWindowGetsAFullSettlePeriodAfterWake(_ event: ObservationEvent) async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
   defer { session.remove() }
@@ -590,8 +598,8 @@ func missingWindowGetsAFullSettlePeriodAfterWake() async throws {
     _ = await session.time.idle()
   }
   for _ in 0..<3 { try await poll() }
-  session.send(.sleep)
-  session.send(.wake)
+  session.send(event)
+  session.send(event == .sleep ? .wake : .unlocked)
   for _ in 0..<2 { try await poll() }
   #expect(session.manager.tracker.slots.count == 3)
   try await poll()

@@ -49,11 +49,11 @@ With multiple identities, set `SPACEGAUCHO_PREVIEW_IDENTITY` to the 40-character
 4. Click **Refresh apps**, select **Test Windows**, then click **Preview**. Check the windows to include. The numbers identify slots in discovery order and can differ from the numbers inside the test windows.
 5. Confirm other managers are off and only test windows are selected. Click **Tile once**. Check each display against the diagram, then click **Restore originals** before closing the test windows. Quitting the manager also attempts to restore its active session.
 
-If a preview is stale or an app refuses the requested size, the manager stops and attempts to undo any partial changes. After an interruption, reopen the preview, reconnect displays, unminimize the original windows and choose **Restore originals**. If the original process has exited, **Clear if app exited** removes the obsolete record. Keep the recovery file intact while any windows need restoration. See [recovery and limitations](docs/architecture.md).
+If a preview is stale or an app refuses the requested size, the manager stops and attempts to undo any partial changes. After an interruption, reopen the preview, reconnect displays, show minimized, hidden and fullscreen windows and choose **Restore originals**. If the original process has exited, **Clear if app exited** removes the obsolete record. Keep the recovery file intact while any windows need restoration. See [recovery and limitations](docs/architecture.md).
 
 ## Automatic tiling and shortcuts
 
-Follow steps 1–4 above. Enable **Include all current and future eligible windows of this app**, confirm **Other managers are off. Test windows only.**, and click **Start automatic tiling**. This covers the selected app until it exits or you stop. In Test Windows press ⌘N to add a window. Try resizing one and releasing the mouse. The manager reapplies the layout and includes new windows automatically. It responds to window, display and app changes and also checks every two seconds. Tiling pauses while the Mac or its displays sleep. If you turn off Accessibility access, tiling stops and the original frames stay saved. Allow access again and click **Restore originals**.
+Follow steps 1–4 above. Enable **Include all current and future eligible windows of this app**, confirm **Other managers are off. Test windows only.**, and click **Start automatic tiling**. This covers the selected app until it exits or you stop. In Test Windows press ⌘N to add a window. Try resizing one and releasing the mouse. The manager reapplies the layout and includes new windows automatically. It responds to window, display and app changes and also checks every two seconds. When a window is minimized, hidden or in fullscreen, the others fill its space. It returns to its place when you show it. Dialogs, panels and windows that cannot be resized are left alone. Tiling pauses while the Mac or its displays sleep and while the screen is locked. If you turn off Accessibility access, tiling stops and the original frames stay saved. Allow access again and click **Restore originals**.
 
 The following global shortcuts are active only during automatic tiling. If another app owns a shortcut, the manager releases the whole set and leaves automatic tiling off.
 
@@ -64,7 +64,7 @@ The following global shortcuts are active only during automatic tiling. If anoth
 | ⌃⌥⌘↑ / ⌃⌥⌘↓ | Increase or decrease the gap by 2 points, from 0 to 48 |
 | ⌃⌥⌘Esc | Stop and restore original frames |
 
-Use **Stop and restore** before closing test windows. Missing windows leave pending recovery entries. If you closed a window, restore the remaining windows, quit Test Windows and use **Clear if app exited**. Automatic tiling does not resume at launch.
+Use **Stop and restore** before closing test windows. Minimized, hidden and fullscreen windows are not moved when you stop. Their original frames stay saved. Show them and click **Restore originals**. Missing windows leave pending recovery entries. If you closed a window, restore the remaining windows, quit Test Windows and use **Clear if app exited**. Automatic tiling does not resume at launch.
 
 ## Development
 

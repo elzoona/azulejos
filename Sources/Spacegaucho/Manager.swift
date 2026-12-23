@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class Manager: ObservableObject {
   let activity = ActivityLog()
-  typealias Snapshot = @Sendable (ProcessIdentity) throws -> ([WindowSample], UInt32?)
+  typealias Snapshot = @Sendable (ProcessIdentity) throws -> Evidence
   private let snapshot: Snapshot
   /// Called on a background worker, which must not let the connection escape.
   typealias Connect =
@@ -32,6 +32,7 @@ final class Manager: ObservableObject {
   private let time: any LoopTime
   private let sources: any ObservationSources
   private let held: @MainActor () -> Bool
+  private let locked: @MainActor () -> Bool
   private let shortcuts: any ShortcutRegistration
   private var focusStep = 0
   @Published var blocked = false
@@ -52,15 +53,13 @@ final class Manager: ObservableObject {
     folder: URL = URL.applicationSupportDirectory.appendingPathComponent(
       "Spacegaucho Swift Preview", isDirectory: true),
     shortcuts: any ShortcutRegistration = Shortcuts(),
-    snapshot: @escaping Snapshot = { process in
-      let backend = try Accessibility(process)
-      return (backend.samples, backend.focused)
-    },
+    snapshot: @escaping Snapshot = { try Accessibility($0).evidence },
     connect: @escaping Connect = { try Accessibility($0, restoring: $1) },
     screens: @escaping @MainActor () -> [Display] = { Manager.currentScreens() },
     time: any LoopTime = SystemTime(),
     sources: any ObservationSources = SystemSources(),
-    held: @escaping @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 }
+    held: @escaping @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 },
+    locked: @escaping @MainActor () -> Bool = { SessionState.locked() }
   ) {
     self.snapshot = snapshot
     self.connect = connect
@@ -68,6 +67,7 @@ final class Manager: ObservableObject {
     self.time = time
     self.sources = sources
     self.held = held
+    self.locked = locked
     self.shortcuts = shortcuts
     journal = FileJournal(directory: folder)
     settings = SettingsFile(directory: folder)
@@ -169,34 +169,35 @@ final class Manager: ObservableObject {
     return Task {
       defer { finish() }
       do {
-        let snapshot = try await worker.run {
+        let evidence = try await worker.run { () -> Evidence in
           if let process {
             return try read(process)
           }
-          return (
-            (1...3).map {
+          return .complete(
+            windows: (1...3).map {
               WindowSample(
                 id: UInt32($0), frame: CGRect(x: 40 * $0, y: 60, width: 500, height: 400))
-            }, UInt32(1)
-          )
+            }, focused: 1, allowsTabReplacement: true)
         }
         let key = process ?? ProcessIdentity(pid: 0, launchedAt: 0)
         displays = screens()
         _ = try tracker.observe(
           cycle: tracker.revision + 1,
-          applications: [
-            (key, .complete(windows: snapshot.0, focused: snapshot.1, allowsTabReplacement: true))
-          ])
-        layout.update(tracker.slots, displays: displays, focused: snapshot.1)
+          applications: [(key, evidence)])
+        layout.update(tracker.slots, displays: displays, focused: evidence.focused)
         hasPreview = true
         activity.record(
-          "Snapshot complete · \(snapshot.0.count) eligible windows · \(displays.count) displays")
+          ([
+            "Snapshot complete", "\(evidence.windows.count) eligible windows",
+            "\(displays.count) displays",
+          ] + Self.count(evidence.excluded.values)).joined(separator: " · "))
         if process == nil { chosen = Set(tracker.slots.map(\.id)) }
         message =
           process == nil
           ? "Simulation only. Select an app to manage real windows."
-          : (snapshot.0.isEmpty
-            ? "No eligible windows found."
+          : (evidence.windows.isEmpty
+            ? (evidence == .hidden
+              ? "The app is hidden. Show it, then preview again." : "No eligible windows found.")
             : "Select only disposable windows. Coordinates are in points.")
       } catch let error as AccessError where error.isPermissionLoss {
         activity.failure("Preview", target: target, error)
@@ -205,6 +206,14 @@ final class Manager: ObservableObject {
         activity.failure("Preview", target: target, error)
         message = "Could not get a complete snapshot. Open Log for details."
       }
+    }
+  }
+
+  /// How many windows each reason excludes, such as "2 minimized". Safe to log.
+  private static func count(_ reasons: some Sequence<Exclusion>) -> [String] {
+    Exclusion.allCases.compactMap { reason in
+      let number = reasons.filter { $0 == reason }.count
+      return number == 0 ? nil : "\(number) \(reason.rawValue)"
     }
   }
 
@@ -286,13 +295,18 @@ final class Manager: ObservableObject {
         activity.record("Original frames restored")
         message =
           reason.isEmpty ? "Original frames restored." : reason + " Original frames restored."
+      } catch MoveError.excluded {
+        activity.failure("Restore", target: target, MoveError.excluded)
+        message =
+          "Some windows are minimized, hidden or in fullscreen and were left alone. Their frames are saved. Show them, then restore."
       } catch let error as AccessError where error.isPermissionLoss {
         activity.failure("Restore", target: target, error)
         message =
           "Accessibility access is off. Original frames are saved. Allow access in System Settings, then restore."
       } catch {
         activity.failure("Restore", target: target, error)
-        message = "Restoration incomplete. Reconnect displays, unminimize windows and retry."
+        message =
+          "Restoration incomplete. Reconnect displays, show minimized, hidden and fullscreen windows, then retry."
       }
       reload()
       chosen = []
@@ -353,7 +367,7 @@ extension Manager {
     loop = ObservationLoop(
       engine: Automatic(process: process, tracker: tracker, layout: layout),
       journal: journal, connect: connect, worker: worker, time: time, sources: sources,
-      screens: screens, held: held,
+      screens: screens, held: held, locked: locked,
       request: { [weak self] in
         guard let self else { return nil }
         defer { focusStep = 0 }
@@ -400,6 +414,12 @@ extension Manager {
         ProcessIdentity(app) == process
       {
         app.activate(options: [])
+      }
+      let aside = Self.count(update.engine.tracker.slots.compactMap(\.exclusion))
+      if aside != Self.count(tracker.slots.compactMap(\.exclusion)) {
+        activity.record(
+          aside.isEmpty
+            ? "No managed windows set aside" : "Set aside · " + aside.joined(separator: " · "))
       }
       tracker = update.engine.tracker
       layout = update.engine.layout

@@ -182,6 +182,40 @@ private func idle() throws -> Schedule {
   #expect(schedule.finish(next, .incomplete, at: ms(60500)) == .retry(1))
 }
 
+@Test func lockStopsPassesIndependentlyOfSleep() throws {
+  var schedule = try idle()
+  schedule.receive(.changed, at: ms(1000))
+  let old = try begin(&schedule, at: ms(1050))
+  schedule.receive(.locked, at: ms(1060))
+  #expect(!schedule.isCurrent(old))
+  #expect(schedule.finish(old, .complete(wrote: false, settling: true), at: ms(1070)) == .discard)
+  // Due only to check again. Nothing may start.
+  #expect(schedule.deadline == ms(1070))
+  #expect(schedule.begin(at: ms(60000)) == nil)
+  schedule.hold(at: ms(1070))
+  #expect(schedule.deadline == ms(3070))
+  schedule.receive(.command, at: ms(1100))
+  schedule.receive(.locked, at: ms(3000))
+  #expect(schedule.deadline == ms(3070))
+
+  // Waking does not unlock, and unlocking does not wake.
+  schedule.receive(.sleep, at: ms(4000))
+  #expect(schedule.deadline == nil)
+  schedule.receive(.wake, at: ms(5000))
+  #expect(schedule.locked)
+  #expect(schedule.begin(at: ms(9000)) == nil)
+  schedule.receive(.sleep, at: ms(9000))
+  schedule.receive(.unlocked, at: ms(9100))
+  #expect(schedule.deadline == nil)
+  schedule.receive(.wake, at: ms(9200))
+  #expect(schedule.deadline == ms(9700))
+  try pass(&schedule)
+  // A repeated notification changes nothing.
+  let next = schedule.deadline
+  schedule.receive(.unlocked, at: ms(9800))
+  #expect(schedule.deadline == next)
+}
+
 @Test func holdKeepsWhatWasRequested() throws {
   var schedule = try idle()
   schedule.receive(.command, at: ms(1000))

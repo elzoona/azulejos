@@ -11,17 +11,19 @@ extension ProcessIdentity {
 
 /// One process's windows, opened, used and released within a single background operation.
 protocol WindowConnection: WindowBackend {
-  var samples: [WindowSample] { get }
-  var focused: UInt32? { get }
+  /// `.complete` or `.hidden`. A failed read throws instead, so it never looks like a closed or
+  /// excluded window.
+  var evidence: Evidence { get }
   func raise(_ id: UInt32) throws
 }
 
 /// Created and destroyed within a single background operation. No AX values leave it.
 final class Accessibility: WindowConnection {
   private let process: ProcessIdentity
+  private let app: AXUIElement
   private var handles: [UInt32: AXUIElement] = [:]
-  private(set) var samples: [WindowSample] = []
-  private(set) var focused: UInt32?
+  private var levels: [UInt32: Int] = [:]
+  private(set) var evidence = Evidence.incomplete
 
   private static func read<T>(_ element: AXUIElement, _ attribute: String) throws -> T {
     var raw: CFTypeRef?
@@ -35,8 +37,83 @@ final class Accessibility: WindowConnection {
     return result
   }
 
+  /// A Boolean attribute, or false when the element definitely does not have it.
+  private static func flag(
+    _ element: AXUIElement, _ attribute: String, absent: Set<AXError>
+  ) throws -> Bool {
+    var raw: CFTypeRef?
+    let operation = "AXUIElementCopyAttributeValue(\(attribute))"
+    let status = AXUIElementCopyAttributeValue(element, attribute as CFString, &raw)
+    if absent.contains(status) { return false }
+    try AccessError.check(status, operation)
+    guard let value = raw as? Bool else {
+      throw AccessError.incomplete("\(operation) did not return a Boolean")
+    }
+    return value
+  }
+
+  private static func settable(_ element: AXUIElement, _ attribute: String) throws -> Bool {
+    var result = DarwinBoolean(false)
+    try AccessError.check(
+      AXUIElementIsAttributeSettable(element, attribute as CFString, &result),
+      "AXUIElementIsAttributeSettable(\(attribute))")
+    return result.boolValue
+  }
+
+  /// Answers that mean an element lacks an attribute, as opposed to a read that failed.
+  private static let lacking: Set<AXError> = [
+    .attributeUnsupported, .noValue, .notImplemented, .failure,
+  ]
+
+  private static func isStandard(_ window: AXUIElement) throws -> Bool {
+    var raw: CFTypeRef?
+    let status = AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &raw)
+    if status == .attributeUnsupported || status == .noValue { return false }
+    try AccessError.check(status, "AXUIElementCopyAttributeValue(AXSubrole)")
+    return raw as? String == kAXStandardWindowSubrole
+  }
+
+  private static func exclusion(
+    _ window: AXUIElement, standard: Bool, level: Int?
+  ) throws -> Exclusion? {
+    try Exclusion.classify(
+      hidden: false,
+      minimized: flag(window, kAXMinimizedAttribute, absent: standard ? [] : lacking),
+      fullscreen: flag(
+        window, "AXFullScreen", absent: standard ? [.attributeUnsupported] : lacking),
+      standard: standard, normalLevel: level ?? 0 == 0,
+      modal: flag(window, kAXModalAttribute, absent: lacking),
+      movable: settable(window, kAXPositionAttribute),
+      resizable: settable(window, kAXSizeAttribute))
+  }
+
+  private func isHidden() throws -> Bool {
+    var raw: CFTypeRef?
+    let status = AXUIElementCopyAttributeValue(app, kAXHiddenAttribute as CFString, &raw)
+    if status == .success, let hidden = raw as? Bool { return hidden }
+    if !Self.lacking.contains(status) {
+      try AccessError.check(status, "AXUIElementCopyAttributeValue(AXHidden)")
+    }
+    return NSRunningApplication(processIdentifier: process.pid)?.isHidden ?? false
+  }
+
+  /// Windows of this process on every Space with their levels. Needs no Screen Recording access,
+  /// because it reads neither names nor contents.
+  private static func levels(_ pid: Int32) throws -> [UInt32: Int] {
+    guard
+      let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[CFString: Any]]
+    else { throw AccessError.incomplete("CGWindowListCopyWindowInfo returned no list") }
+    var result: [UInt32: Int] = [:]
+    for window in list where (window[kCGWindowOwnerPID] as? NSNumber)?.int32Value == pid {
+      guard let id = (window[kCGWindowNumber] as? NSNumber)?.uint32Value else { continue }
+      result[id] = (window[kCGWindowLayer] as? NSNumber)?.intValue ?? 0
+    }
+    return result
+  }
+
   init(_ process: ProcessIdentity, restoring: Bool = false) throws {
     self.process = process
+    app = AXUIElementCreateApplication(process.pid)
     guard AXIsProcessTrusted() else { throw AccessError.denied }
     try validate()
     // macOS has no public AX attribute for the corresponding CGWindowID.
@@ -44,42 +121,41 @@ final class Accessibility: WindowConnection {
     guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow")
     else { throw AccessError.unsupported }
     let lookup = unsafeBitCast(symbol, to: Lookup.self)
-    let app = AXUIElementCreateApplication(process.pid)
     AXUIElementSetMessagingTimeout(app, 0.5)
+    if try isHidden() {
+      evidence = .hidden
+      return
+    }
     let windows: [AXUIElement] = try Self.read(app, kAXWindowsAttribute)
     let active: AXUIElement? = try? Self.read(app, kAXFocusedWindowAttribute)
+    do { levels = try Self.levels(process.pid) } catch { if !restoring { throw error } }
+    var samples: [WindowSample] = []
+    var excluded: [UInt32: Exclusion] = [:]
+    var focused: UInt32?
     for (index, window) in windows.enumerated() {
       AXUIElementSetMessagingTimeout(window, 0.5)
       do {
-        let role: String = try Self.read(window, kAXSubroleAttribute)
-        let minimized: Bool = try Self.read(window, kAXMinimizedAttribute)
-        guard role == kAXStandardWindowSubrole, !minimized else { continue }
-        var fullscreen: CFTypeRef?
-        let status = AXUIElementCopyAttributeValue(window, "AXFullScreen" as CFString, &fullscreen)
-        if status != .attributeUnsupported {
-          try AccessError.check(status, "AXUIElementCopyAttributeValue(AXFullScreen)")
-          guard let full = fullscreen as? Bool else {
-            throw AccessError.incomplete("AXFullScreen did not return a Boolean")
-          }
-          if full { continue }
-        }
-        var movable = DarwinBoolean(false)
-        var resizable = DarwinBoolean(false)
-        try AccessError.check(
-          AXUIElementIsAttributeSettable(window, kAXPositionAttribute as CFString, &movable),
-          "AXUIElementIsAttributeSettable(AXPosition)")
-        try AccessError.check(
-          AXUIElementIsAttributeSettable(window, kAXSizeAttribute as CFString, &resizable),
-          "AXUIElementIsAttributeSettable(AXSize)")
-        guard movable.boolValue && resizable.boolValue else { continue }
+        let standard = try Self.isStandard(window)
         var id: UInt32 = 0
-        try AccessError.check(lookup(window, &id), "_AXUIElementGetWindow")
+        let status = lookup(window, &id)
+        // Some panels and popovers have no window of their own. They can never have been tiled.
+        if !standard, status != .apiDisabled, id == 0 || handles[id] != nil { continue }
+        try AccessError.check(status, "_AXUIElementGetWindow")
         guard id != 0 else { throw AccessError.incomplete("_AXUIElementGetWindow returned zero") }
+        // A real window outranks a panel that reported the same ID.
+        if excluded[id] == .auxiliary {
+          excluded[id] = nil
+          handles[id] = nil
+        }
         guard handles[id] == nil else {
           throw AccessError.incomplete("Duplicate window in AXWindows")
         }
         handles[id] = window
-        samples.append(WindowSample(id: id, frame: try frame(id)))
+        if let reason = try Self.exclusion(window, standard: standard, level: levels[id]) {
+          excluded[id] = reason
+        } else {
+          samples.append(WindowSample(id: id, frame: try frame(id)))
+        }
         if let active, CFEqual(active, window) { focused = id }
       } catch let error as AccessError where error.isPermissionLoss {
         throw error
@@ -92,7 +168,23 @@ final class Accessibility: WindowConnection {
         }
       }
     }
+    // Hiding during the read could make windows look closed or eligible.
+    evidence =
+      try isHidden()
+      ? .hidden
+      : .complete(
+        windows: samples, excluded: excluded, existing: Set(levels.keys), focused: focused,
+        allowsTabReplacement: true)
     try validate()
+  }
+
+  func exclusion(_ id: UInt32) throws -> Exclusion? {
+    if try isHidden() { return .hidden }
+    guard let window = handles[id] else {
+      throw AccessError.incomplete("No binding for the requested window")
+    }
+    return try Self.exclusion(
+      window, standard: Self.isStandard(window), level: levels[id])
   }
 
   private func validate() throws {

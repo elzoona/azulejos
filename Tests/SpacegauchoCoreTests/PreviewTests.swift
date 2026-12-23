@@ -112,6 +112,11 @@ final class Worker: @unchecked Sendable {
 
   let fake = Fake()
   var visible: [UInt32]
+  var focused: UInt32? = 2
+  /// Set by the app as a whole, so its windows are not listed one by one.
+  var hidden = false
+  /// What the window server still knows, as on another Space.
+  var existing: Set<UInt32> = []
   /// Also block an automatic pass before it writes this window.
   var holdMove: UInt32?
   /// Fail the next connections, including restores.
@@ -131,8 +136,14 @@ final class Worker: @unchecked Sendable {
 
   init(visible: [UInt32]) { self.visible = visible }
 
-  var samples: [WindowSample] {
-    visible.compactMap { id in fake.frames[id].map { WindowSample(id: id, frame: $0) } }
+  /// Listed windows, split the way the adapter reports them.
+  var evidence: Evidence {
+    if hidden { return .hidden }
+    return .complete(
+      windows: visible.filter { fake.excluded[$0] == nil }.compactMap { id in
+        fake.frames[id].map { WindowSample(id: id, frame: $0) }
+      }, excluded: fake.excluded.filter { visible.contains($0.key) }, existing: existing,
+      focused: focused, allowsTabReplacement: true)
   }
 
   func reached() async -> Step? {
@@ -157,23 +168,25 @@ final class Worker: @unchecked Sendable {
       open -= 1
       throw failConnect
     }
-    return Connection(worker: self, restoring: restoring, samples: samples)
+    return Connection(worker: self, restoring: restoring, evidence: evidence)
   }
 
   private final class Connection: WindowConnection {
     let worker: Worker
     let restoring: Bool
-    let samples: [WindowSample]
-    let focused: UInt32? = 2
+    let evidence: Evidence
     private var moved: Set<UInt32> = []
 
-    init(worker: Worker, restoring: Bool, samples: [WindowSample]) {
+    init(worker: Worker, restoring: Bool, evidence: Evidence) {
       self.worker = worker
       self.restoring = restoring
-      self.samples = samples
+      self.evidence = evidence
     }
     deinit { worker.open -= 1 }
 
+    func exclusion(_ id: UInt32) throws -> Exclusion? {
+      worker.hidden ? .hidden : try worker.fake.exclusion(id)
+    }
     func frame(_ id: UInt32) throws -> CGRect {
       if let failure = worker.failReadback, failure.id == id, moved.contains(id) {
         throw failure.error
@@ -260,6 +273,7 @@ final class FakeSources: ObservationSources {
 @MainActor
 final class Desktop {
   var held = false
+  var locked = false
   /// Goes up whenever a pass is due.
   private(set) var reads = 0
   func read() -> [Display] {
@@ -292,9 +306,10 @@ struct AutomaticSession {
     let desktop = desktop
     manager = Manager(
       folder: folder, shortcuts: keys,
-      snapshot: { _ in (worker.samples, 2) },
+      snapshot: { _ in worker.evidence },
       connect: { _, restoring in try worker.connect(restoring: restoring) },
-      screens: { desktop.read() }, time: time, sources: sources, held: { desktop.held })
+      screens: { desktop.read() }, time: time, sources: sources, held: { desktop.held },
+      locked: { desktop.locked })
     manager.selection = ProcessIdentity(pid: 73, launchedAt: 99)
     await manager.preview()?.value
     manager.chosen = Set(manager.tracker.slots.map(\.id))
