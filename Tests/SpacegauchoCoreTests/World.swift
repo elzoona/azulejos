@@ -48,6 +48,7 @@ final class World: Journal, @unchecked Sendable {
   var queue = CommandQueue()
   /// When a mouse button was last seen down.
   var heldAt: Duration?
+  var pointer: CGPoint?
   /// Processes that the session may write or restore now.
   var allowed: Set<ProcessIdentity> = []
   /// Runs before every write.
@@ -131,7 +132,7 @@ final class World: Journal, @unchecked Sendable {
       .init(
         displays: displays, layout: layout, gap: gap, apps: managed, reads: due, resting: resting,
         exited: exited, released: released, frontmost: frontmost,
-        commands: queue.entries, heldAt: heldAt),
+        commands: queue.entries, heldAt: heldAt, pointer: pointer),
       journal: self, lease: lease, time: { self.now }, report: &report,
       open: { process, restoring in try self.connect(process) })
   }

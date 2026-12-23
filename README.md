@@ -111,7 +111,17 @@ A float leaves the layout and stays where you put it, at any size. It belongs to
 
 ### Pointer
 
-Drag the edge of a tile to resize the split. Drop a tile in the middle of another one to swap them, or near one of its sides to put it there. Drop it on another display to move it there. The center of the dragged window decides, not the pointer. Any other move snaps back when you release the button. There is no preview while you drag. On macOS 15 and later, turn off tiling by dragging to a screen edge in System Settings under **Desktop & Dock**, or macOS also moves the window.
+Drag the edge of a tile to resize the split. Drop a tile in the middle of another one to swap them, or near one of its sides to put it there. Drop it on another display to move it there. The center of the dragged window decides there, not the pointer. Any other move snaps back when you release the button. There is no preview while you drag. On macOS 15 and later, turn off tiling by dragging to a screen edge in System Settings under **Desktop & Dock**, or macOS also moves the window. Turn off dragging windows to the top of the screen to enter Mission Control there too.
+
+You can also take a tile to an edge of any display, and there the pointer decides:
+
+| Release the pointer at | The tile gets |
+| --- | --- |
+| The left or right edge | That half. The other tiles share the rest |
+| The bottom edge | The lower half |
+| The top edge or the menu bar | The whole display, in Fullscreen Layout. Take it to another edge or press ⌃⌥↩ to leave that |
+
+A window that is alone on its display always fills it. Floats are not snapped.
 
 Minimized, hidden and fullscreen windows are not moved when you stop. Their original frames stay saved. Show them and click **Restore originals**. Some apps keep a window after you close it. Its frame stays saved too, so show it again, or quit the app and use **Clear exited apps**. Automatic tiling does not resume at launch.
 

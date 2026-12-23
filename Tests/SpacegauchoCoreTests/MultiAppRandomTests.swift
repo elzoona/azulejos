@@ -156,6 +156,11 @@ private struct Simulation {
       guard world.displays.contains(where: { $0.area.intersects(frame) }) else { return }
       moved(id, in: process, to: frame)
       world.heldAt = world.now + ms(400)
+      // Often at an edge.
+      let bounds = world.displays.randomElement(using: &dice)?.bounds ?? .zero
+      world.pointer = CGPoint(
+        x: [bounds.minX, bounds.midX, bounds.maxX - 1].randomElement(using: &dice)!,
+        y: [bounds.minY, bounds.midY, bounds.maxY - 1].randomElement(using: &dice)!)
       log.append("drag \(id) to \(frame)")
     case 15:
       world.layout = TileLayout.allCases.randomElement(using: &dice) ?? .dwindle

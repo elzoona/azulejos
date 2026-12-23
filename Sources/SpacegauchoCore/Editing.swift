@@ -112,6 +112,24 @@ extension Arrangement {
     edited[display] = seen
   }
 
+  /// The user took a tile to the edge of a display. At a side or the bottom it gets that half, and the
+  /// others share the rest. At the top it fills the display, in Fullscreen Layout. Returns false if
+  /// the pointer was at no edge.
+  mutating func snap(_ slot: Int, at pointer: CGPoint) -> Bool {
+    guard homes[slot] != nil, let source = shownDisplay(of: slot),
+      let display = displays.first(where: { $0.bounds.contains(pointer) }),
+      let edge = Gesture.edge(at: pointer, of: display)
+    else { return false }
+    if display.id != source { place(slot, on: display.id, beside: nil) }
+    // Alone it fills the display already.
+    guard view(display.id).tree.slots.count > 1 else { return true }
+    _ = reshape(display.id) { tiling in
+      tiling.isFullscreen = edge == .up
+      return edge == .up || tiling.dock(slot, toward: edge)
+    }
+    return true
+  }
+
   /// The user dropped a tile with this frame. Its center says where. Near the side of another tile it
   /// goes to that side, and in the middle the two change places.
   mutating func drop(_ slot: Int, at frame: CGRect) -> Bool {

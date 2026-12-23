@@ -35,13 +35,15 @@ public struct Automatic: Sendable {
     public var commands: [CommandQueue.Entry]
     /// When a mouse button was last seen down. None is down while a pass runs.
     public var heldAt: Duration?
+    /// Where the pointer was then.
+    public var pointer: CGPoint?
 
     public init(
       displays: [Display], layout: TileLayout = .dwindle, gap: CGFloat, apps: [ProcessIdentity],
       reads: Set<ProcessIdentity>? = nil, resting: Set<ProcessIdentity> = [],
       exited: Set<ProcessIdentity> = [], released: Set<ProcessIdentity> = [],
       frontmost: ProcessIdentity? = nil, commands: [CommandQueue.Entry] = [],
-      heldAt: Duration? = nil
+      heldAt: Duration? = nil, pointer: CGPoint? = nil
     ) {
       self.displays = displays
       self.layout = layout
@@ -54,6 +56,7 @@ public struct Automatic: Sendable {
       self.frontmost = frontmost
       self.commands = commands
       self.heldAt = heldAt
+      self.pointer = pointer
     }
   }
 
@@ -352,6 +355,8 @@ extension Automatic {
     guard let tile = plan.first(where: { $0.slot == gesture.slot }) else { return }
     _ = edit { arrangement in
       switch gesture.kind {
+      case .moved where gesture.pointer.map({ arrangement.snap(gesture.slot, at: $0) }) == true:
+        true
       case .moved: arrangement.drop(gesture.slot, at: gesture.after)
       case .resized:
         arrangement.resize(tile.display) {
@@ -442,7 +447,8 @@ extension Automatic {
           continue
         }
         if isHeld(slot.id, pass, now: read.upperBound),
-          let gesture = Gesture(slot: slot.id, from: place, to: window.frame)
+          let gesture = Gesture(
+            slot: slot.id, from: place, to: window.frame, pointer: pass.request.pointer)
         {
           pass.gestures.append(gesture)
           continue

@@ -91,6 +91,7 @@ final class ObservationLoop {
   private let sources: any ObservationSources
   private let screens: @MainActor () -> [Display]
   private let held: @MainActor () -> Bool
+  private let pointer: @MainActor () -> CGPoint
   /// Whether windows can be read reliably now. Events only make the answer arrive sooner.
   private let locked: @MainActor () -> Bool
   private let presence: @MainActor (ProcessIdentity) -> Presence
@@ -109,6 +110,8 @@ final class ObservationLoop {
   private var settings: LayoutSettings
   /// When a mouse button was last seen down.
   private var heldAt: Duration?
+  /// Where the pointer was then.
+  private var heldPointer: CGPoint?
   private var stopping = false
   private var ended = false
 
@@ -117,6 +120,7 @@ final class ObservationLoop {
     connect: @escaping Manager.Connect,
     worker: SerialWorker, time: any LoopTime, sources: any ObservationSources,
     screens: @escaping @MainActor () -> [Display], held: @escaping @MainActor () -> Bool,
+    pointer: @escaping @MainActor () -> CGPoint,
     locked: @escaping @MainActor () -> Bool,
     presence: @escaping @MainActor (ProcessIdentity) -> Presence,
     request: @escaping @MainActor () -> Request?, report: @escaping @MainActor (Report) -> Void
@@ -130,6 +134,7 @@ final class ObservationLoop {
     self.sources = sources
     self.screens = screens
     self.held = held
+    self.pointer = pointer
     self.locked = locked
     self.presence = presence
     self.request = request
@@ -181,7 +186,7 @@ final class ObservationLoop {
 
   private func isHeld(at now: Duration) -> Bool {
     let isHeld = held()
-    if isHeld { heldAt = now }
+    if isHeld { (heldAt, heldPointer) = (now, pointer()) }
     return isHeld
   }
 
@@ -230,7 +235,8 @@ final class ObservationLoop {
       Automatic.Request(
         displays: displays, layout: settings.layout, gap: settings.gap, apps: apps,
         reads: pass.reads, resting: pass.resting, exited: exited, released: released,
-        frontmost: request.frontmost, commands: commands.entries, heldAt: heldAt),
+        frontmost: request.frontmost, commands: commands.entries, heldAt: heldAt,
+        pointer: heldPointer),
       lease: lease, connect: connect, journal: journal, time: time)
     let worker = worker
     Task {

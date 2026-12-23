@@ -15,10 +15,13 @@ struct Gesture: Equatable, Sendable {
   let slot: Int
   let before: CGRect
   let after: CGRect
+  /// Where the pointer was when the button was last seen down.
+  let pointer: CGPoint?
   let kind: Kind
 
-  init?(slot: Int, from before: CGRect, to after: CGRect) {
+  init?(slot: Int, from before: CGRect, to after: CGRect, pointer: CGPoint? = nil) {
     self.slot = slot
+    self.pointer = pointer
     self.before = before
     self.after = after
     func carried(_ start: CGFloat, _ end: CGFloat) -> Bool {
@@ -47,6 +50,20 @@ struct Gesture: Equatable, Sendable {
     return CGRect(
       x: x, y: y, width: max(0, tile.maxX + after.maxX - before.maxX - x),
       height: max(0, tile.maxY + after.maxY - before.maxY - y))
+  }
+
+  /// How close to an edge of a display the pointer has to be.
+  private static let reach: CGFloat = 6
+
+  /// The edge of a display that the pointer was taken to, or nil. In a corner the sides go first. At
+  /// the top the whole menu bar counts. Without one it has to be the very edge, since title bars of
+  /// the upper tiles are close to it.
+  static func edge(at point: CGPoint, of display: Display) -> Direction? {
+    let bounds = display.bounds
+    if point.x < bounds.minX + reach { return .left }
+    if point.x >= bounds.maxX - reach { return .right }
+    if point.y < max(display.area.minY, bounds.minY + 1) { return .up }
+    return point.y >= bounds.maxY - reach ? .down : nil
   }
 
   /// The side of a tile that a point is close to, or nil in its middle.

@@ -444,7 +444,10 @@ func aCommandIsCarriedOutOnceHoweverOftenPassesAreDiscarded(_ point: Int) throws
 
 // MARK: Pointer
 
-private func drag(_ id: UInt32, _ world: World, to frame: CGRect) throws {
+private func drag(
+  _ id: UInt32, _ world: World, to frame: CGRect, pointer: CGPoint? = nil
+) throws {
+  world.pointer = pointer
   for process in world.all where world.apps[process]?.windows[id] != nil {
     world.apps[process]?.windows[id]?.frame = frame
   }
@@ -498,6 +501,72 @@ private func drag(_ id: UInt32, _ world: World, to frame: CGRect) throws {
   try expectHome(world)
 }
 
+@Test func aTileTakenToAnEdgeGetsThatHalf() throws {
+  let world = try desk()
+  let area = world.displays[0].area
+  func take(to pointer: CGPoint) throws {
+    let frame = try #require(world.frame(11))
+    try drag(11, world, to: frame.offsetBy(dx: 40, dy: 30), pointer: pointer)
+  }
+  try take(to: CGPoint(x: area.maxX - 1, y: 400))
+  #expect(world.frame(11) == CGRect(x: 600, y: 0, width: 600, height: 800))
+  #expect(world.frame(12)?.maxX ?? 0 <= 600 && world.frame(21)?.maxX ?? 0 <= 600)
+  try take(to: CGPoint(x: 0, y: 0))
+  #expect(world.frame(11) == CGRect(x: 0, y: 0, width: 600, height: 800))
+  try take(to: CGPoint(x: 600, y: 799))
+  #expect(world.frame(11) == CGRect(x: 0, y: 400, width: 1200, height: 400))
+  world.check()
+  // At the top it fills the display, and a side takes it out of that again.
+  try take(to: CGPoint(x: 600, y: 0))
+  #expect(world.frame(11) == area && world.frame(12) == area)
+  try take(to: CGPoint(x: 600, y: 0))
+  #expect(world.frame(11) == area, "The top never turns it off")
+  try take(to: CGPoint(x: 2, y: 400))
+  #expect(world.frame(11) == CGRect(x: 0, y: 0, width: 600, height: 800))
+  try world.settle()
+  #expect(world.frame(11)?.width == 600)
+  try expectHome(world)
+}
+
+@Test func anEdgeOfAnotherDisplayTakesTheTileThere() throws {
+  let world = try desk()
+  let other = world.displays[1].area
+  try drag(
+    11, world, to: CGRect(x: 1100, y: 100, width: 400, height: 800),
+    pointer: CGPoint(x: other.maxX - 1, y: 300))
+  #expect(Set(order(world, on: 2)) == [11, 22])
+  #expect(world.frame(11)?.maxX == other.maxX)
+  #expect(world.frame(11)?.width == other.width / 2)
+  world.check()
+  // Without other tiles there it fills the display.
+  try world.pass(commands: [])
+  try focus(22, world)
+  try world.pass(commands: [.sendPrevious])
+  try drag(
+    11, world, to: CGRect(x: 1400, y: 100, width: 400, height: 800),
+    pointer: CGPoint(x: other.maxX - 1, y: 300))
+  #expect(world.frame(11) == other)
+}
+
+/// A laptop below two displays. Its menu bar is the edge between them.
+@Test func edgesAreThoseOfTheWholeDisplay() {
+  let laptop = Display(
+    id: 1, area: CGRect(x: 0, y: 34, width: 1512, height: 900),
+    bounds: CGRect(x: 0, y: 0, width: 1512, height: 982))
+  let above = Display(id: 2, area: CGRect(x: -500, y: -1440, width: 2560, height: 1440))
+  func edge(_ x: CGFloat, _ y: CGFloat, _ display: Display) -> Direction? {
+    Gesture.edge(at: CGPoint(x: x, y: y), of: display)
+  }
+  #expect(edge(700, 10, laptop) == .up)
+  #expect(edge(700, 40, laptop) == nil, "The title bar of an upper tile")
+  #expect(edge(700, 950, laptop) == nil, "Over the Dock")
+  #expect(edge(700, 981, laptop) == .down)
+  #expect(edge(0, 0, laptop) == .left)
+  #expect(edge(1511, 500, laptop) == .right)
+  #expect(edge(700, -1440, above) == .up)
+  #expect(edge(700, -1436, above) == nil, "It has no menu bar")
+}
+
 @Test func whatIsNoDropSnapsBack() throws {
   let world = try desk()
   let tile = try #require(world.frame(11))
@@ -540,6 +609,7 @@ func aGestureSurvivesADiscardedPass(_ point: Int) throws {
   world.apps[two]?.windows[21]?.frame = free
   world.apps[one]?.windows[11]?.frame.size.width = 700
   world.heldAt = world.now + ms(450)
+  world.pointer = CGPoint(x: 700, y: 400)
   var left = point
   world.beforeMove = { [unowned world] _, _ in
     if left == 0 { world.lease.revoke() }
@@ -554,6 +624,20 @@ func aGestureSurvivesADiscardedPass(_ point: Int) throws {
   #expect(world.frame(12)?.width == 500)
   #expect(world.frame(21) == free)
   #expect(world.engine.arrangement.floats.values.first?.home == 2)
+}
+
+/// The first pass that sees the drop is discarded, and the pointer has moved on since.
+@Test func aSnapSurvivesADiscardedPass() throws {
+  let world = try desk()
+  world.apps[one]?.windows[11]?.frame.origin = CGPoint(x: 700, y: 100)
+  world.heldAt = world.now + ms(450)
+  world.pointer = CGPoint(x: 1199, y: 400)
+  world.beforeMove = { [unowned world] _, _ in world.lease.revoke() }
+  #expect(throws: Superseded.self) { try world.pass(isDiscarded: true) }
+  (world.beforeMove, world.lease) = (nil, PassLease())
+  (world.heldAt, world.pointer) = (nil, CGPoint(x: 300, y: 400))
+  try world.settle()
+  #expect(world.frame(11) == CGRect(x: 600, y: 0, width: 600, height: 800))
 }
 
 @Test func gesturesAreReadFromTheEdgesThatMoved() throws {

@@ -58,6 +58,7 @@ final class Manager: ObservableObject {
   private let time: any LoopTime
   private let sources: any ObservationSources
   private let held: @MainActor () -> Bool
+  private let pointer: @MainActor () -> CGPoint
   private let locked: @MainActor () -> Bool
   private let presence: @MainActor (ProcessIdentity) -> Presence
   private let shortcuts: any ShortcutRegistration
@@ -94,6 +95,7 @@ final class Manager: ObservableObject {
     time: any LoopTime = SystemTime(),
     sources: any ObservationSources = SystemSources(),
     held: @escaping @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 },
+    pointer: @escaping @MainActor () -> CGPoint = { Desktop.pointer() },
     locked: @escaping @MainActor () -> Bool = { SessionState.locked() },
     presence: @escaping @MainActor (ProcessIdentity) -> Presence = { Presence($0) }
   ) {
@@ -106,6 +108,7 @@ final class Manager: ObservableObject {
     self.time = time
     self.sources = sources
     self.held = held
+    self.pointer = pointer
     self.locked = locked
     self.presence = presence
     self.shortcuts = shortcuts
@@ -561,7 +564,8 @@ extension Manager {
     loop = ObservationLoop(
       engine: session, settings: arranged, journal: journal, connect: connect, worker: worker,
       time: time,
-      sources: sources, screens: screens, held: held, locked: locked, presence: presence,
+      sources: sources, screens: screens, held: held, pointer: pointer, locked: locked,
+      presence: presence,
       request: { [weak self] in
         guard let self else { return nil }
         refreshApps()

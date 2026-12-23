@@ -2,10 +2,14 @@ import CoreGraphics
 
 public struct Display: Equatable, Sendable {
   public let id: UInt32
+  /// Without the menu bar and the Dock.
   public let area: CGRect
-  public init(id: UInt32, area: CGRect) {
+  /// With them. The pointer can go there.
+  public let bounds: CGRect
+  public init(id: UInt32, area: CGRect, bounds: CGRect? = nil) {
     self.id = id
     self.area = area
+    self.bounds = bounds ?? area
   }
 }
 

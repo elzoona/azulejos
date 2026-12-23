@@ -104,7 +104,7 @@ A pin is a mark on a float. Commands do not move or tile a pinned window. Both l
 | The size changed by 6 points | A resize. The moved edges are applied to the tile, so what the app rounded away does not count |
 | Less | The window snaps back |
 
-After a move the center of the window decides. In the outer quarter of another tile the tile docks to that side, and in the middle the two swap. On another display it moves there. In Fullscreen Layout only a move to another display counts (#392). If several windows changed, the focused one was dragged. There is no preview during a drag.
+After a move the center of the window decides. In the outer quarter of another tile the tile docks to that side, and in the middle the two swap. On another display it moves there. If the pointer was at an edge of a display when the button was last seen down, that decides instead: a side or the bottom docks the tile there across the whole display, and the top turns Fullscreen Layout on. The edges are those of the whole display, and the menu bar counts as the top. The gesture keeps the pointer, so a snap survives a discarded pass. The host samples it with the button, so a tile thrown at an edge and released within about 100 ms can miss it. In Fullscreen Layout only an edge or another display counts (#392). If several windows changed, the focused one was dragged. There is no preview during a drag.
 
 ## Commands
 

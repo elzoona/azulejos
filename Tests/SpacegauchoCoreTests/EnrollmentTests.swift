@@ -24,6 +24,7 @@ private final class Session {
   var displays: [Display]
   var locked = false
   var held = false
+  var pointer = CGPoint(x: 600, y: 400)
   var interrupted = false
 
   init() throws {
@@ -49,7 +50,7 @@ private final class Session {
     running: { [unowned self] in running }, frontmost: { [unowned self] in frontmost },
     activate: { [unowned self] in activated.append($0) },
     screens: { [unowned self] in displays }, time: time, sources: sources,
-    held: { [unowned self] in held },
+    held: { [unowned self] in held }, pointer: { [unowned self] in pointer },
     locked: { [unowned self] in locked },
     presence: { [unowned self] process in
       running.contains { $0.process == process } ? .running : .exited
@@ -439,6 +440,26 @@ func settingsOfEarlierPreviewsStillLoad(_ text: String, _ expected: SavedSetting
   #expect(try file.load() == expected)
   try file.save(expected)
   #expect(try file.load() == expected)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func theLastPointerWithTheButtonDownDecidesASnap() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  let area = session.displays[0].area
+  session.held = true
+  session.world.apps[mailApp.process]?.windows[11]?.frame.origin.x += 80
+  session.pointer = CGPoint(x: area.maxX - 1, y: area.midY)
+  session.sources.receive?(.app(mailApp.process))
+  await session.advance(ms(300))
+  session.held = false
+  session.pointer = CGPoint(x: area.midX, y: area.midY)
+  await session.advance(.seconds(1))
+  let frame = try #require(session.world.frame(11))
+  #expect(frame.minX >= area.midX && frame.height > area.height * 0.9)
+  await session.stop()
 }
 
 @MainActor

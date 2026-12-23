@@ -54,20 +54,28 @@ enum Desktop {
   /// Usable areas in the coordinates of Accessibility, which start at the top left.
   static func screens() -> [Display] {
     let top = NSScreen.screens.first?.frame.maxY ?? 0
-    let screens = NSScreen.screens.compactMap { screen -> (id: UInt32, area: CGRect)? in
+    let screens = NSScreen.screens.compactMap {
+      screen -> (id: UInt32, area: CGRect, bounds: CGRect)? in
       guard
         let number = screen.deviceDescription[.screenNumber] as? NSNumber
       else { return nil }
-      var area = screen.visibleFrame
+      var (area, bounds) = (screen.visibleFrame, screen.frame)
       area.origin.y = top - area.maxY
-      return (number.uint32Value, area)
+      bounds.origin.y = top - bounds.maxY
+      return (number.uint32Value, area, bounds)
     }
     let ids = identities.stable(
       screens.map { screen in
         let uuid = CGDisplayCreateUUIDFromDisplayID(screen.id)?.takeRetainedValue()
         return (screen.id, uuid.flatMap { CFUUIDCreateString(nil, $0) as String? })
       })
-    return zip(ids, screens).map { Display(id: $0, area: $1.area) }
+    return zip(ids, screens).map { Display(id: $0, area: $1.area, bounds: $1.bounds) }
+  }
+
+  /// In the same coordinates.
+  static func pointer() -> CGPoint {
+    let point = NSEvent.mouseLocation
+    return CGPoint(x: point.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - point.y)
   }
 }
 
