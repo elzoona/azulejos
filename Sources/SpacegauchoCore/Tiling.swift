@@ -1,0 +1,194 @@
+import CoreGraphics
+
+/// The tree of one display area with what is set beside it: Fullscreen Layout and the sizes windows
+/// refused. The tree stays as the user requested it, so turning these off returns to it.
+public struct Tiling: Equatable, Sendable {
+  public private(set) var tree: LayoutTree
+  /// Every tile covers the whole area.
+  public var isFullscreen = false
+  /// The smallest size each window has accepted so far. Clear it when the displays change: a size
+  /// measured on another display may be wrong here.
+  public var minimums: [Int: CGSize] = [:]
+  /// A resized temporary stack. It holds only while everything it was made from is unchanged.
+  private var adjusted: Adjusted?
+
+  private struct Adjusted: Equatable {
+    var requested: LayoutTree
+    var minimums: [Int: CGSize]
+    var room: Room
+    var shown: LayoutTree
+  }
+
+  public init(_ tree: LayoutTree = LayoutTree()) { self.tree = tree }
+
+  /// The tree on screen when Fullscreen Layout is off. It differs from the requested one while
+  /// minimum sizes do not fit that.
+  public func shown(in room: Room) -> LayoutTree {
+    if let adjusted, adjusted.requested == tree, adjusted.minimums == minimums,
+      adjusted.room == room
+    {
+      return adjusted.shown
+    }
+    return tree.fitted(to: minimums, in: room)
+  }
+
+  /// One frame per slot, in tree order.
+  public func frames(in room: Room) -> [TileFrame] {
+    isFullscreen
+      ? tree.slots.map { TileFrame(slot: $0, frame: room.bounds) }
+      : shown(in: room).frames(in: room)
+  }
+
+  /// See `LayoutTree.sync`. New tiles keep Fullscreen Layout on. It ends when no tile is left.
+  @discardableResult
+  public mutating func sync(
+    _ slots: [Int], beside focused: Int?, layout: TileLayout, in room: Room
+  ) -> Bool {
+    guard
+      tree.sync(slots, beside: focused, layout: layout, in: room, shown: shown(in: room))
+    else { return false }
+    let kept = Set(slots)
+    minimums = minimums.filter { kept.contains($0.key) }
+    if tree.isEmpty { isFullscreen = false }
+    return true
+  }
+
+  /// A window that kept a larger size than asked cannot be smaller. Returns whether this is news, so
+  /// the frames should be applied again. Each new round can reveal the minimum of another window
+  /// that had to shrink (#413, #492). The caller limits the rounds, at least one per tile.
+  public mutating func learn(
+    _ slot: Int, asked target: CGRect, got actual: CGRect, in room: Room
+  ) -> Bool {
+    guard !isFullscreen, tree.slots.contains(slot), Cell(target) != nil, Cell(actual) != nil else {
+      return false
+    }
+    let known = minimums[slot] ?? .zero
+    var size = known
+    let noise = CGFloat(LayoutTree.noise)
+    if actual.width > target.width + noise {
+      size.width = max(size.width, min(actual.width, room.bounds.width))
+    }
+    if actual.height > target.height + noise {
+      size.height = max(size.height, min(actual.height, room.bounds.height))
+    }
+    guard size != known else { return false }
+    minimums[slot] = size
+    return true
+  }
+
+  // MARK: Structure
+
+  public enum Move: Equatable, Sendable {
+    case swapped(with: Int)
+    /// The tile now spans the area on that side of the others.
+    case docked
+    /// Nothing lies that way here. `Navigation.landing` says where it goes on another display.
+    case edge
+    /// Fullscreen Layout is on, or the slot is not here.
+    case unavailable
+  }
+
+  /// Move a tile one step: past its neighbor, else across the outermost split, else off the area.
+  public mutating func move(_ slot: Int, toward direction: Direction, in room: Room) -> Move {
+    guard !isFullscreen, tree.slots.contains(slot) else { return .unavailable }
+    let shown = shown(in: room)
+    let tiles = shown.frames(in: room).map {
+      Navigation.Tile(slot: $0.slot, display: 0, frame: $0.frame)
+    }
+    if case .tile(let neighbor, _) = Navigation(displays: [], tiles: tiles)
+      .destination(from: slot, toward: direction)
+    {
+      tree.swap(slot, neighbor)
+      return .swapped(with: neighbor)
+    }
+    guard direction.axis != shown.axis else { return .edge }
+    var docked = tree
+    // While tiles are temporarily stacked this may only rebuild the requested tree. Then the user
+    // means to leave the display (#373).
+    guard docked.dock(slot, toward: direction), !docked.hasSameShape(as: tree) else { return .edge }
+    tree = docked
+    return .docked
+  }
+
+  @discardableResult
+  public mutating func nest(_ slot: Int, beside target: Int, toward direction: Direction) -> Bool {
+    !isFullscreen && tree.nest(slot, beside: target, toward: direction)
+  }
+
+  @discardableResult
+  public mutating func swap(_ first: Int, _ second: Int) -> Bool {
+    !isFullscreen && tree.swap(first, second)
+  }
+
+  /// Give a slot's place to another one, whose window may accept other sizes.
+  @discardableResult
+  public mutating func replace(_ slot: Int, with new: Int) -> Bool {
+    guard tree.replace(slot, with: new) else { return false }
+    minimums[slot] = nil
+    return true
+  }
+
+  /// Flip the outermost split. This leaves Fullscreen Layout, where it could not be seen.
+  public mutating func toggleAxis() {
+    isFullscreen = false
+    tree.toggleAxis()
+  }
+
+  // MARK: Sizes
+
+  @discardableResult
+  public mutating func resize(_ slot: Int, by points: Int, in room: Room) -> Bool {
+    size(in: room) { $0.resize(slot, by: points, in: room, minimums: $1) }
+  }
+
+  @discardableResult
+  public mutating func resize(_ slot: Int, axis: Axis, to points: Int, in room: Room) -> Bool {
+    size(in: room) { $0.resize(slot, axis: axis, to: points, in: room, minimums: $1) }
+  }
+
+  @discardableResult
+  public mutating func resize(_ slot: Int, to frame: CGRect, in room: Room) -> Bool {
+    size(in: room) { $0.resize(slot, to: frame, in: room, minimums: $1) }
+  }
+
+  @discardableResult
+  public mutating func balance(_ slot: Int, in room: Room) -> Bool {
+    size(in: room) { $0.balance(slot, in: room, minimums: $1) }
+  }
+
+  /// Sizes are changed on the tree the user sees. While that has a temporary stack the change is
+  /// kept beside the tree, or the stack would become permanent (#197).
+  private mutating func size(
+    in room: Room, _ change: (inout LayoutTree, [Int: CGSize]) -> Bool
+  ) -> Bool {
+    guard !isFullscreen else { return false }
+    var shown = shown(in: room)
+    guard change(&shown, minimums) else { return false }
+    if shown.hasSameShape(as: tree) {
+      tree = shown
+    } else {
+      adjusted = Adjusted(requested: tree, minimums: minimums, room: room, shown: shown)
+    }
+    return true
+  }
+}
+
+/// Minimum sizes belong to running windows and are learned again.
+extension Tiling: Codable {
+  private enum CodingKeys: String, CodingKey {
+    case tree
+    case isFullscreen = "fullscreen"
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    tree = try values.decode(LayoutTree.self, forKey: .tree)
+    isFullscreen = try values.decodeIfPresent(Bool.self, forKey: .isFullscreen) ?? false
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var values = encoder.container(keyedBy: CodingKeys.self)
+    try values.encode(tree, forKey: .tree)
+    if isFullscreen { try values.encode(true, forKey: .isFullscreen) }
+  }
+}
