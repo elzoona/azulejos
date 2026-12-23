@@ -189,7 +189,9 @@ public final class PassLease: Sendable {
 
 /// The pass lost its lease, or a window it was about to write can no longer be written. Windows it
 /// already moved keep their journal entries.
-public struct Superseded: Error {}
+public struct Superseded: Error {
+  public init() {}
+}
 
 /// Checks the lease before every move and remembers whether any move started.
 public final class LeasedBackend: WindowBackend {

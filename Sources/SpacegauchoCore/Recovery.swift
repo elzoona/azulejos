@@ -1,5 +1,6 @@
 import Foundation
 
+/// The first frames of one process launch's windows.
 public struct Session: Codable, Equatable, Sendable {
   public let process: ProcessIdentity
   public let originals: [WindowSample]
@@ -9,10 +10,70 @@ public struct Session: Codable, Equatable, Sendable {
   }
 }
 
+/// Everything that still has to be put back, grouped by process launch. A window ID is unique only
+/// among live windows, so the same ID may appear under two launches.
+public struct RecoveryRecord: Equatable, Sendable {
+  public private(set) var sessions: [Session]
+
+  public init(_ sessions: [Session] = []) { self.sessions = sessions }
+
+  public var isEmpty: Bool { sessions.isEmpty }
+  /// Saved windows of all processes.
+  public var count: Int { sessions.reduce(0) { $0 + $1.originals.count } }
+
+  /// A process without originals has no session.
+  public subscript(process: ProcessIdentity) -> [WindowSample] {
+    get { sessions.first { $0.process == process }?.originals ?? [] }
+    set {
+      let index = sessions.firstIndex { $0.process == process }
+      switch (index, newValue.isEmpty) {
+      case (let index?, true): sessions.remove(at: index)
+      case (let index?, false): sessions[index] = Session(process: process, originals: newValue)
+      case (nil, true): break
+      case (nil, false): sessions.append(Session(process: process, originals: newValue))
+      }
+    }
+  }
+
+  public var isValid: Bool {
+    Set(sessions.map(\.process)).count == sessions.count
+      && sessions.allSatisfy { session in
+        session.process.pid > 0 && !session.originals.isEmpty
+          && Set(session.originals.map(\.id)).count == session.originals.count
+          && session.originals.allSatisfy { $0.id != 0 && $0.frame.isUsable }
+      }
+  }
+}
+
+extension CGRect {
+  /// Finite, with a positive size. `width` and `height` would hide a negative size.
+  var isUsable: Bool {
+    origin.x.isFinite && origin.y.isFinite && size.width.isFinite && size.height.isFinite
+      && size.width > 0 && size.height > 0
+  }
+}
+
+/// Why the saved record cannot be used. Moves stay blocked and the file stays as it is.
+public enum RecoveryError: Error, Equatable {
+  /// Another copy holds the lock.
+  case inUse
+  /// The file or its folder could not be opened.
+  case unreadable
+  /// Not the expected JSON.
+  case damaged
+  /// Readable, but an entry cannot be right.
+  case invalid
+  case unknownVersion(Int)
+}
+
 public enum MoveError: Error {
   case pending, stale, failed, invalid
   /// Minimized, hidden, fullscreen or otherwise excluded. It has to be shown before it can move.
   case excluded
+  /// The original frame is on a display that is not connected.
+  case displayMissing
+  /// The app kept another size than the one it was given.
+  case refused
 }
 
 public protocol WindowBackend {
@@ -23,8 +84,20 @@ public protocol WindowBackend {
 }
 
 public protocol Journal {
-  func load() throws -> Session?
-  func save(_ session: Session?) throws
+  /// Empty if nothing was saved. Throws if there is something that cannot be read.
+  func load() throws -> RecoveryRecord
+  /// Replace the whole record. If this throws, the old or the new one is saved.
+  func save(_ record: RecoveryRecord) throws
+}
+
+/// Open the windows of exactly this launch, or throw.
+public typealias Connect = (ProcessIdentity) throws -> any WindowBackend
+
+/// A process with windows that were not put back, and the first reason. Their entries are kept.
+public struct Unrestored: Sendable {
+  public let process: ProcessIdentity
+  /// `MoveError.excluded` means that nothing else went wrong.
+  public let error: any Error
 }
 
 public enum Moves {
@@ -38,56 +111,47 @@ public enum Moves {
     try resize(frame.size)
   }
 
-  public static func apply(
-    _ plan: [Placement], process: ProcessIdentity, backend: WindowBackend, journal: Journal
-  ) throws {
-    guard try journal.load() == nil else { throw MoveError.pending }
-    guard !plan.isEmpty else { throw MoveError.invalid }
-    for item in plan {
-      guard try backend.exclusion(item.window.id) == nil,
-        try backend.frame(item.window.id) == item.window.frame
-      else { throw MoveError.stale }
-    }
-    let session = Session(process: process, originals: plan.map(\.window))
-    try journal.save(session)
-    do {
-      for item in plan {
-        guard try backend.exclusion(item.window.id) == nil else { throw MoveError.excluded }
-        try backend.move(item.window.id, to: item.target)
-        guard try backend.frame(item.window.id) == item.target else { throw MoveError.failed }
+  /// Put back every window that can be reached. A process that cannot be opened, or a window that
+  /// fails, keeps its entries and does not stop the others. Excluded windows are left alone.
+  ///
+  /// Throws only if the record on disk is not `record` or could not be updated. Repeating this is
+  /// safe: a window that is already back is confirmed without a write.
+  public static func restore(
+    _ record: RecoveryRecord, displays: [Display], connect: Connect, journal: Journal
+  ) throws -> [Unrestored] {
+    guard try journal.load() == record else { throw MoveError.stale }
+    var remaining = record
+    var unrestored: [Unrestored] = []
+    for session in record.sessions {
+      var failure: (any Error)?
+      var excluded = false
+      do {
+        let backend = try connect(session.process)
+        for window in session.originals {
+          do {
+            guard displays.contains(where: { $0.area.intersects(window.frame) }) else {
+              throw MoveError.displayMissing
+            }
+            try putBack(window, backend)
+            remaining[session.process].removeAll { $0.id == window.id }
+          } catch MoveError.excluded { excluded = true } catch { failure = failure ?? error }
+        }
+      } catch { failure = error }
+      if let error = failure ?? (excluded ? MoveError.excluded : nil) {
+        unrestored.append(Unrestored(process: session.process, error: error))
       }
-    } catch {
-      try? restore(session, backend: backend, journal: journal)
-      throw error
     }
+    if remaining != record { try journal.save(remaining) }
+    return unrestored
   }
 
-  /// Excluded windows are left alone and stay in the journal. `MoveError.excluded` means that they
-  /// are all that remains.
-  public static func restore(_ session: Session, backend: WindowBackend, journal: Journal) throws {
-    guard try journal.load() == session else { throw MoveError.stale }
-    var remaining: [WindowSample] = []
-    var firstFailure: Error?
-    var excluded = false
-    for window in session.originals {
-      do {
-        guard try backend.exclusion(window.id) == nil else {
-          excluded = true
-          remaining.append(window)
-          continue
-        }
-        if try backend.frame(window.id) != window.frame {
-          try backend.move(window.id, to: window.frame)
-        }
-        guard try backend.frame(window.id) == window.frame else { throw MoveError.failed }
-      } catch {
-        firstFailure = firstFailure ?? error
-        remaining.append(window)
-      }
-    }
-    try journal.save(
-      remaining.isEmpty ? nil : Session(process: session.process, originals: remaining))
-    if let firstFailure { throw firstFailure }
-    if excluded { throw MoveError.excluded }
+  /// Returns only once a read confirms the frame.
+  static func putBack(_ window: WindowSample, _ backend: any WindowBackend) throws {
+    guard try backend.exclusion(window.id) == nil else { throw MoveError.excluded }
+    guard try backend.frame(window.id) != window.frame else { return }
+    // Reading the frame takes time, and nothing may come between this check and the write.
+    guard try backend.exclusion(window.id) == nil else { throw MoveError.excluded }
+    try backend.move(window.id, to: window.frame)
+    guard try backend.frame(window.id) == window.frame else { throw MoveError.failed }
   }
 }

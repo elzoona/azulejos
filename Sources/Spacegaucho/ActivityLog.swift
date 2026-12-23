@@ -26,6 +26,7 @@ final class ActivityLog: ObservableObject {
     switch error {
     case let error as AccessError: detail = error.description
     case let error as MoveError: detail = "MoveError.\(error)"
+    case let error as RecoveryError: detail = "RecoveryError.\(error)"
     case let error as ObservationError: detail = "ObservationError.\(error)"
     default:
       let native = error as NSError

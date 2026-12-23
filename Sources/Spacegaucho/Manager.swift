@@ -23,7 +23,7 @@ final class Manager: ObservableObject {
   @Published var displays: [Display] = []
   @Published var message = "Choose an app and preview its windows."
   @Published var busy = false
-  @Published var pending: Session?
+  @Published var pending = RecoveryRecord()
   @Published var confirmed = false
   @Published var includeNew = false
   @Published private(set) var automatic = false
@@ -33,6 +33,7 @@ final class Manager: ObservableObject {
   private let sources: any ObservationSources
   private let held: @MainActor () -> Bool
   private let locked: @MainActor () -> Bool
+  private let presence: @MainActor (ProcessIdentity) -> Presence
   private let shortcuts: any ShortcutRegistration
   private var focusStep = 0
   @Published var blocked = false
@@ -59,7 +60,8 @@ final class Manager: ObservableObject {
     time: any LoopTime = SystemTime(),
     sources: any ObservationSources = SystemSources(),
     held: @escaping @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 },
-    locked: @escaping @MainActor () -> Bool = { SessionState.locked() }
+    locked: @escaping @MainActor () -> Bool = { SessionState.locked() },
+    presence: @escaping @MainActor (ProcessIdentity) -> Presence = { Presence($0) }
   ) {
     self.snapshot = snapshot
     self.connect = connect
@@ -68,6 +70,7 @@ final class Manager: ObservableObject {
     self.sources = sources
     self.held = held
     self.locked = locked
+    self.presence = presence
     self.shortcuts = shortcuts
     journal = FileJournal(directory: folder)
     settings = SettingsFile(directory: folder)
@@ -75,18 +78,34 @@ final class Manager: ObservableObject {
       try FileManager.default.createDirectory(
         at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
       lock = open(folder.appendingPathComponent("session.lock").path, O_CREAT | O_RDWR, 0o600)
-      guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw MoveError.pending }
+      guard lock >= 0 else { throw RecoveryError.unreadable }
+      guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw RecoveryError.inUse }
       pending = try journal.load()
       activity.record(
-        pending == nil ? "Preview started" : "Preview started with pending restoration")
-      if pending != nil { message = "A previous session needs restoration." }
+        pending.isEmpty ? "Preview started" : "Preview started with pending restoration")
+      if !pending.isEmpty { message = "A previous session needs restoration." }
     } catch {
       activity.failure("Open recovery session", error)
       blocked = true
-      message = "Cannot open recovery state. Check for a second copy or damaged session."
+      message = Self.explain(error)
     }
     if !blocked { loadSettings() }
     refreshApps()
+  }
+
+  /// What stops every move until it is resolved. The file is never changed in these cases.
+  static func explain(_ error: any Error) -> String {
+    switch error as? RecoveryError {
+    case .inUse: "Another copy of the preview is running. Quit it, then reopen this one."
+    case .unknownVersion(let version):
+      "The recovery file uses version \(version), which this copy does not know. Restore with the copy that wrote it. No windows will be moved."
+    case .damaged:
+      "The recovery file is damaged and was left unchanged. No windows will be moved."
+    case .invalid:
+      "The recovery file has entries that cannot be right. It was left unchanged and no windows will be moved."
+    case .unreadable, nil:
+      "Cannot open the recovery file or its folder. Check its permissions. No windows will be moved."
+    }
   }
 
   private func loadSettings() {
@@ -156,7 +175,7 @@ final class Manager: ObservableObject {
 
   @discardableResult
   func preview() -> Task<Void, Never>? {
-    guard !busy, pending == nil, !blocked else { return nil }
+    guard !busy, pending.isEmpty, !blocked else { return nil }
     confirmed = false
     includeNew = false
     chosen = []
@@ -219,7 +238,7 @@ final class Manager: ObservableObject {
 
   func tile() {
     let targets = plan
-    guard let process = selection, hasPreview, confirmed, !busy, !blocked, pending == nil,
+    guard let process = selection, hasPreview, confirmed, !busy, !blocked, pending.isEmpty,
       !targets.isEmpty, targets.count == chosen.count
     else { return }
     guard displays == screens(),
@@ -236,31 +255,64 @@ final class Manager: ObservableObject {
     restoreOnQuit = true
     hasPreview = false
     confirmed = false
+    let batch = MoveBatch(
+      targets.map { Move(process: process, window: $0.window, target: $0.target) },
+      displays: displays)
     let journal = journal
     let connect = connect
+    let lease = PassLease()
+    sources.start(process) { event in
+      switch event {
+      case .displays, .sleep, .locked: lease.revoke()
+      case .changed, .command, .wake, .unlocked, .notifications: break
+      }
+    }
     Task {
-      defer { finish() }
+      var interrupted = false
       do {
-        try await worker.run {
-          let backend = try connect(process, false)
-          try Moves.apply(targets, process: process, backend: backend, journal: journal)
+        let results = try await worker.run {
+          try batch.apply(connect: { try connect($0, false) }, journal: journal, lease: lease)
         }
-        activity.record("Tile once completed")
-        message = "Tiled. Restore before changing the layout."
+        // The change may be visible here before its event arrives.
+        guard batch.displays == screens() else { throw Superseded() }
+        let refused = results.filter(\.refused).count
+        activity.record(
+          "Tile once completed" + (refused == 0 ? "" : " · \(refused) kept another size"))
+        message =
+          refused == 0
+          ? "Tiled. Restore before changing the layout."
+          : "Tiled, but \(refused) window(s) kept another size and may overlap. Restore before changing the layout."
+      } catch is Superseded {
+        interrupted = true
+        activity.record("Tile once stopped — displays changed, sleep or lock", isError: true)
+        message = Self.interruption
       } catch {
         activity.failure("Tile once", target: target, error)
-        message = "Could not tile all windows. Preview again or try a different size."
+        message = "Could not tile all windows. Preview again."
       }
+      sources.stop()
       reload()
-      if pending == nil { chosen = [] }
+      if pending.isEmpty { chosen = [] }
+      // What it moved is restored with the displays as they are now.
+      restoreOrFinish(interrupted ? Self.interruption : nil)
     }
+  }
+
+  private static let interruption =
+    "Tiling stopped because the displays changed, or the Mac slept or was locked."
+
+  /// End an operation that may leave windows to restore. A quit restores them itself.
+  private func restoreOrFinish(_ reason: String?) {
+    guard let reason, !pending.isEmpty, !blocked, quitting == nil else { return finish() }
+    busy = false
+    restore(reason: reason)
   }
 
   private func reload() {
     do { pending = try journal.load() } catch {
       activity.failure("Reload recovery session", error)
       blocked = true
-      message = "Cannot read recovery state. No further changes will be made."
+      message = Self.explain(error)
     }
   }
 
@@ -272,41 +324,29 @@ final class Manager: ObservableObject {
   }
 
   func restore(reason: String = "") {
-    guard let session = pending, !busy, !blocked, restoreOnQuit || confirmed else { return }
+    guard !pending.isEmpty, !busy, !blocked, restoreOnQuit || confirmed else { return }
+    let record = pending
     let journal = journal
     let connect = connect
     restoreOnQuit = true
     let screens = screens()
-    let target = apps[session.process]
-    activity.record("Restore requested · \(session.originals.count) windows")
+    activity.record("Restore requested · \(record.count) windows")
     busy = true
     Task {
       defer { finish() }
       do {
-        try await worker.run {
-          guard
-            session.originals.allSatisfy({ sample in
-              screens.contains { $0.area.intersects(sample.frame) }
-            })
-          else { throw MoveError.invalid }
-          let backend = try connect(session.process, true)
-          try Moves.restore(session, backend: backend, journal: journal)
+        let unrestored = try await worker.run {
+          try Moves.restore(
+            record, displays: screens, connect: { try connect($0, true) }, journal: journal)
         }
-        activity.record("Original frames restored")
-        message =
-          reason.isEmpty ? "Original frames restored." : reason + " Original frames restored."
-      } catch MoveError.excluded {
-        activity.failure("Restore", target: target, MoveError.excluded)
-        message =
-          "Some windows are minimized, hidden or in fullscreen and were left alone. Their frames are saved. Show them, then restore."
-      } catch let error as AccessError where error.isPermissionLoss {
-        activity.failure("Restore", target: target, error)
-        message =
-          "Accessibility access is off. Original frames are saved. Allow access in System Settings, then restore."
+        for left in unrestored {
+          activity.failure("Restore", target: apps[left.process], left.error)
+        }
+        if unrestored.isEmpty { activity.record("Original frames restored") }
+        message = Self.outcome(unrestored.map(\.error), reason: reason)
       } catch {
-        activity.failure("Restore", target: target, error)
-        message =
-          "Restoration incomplete. Reconnect displays, show minimized, hidden and fullscreen windows, then retry."
+        activity.failure("Restore", error)
+        message = Self.incomplete
       }
       reload()
       chosen = []
@@ -314,26 +354,46 @@ final class Manager: ObservableObject {
     }
   }
 
-  func clearExited() {
-    guard let pending, !busy, !blocked else { return }
-    if let running = NSRunningApplication(processIdentifier: pending.process.pid) {
-      guard let identity = ProcessIdentity(running), identity != pending.process else {
-        message = "The original app is still running. Restore its windows first."
-        return
-      }
-    } else {
-      guard kill(pending.process.pid, 0) == -1 && errno == ESRCH else {
-        message = "Could not confirm that the app exited."
-        return
-      }
+  private static let incomplete =
+    "Restoration incomplete. Reconnect displays, show minimized, hidden and fullscreen windows, then retry."
+
+  private static func outcome(_ errors: [any Error], reason: String) -> String {
+    if errors.isEmpty {
+      return reason.isEmpty ? "Original frames restored." : reason + " Original frames restored."
     }
+    if errors.contains(where: { ($0 as? AccessError)?.isPermissionLoss == true }) {
+      return
+        "Accessibility access is off. Original frames are saved. Allow access in System Settings, then restore."
+    }
+    let excluded = errors.allSatisfy { if case MoveError.excluded = $0 { true } else { false } }
+    return excluded
+      ? "Some windows are minimized, hidden or in fullscreen and were left alone. Their frames are saved. Show them, then restore."
+      : incomplete
+  }
+
+  /// Drop the entries of processes that certainly exited. All others stay.
+  func clearExited() {
+    guard !pending.isEmpty, !busy, !blocked else { return }
+    let states = pending.sessions.map { ($0.process, presence($0.process)) }
+    guard states.contains(where: { $0.1 == .exited }) else {
+      message =
+        states.contains { $0.1 == .running }
+        ? "The original app is still running. Restore its windows first."
+        : "Could not confirm that the app exited."
+      return
+    }
+    var remaining = pending
+    for (process, state) in states where state == .exited { remaining[process] = [] }
     do {
-      try journal.save(nil)
-      self.pending = nil
+      try journal.save(remaining)
+      pending = remaining
       activity.record("Cleared recovery for an exited process")
-      message = "The original app exited. Its session was cleared."
-      reset()
+      if remaining.isEmpty { reset() }
       refreshApps()
+      message =
+        remaining.isEmpty
+        ? "The original app exited. Its session was cleared."
+        : "Cleared the apps that exited. \(remaining.count) window(s) of other apps still need restoration."
     } catch {
       activity.failure("Clear recovery", error)
       message = "Could not clear the session."
@@ -341,10 +401,26 @@ final class Manager: ObservableObject {
   }
 }
 
+/// Whether a process launch still exists. Its entries may be dropped only if it certainly does not.
+enum Presence: Sendable {
+  case running, exited, unknown
+
+  @MainActor
+  init(_ process: ProcessIdentity) {
+    if let app = NSRunningApplication(processIdentifier: process.pid) {
+      // Another launch can reuse the PID.
+      let identity = ProcessIdentity(app)
+      self = identity == nil || identity == process ? .running : .exited
+    } else {
+      self = kill(process.pid, 0) == -1 && errno == ESRCH ? .exited : .unknown
+    }
+  }
+}
+
 extension Manager {
   var canStart: Bool {
     let eligible = Set(tracker.slots.filter { $0.binding != nil }.map(\.id))
-    return selection != nil && !busy && !blocked && pending == nil && hasPreview && confirmed
+    return selection != nil && !busy && !blocked && pending.isEmpty && hasPreview && confirmed
       && includeNew && !eligible.isEmpty && eligible == chosen && plan.count == eligible.count
   }
 
@@ -456,11 +532,6 @@ extension Manager {
     reload()
     activity.record(reason)
     message = reason
-    if pending != nil && !blocked && quitting == nil {
-      busy = false
-      restore(reason: reason)
-    } else {
-      finish()
-    }
+    restoreOrFinish(reason)
   }
 }

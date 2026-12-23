@@ -256,9 +256,11 @@ final class ObservationLoop {
         backend = leased
         try lease.check()
         let evidence = connection.evidence
-        try next.reflow(
+        let results = try next.reflow(
           evidence, displays: displays, axis: request.axis, gap: request.gap, backend: leased,
           journal: journal, during: read)
+        // The layout cannot use minimum sizes yet, so tiles would overlap and be written forever.
+        if results.contains(where: \.refused) { return .ended(.failed, MoveError.refused) }
         var focusFailure: (any Error)?
         if request.direction != 0,
           let id = next.neighbor(of: evidence.focused, offset: request.direction)

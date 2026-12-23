@@ -45,10 +45,13 @@ public struct Automatic: Sendable {
   ///
   /// Nothing changes if this throws, except for `Superseded`. Then the identities and written frames
   /// are kept for `carry`, and the layout and plan are those of the last complete pass.
+  ///
+  /// Returns every window it wrote. A refused size is not an error here. The caller decides.
+  @discardableResult
   public mutating func reflow(
     _ evidence: Evidence, displays: [Display], axis: Axis, gap: CGFloat, backend: WindowBackend,
     journal: Journal, during read: ClosedRange<Duration>? = nil
-  ) throws {
+  ) throws -> [MoveResult] {
     guard !displays.isEmpty, tracker.slots.allSatisfy({ $0.process == process }) else {
       throw MoveError.invalid
     }
@@ -71,8 +74,8 @@ public struct Automatic: Sendable {
       next.vacated[slot.lastSeen.id] = intended[slot.id]
     }
     let prior = try journal.load()
-    guard prior == nil || prior?.process == process else { throw MoveError.pending }
-    let originals = next.originals(prior?.originals ?? [], after: changes, from: self)
+    guard prior.sessions.allSatisfy({ $0.process == process }) else { throw MoveError.pending }
+    let originals = next.originals(prior[process], after: changes, from: self)
     if !next.settling { next.vacated = [:] }
     var saved = originals
     var writes: [Placement] = []
@@ -88,18 +91,24 @@ public struct Automatic: Sendable {
       if !saved.contains(where: { $0.id == item.window.id }) { saved.append(item.window) }
       writes.append(item)
     }
-    if !saved.isEmpty && saved != prior?.originals {
-      try journal.save(Session(process: process, originals: saved))
-    }
+    var record = prior
+    record[process] = saved
+    if record != prior { try journal.save(record) }
+    var results: [MoveResult] = []
     do {
       for item in writes {
         guard Self.writable(item.window.id, backend) else { throw Superseded() }
         try backend.move(item.window.id, to: item.target)
-        guard try backend.frame(item.window.id) == item.target else {
+        let frame = try backend.frame(item.window.id)
+        if frame != item.target {
           // The user may have minimized it or made it fullscreen during the write.
-          throw Self.writable(item.window.id, backend) ? MoveError.failed : Superseded()
+          guard Self.writable(item.window.id, backend) else { throw Superseded() }
+          guard frame.origin == item.target.origin else { throw MoveError.failed }
         }
-        next.intended[item.slot] = item.target
+        next.intended[item.slot] = frame
+        results.append(
+          MoveResult(
+            move: Move(process: process, window: item.window, target: item.target), frame: frame))
       }
     } catch let error as Superseded {
       tracker = next.tracker
@@ -108,6 +117,7 @@ public struct Automatic: Sendable {
       throw error
     }
     self = next
+    return results
   }
 
   /// A window whose state cannot be read is not written. The next pass finds out why.

@@ -23,7 +23,7 @@ final class Stage: WindowBackend, Journal {
   var hidden = false
   var axis = Axis.columns
   var engine = Automatic(process: app)
-  private(set) var saved: Session?
+  private(set) var saved = RecoveryRecord()
   private(set) var writes: [UInt32] = []
   /// IDs that a different window took over after a close. The saved frame is still the old one.
   var reused: Set<UInt32> = []
@@ -67,7 +67,7 @@ final class Stage: WindowBackend, Journal {
     for tile in engine.plan {
       #expect(windows[tile.window.id]?.frame == tile.target, sourceLocation: sourceLocation)
     }
-    for entry in saved?.originals ?? [] where !reused.contains(entry.id) {
+    for entry in saved.originals where !reused.contains(entry.id) {
       guard let window = windows[entry.id] else { continue }
       #expect(
         entry.frame == window.home, "Window \(entry.id) lost its first original",
@@ -90,8 +90,8 @@ final class Stage: WindowBackend, Journal {
     windows[id]?.frame = frame
     writes.append(id)
   }
-  func load() throws -> Session? { saved }
-  func save(_ session: Session?) throws { saved = session }
+  func load() throws -> RecoveryRecord { saved }
+  func save(_ record: RecoveryRecord) throws { saved = record }
 }
 
 /// Holds after every pass, whatever happened: one slot per window, one tile per slot, no overlap,
@@ -265,7 +265,7 @@ private func reportedCaseReplay(_ replay: Case) throws {
 
   // Whatever was set aside, showing it again and restoring puts every open window back.
   stage.hidden = false
-  guard let session = stage.saved else { return }
+  let session = stage.saved
   try? Moves.restore(session, backend: stage, journal: stage)
   for entry in session.originals {
     guard let window = stage.windows[entry.id], !stage.reused.contains(entry.id) else { continue }

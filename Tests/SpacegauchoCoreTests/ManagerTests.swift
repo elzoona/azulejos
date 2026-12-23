@@ -52,17 +52,25 @@ private func observe(
   #expect(layout.focus == nil)
 }
 
-private func makePlan() throws -> [Placement] {
+private func makeBatch() throws -> MoveBatch {
   var tracker = WindowTracker()
   try observe(&tracker, windows)
   var layout = Layout()
   layout.update(tracker.slots, displays: [right], focused: nil)
   #expect(layout.plan(tracker.slots, displays: [right], axis: .rows, gap: 300).isEmpty)
-  return layout.plan(tracker.slots, displays: [right], axis: .rows, gap: 0)
+  let plan = layout.plan(tracker.slots, displays: [right], axis: .rows, gap: 0)
+  return MoveBatch(
+    plan.map { Move(process: key, window: $0.window, target: $0.target) }, displays: [left, right])
+}
+
+extension MoveBatch {
+  func apply(backend: WindowBackend, journal: Journal) throws {
+    _ = try apply(connect: { _ in backend }, journal: journal, lease: PassLease())
+  }
 }
 
 final class Fake: WindowBackend, Journal {
-  var saved: Session?
+  var saved = RecoveryRecord()
   var frames = Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0.frame) })
   var failSave = false
   var failMove: UInt32?
@@ -77,13 +85,32 @@ final class Fake: WindowBackend, Journal {
   func move(_ id: UInt32, to frame: CGRect) throws {
     moved.append(id)
     if id == failMove { throw MoveError.failed }
-    frames[id] = id == constrain ? frame.insetBy(dx: 1, dy: 0) : frame
+    frames[id] =
+      id == constrain
+      ? CGRect(x: frame.minX, y: frame.minY, width: frame.width - 1, height: frame.height) : frame
   }
-  func load() throws -> Session? { saved }
-  func save(_ session: Session?) throws {
+  func load() throws -> RecoveryRecord { saved }
+  func save(_ record: RecoveryRecord) throws {
     if failSave { throw MoveError.failed }
-    saved = session
+    saved = record
   }
+}
+
+extension Moves {
+  /// One backend for everything, every display connected. Throws the first reason, if any.
+  static func restore(
+    _ record: RecoveryRecord, backend: WindowBackend, journal: Journal
+  ) throws {
+    let everywhere = Display(id: 0, area: CGRect(x: -5000, y: -5000, width: 10000, height: 10000))
+    let unrestored = try restore(
+      record, displays: [everywhere], connect: { _ in backend }, journal: journal)
+    if let left = unrestored.first { throw left.error }
+  }
+}
+
+extension RecoveryRecord {
+  /// Entries of every process.
+  var originals: [WindowSample] { sessions.flatMap(\.originals) }
 }
 
 extension Automatic {
@@ -100,16 +127,16 @@ extension Automatic {
 
 @Test func staleOrUnsavedPlanNeverMoves() throws {
   let fake = Fake()
-  let plan = try makePlan()
-  #expect(plan.map { $0.target.minY } == [0, 300, 600])
+  let batch = try makeBatch()
+  #expect(batch.moves.map { $0.target.minY } == [0, 300, 600])
   fake.failSave = true
   #expect(throws: MoveError.failed) {
-    try Moves.apply(plan, process: key, backend: fake, journal: fake)
+    try batch.apply(backend: fake, journal: fake)
   }
   fake.failSave = false
   fake.frames[3] = .zero
   #expect(throws: MoveError.stale) {
-    try Moves.apply(plan, process: key, backend: fake, journal: fake)
+    try batch.apply(backend: fake, journal: fake)
   }
   #expect(fake.moves == 0)
 }
@@ -117,21 +144,21 @@ extension Automatic {
 @Test func partialFailureRestoresEarlierMoves() throws {
   let fake = Fake()
   fake.failMove = 2
-  let plan = try makePlan()
+  let batch = try makeBatch()
   #expect(throws: MoveError.failed) {
-    try Moves.apply(plan, process: key, backend: fake, journal: fake)
+    try batch.apply(backend: fake, journal: fake)
   }
   #expect(fake.frames == Fake().frames)
-  #expect(fake.saved == nil)
+  #expect(fake.saved.isEmpty)
 }
 
 @Test func restoreRetainsOnlyUnconfirmedEntriesAndSurvivesWriteFailure() throws {
   let fake = Fake()
-  try Moves.apply(makePlan(), process: key, backend: fake, journal: fake)
-  let session = try #require(fake.saved)
+  try makeBatch().apply(backend: fake, journal: fake)
+  let session = fake.saved
   fake.failMove = 2
   #expect(throws: MoveError.failed) { try Moves.restore(session, backend: fake, journal: fake) }
-  let remaining = try #require(fake.saved)
+  let remaining = fake.saved
   #expect(remaining.originals == [windows[1]])
   fake.failMove = nil
   fake.failSave = true
@@ -139,7 +166,7 @@ extension Automatic {
   #expect(fake.saved == remaining)
   fake.failSave = false
   try Moves.restore(remaining, backend: fake, journal: fake)
-  #expect(fake.saved == nil)
+  #expect(fake.saved.isEmpty)
 }
 
 @Test func relaunchReadsPrivateJournalAndRefusesCorruption() throws {
@@ -147,21 +174,21 @@ extension Automatic {
   try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
   defer { try? FileManager.default.removeItem(at: dir) }
   let fake = Fake()
-  try Moves.apply(makePlan(), process: key, backend: fake, journal: FileJournal(directory: dir))
+  try makeBatch().apply(backend: fake, journal: FileJournal(directory: dir))
   let file = dir.appendingPathComponent("restore.json")
   let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
   #expect(attributes[.posixPermissions] as? Int == 0o600)
   let journal = FileJournal(directory: dir)
-  let saved = try #require(try journal.load())
+  let saved = try journal.load()
   #expect(saved.originals == windows)
   #expect(throws: MoveError.pending) {
-    try Moves.apply(makePlan(), process: key, backend: fake, journal: journal)
+    try makeBatch().apply(backend: fake, journal: journal)
   }
   try Moves.restore(saved, backend: fake, journal: journal)
   #expect(fake.frames == Fake().frames)
-  #expect(try journal.load() == nil)
+  #expect(try journal.load().isEmpty)
   try Data("bad".utf8).write(to: file)
-  #expect(throws: DecodingError.self) { try journal.load() }
+  #expect(throws: RecoveryError.damaged) { try journal.load() }
 }
 
 @Test func automaticReflowsNewWindowsAndRestoresFirstFrames() throws {
@@ -190,7 +217,7 @@ extension Automatic {
   try tick([1, 2], .rows)
   #expect(engine.tracker.slots.count == 2)
   #expect(engine.plan[1].target.height == right.area.height - 16)
-  let saved = try #require(fake.saved)
+  let saved = fake.saved
   #expect(saved.originals == windows)
   try Moves.restore(saved, backend: fake, journal: fake)
   #expect(fake.frames == Fake().frames)
@@ -211,7 +238,7 @@ extension Automatic {
     windows: [WindowSample(id: 9, frame: target)], focused: 9, displays: [right], axis: .rows,
     gap: 4, backend: fake, journal: fake)
   #expect(engine.plan.first?.slot == 1)
-  let saved = try #require(fake.saved)
+  let saved = fake.saved
   #expect(saved.originals == [WindowSample(id: 9, frame: windows[1].frame)])
   try Moves.restore(saved, backend: fake, journal: fake)
   #expect(fake.frames[9] == windows[1].frame)
@@ -237,8 +264,20 @@ extension Automatic {
   #expect(engine.tracker.revision == 1)
 }
 
-@Test(arguments: [false, true])
-func failedReflowCommitsNothingAndRetryRestoresOnlyOutstandingWindows(readbackOnly: Bool) throws {
+/// The engine reports a refused size. Whether the session goes on is up to the host.
+@Test func reflowReportsARefusedSize() throws {
+  let fake = Fake()
+  var engine = Automatic(process: key)
+  fake.constrain = 2
+  let results = try engine.reflow(
+    .complete(windows: windows, focused: 2, allowsTabReplacement: true),
+    displays: [left, right], axis: .columns, gap: 8, backend: fake, journal: fake)
+  #expect(results.map(\.refused) == [false, true, false])
+  #expect(results.map(\.frame) == [fake.frames[1], fake.frames[2], fake.frames[3]])
+  #expect(engine.tracker.revision == 1)
+}
+
+@Test func failedReflowCommitsNothingAndRetryRestoresOnlyOutstandingWindows() throws {
   let fake = Fake()
   var engine = Automatic(process: key)
   func tick(_ ids: [UInt32]) throws {
@@ -251,21 +290,20 @@ func failedReflowCommitsNothingAndRetryRestoresOnlyOutstandingWindows(readbackOn
   let committed = engine
   fake.moved = []
   // Admitting window 3 resizes 2, then fails on the second write.
-  if readbackOnly { fake.constrain = 3 } else { fake.failMove = 3 }
+  fake.failMove = 3
   #expect(throws: MoveError.failed) { try tick([1, 2, 3]) }
   #expect(fake.moved == [2, 3])
   #expect(engine.tracker.revision == committed.tracker.revision)
   #expect(engine.tracker.slots == committed.tracker.slots)
   #expect(engine.plan == committed.plan)
   #expect(engine.layout.order == committed.layout.order)
-  let session = try #require(fake.saved)
-  #expect(session == Session(process: key, originals: windows))
+  let session = fake.saved
+  #expect(session == RecoveryRecord([Session(process: key, originals: windows)]))
 
-  fake.constrain = nil
   fake.failMove = 2
   #expect(throws: MoveError.failed) { try Moves.restore(session, backend: fake, journal: fake) }
-  let outstanding = try #require(fake.saved)
-  #expect(outstanding == Session(process: key, originals: [windows[1]]))
+  let outstanding = fake.saved
+  #expect(outstanding == RecoveryRecord([Session(process: key, originals: [windows[1]])]))
   #expect(fake.frames[1] == windows[0].frame)
   #expect(fake.frames[3] == windows[2].frame)
 
@@ -274,7 +312,7 @@ func failedReflowCommitsNothingAndRetryRestoresOnlyOutstandingWindows(readbackOn
   try Moves.restore(outstanding, backend: fake, journal: fake)
   #expect(fake.moved == [2])
   #expect(fake.frames == Fake().frames)
-  #expect(fake.saved == nil)
+  #expect(fake.saved.isEmpty)
 }
 
 @MainActor
@@ -306,12 +344,12 @@ func managerCleansUpFailedReflowAndRetriesOnlyOutstandingWindows() async throws 
   #expect(manager.busy)
   #expect(manager.tracker.revision == revision)
   #expect(manager.tracker.slots == slots)
-  #expect(manager.pending == Session(process: key, originals: windows))
+  #expect(manager.pending == RecoveryRecord([Session(process: key, originals: windows)]))
   #expect(try session.journal.load() == manager.pending)
   fake.failMove = 2
   await session.releaseAndFinish()
 
-  let outstanding = Session(process: key, originals: [windows[1]])
+  let outstanding = RecoveryRecord([Session(process: key, originals: [windows[1]])])
   #expect(!manager.busy)
   #expect(manager.pending == outstanding)
   #expect(try session.journal.load() == outstanding)
@@ -324,8 +362,8 @@ func managerCleansUpFailedReflowAndRetriesOnlyOutstandingWindows() async throws 
   await session.releaseAndFinish()
   #expect(fake.moved == [2])
   #expect(fake.frames == Fake().frames)
-  #expect(manager.pending == nil)
-  #expect(try session.journal.load() == nil)
+  #expect(manager.pending.isEmpty)
+  #expect(try session.journal.load().isEmpty)
   #expect(!worker.usedMainThread)
 }
 

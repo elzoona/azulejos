@@ -25,8 +25,8 @@ extension AutomaticSession {
     try #require(await worker.reached() == .restore)
     await releaseAndFinish()
     #expect(worker.fake.frames == originals)
-    #expect(manager.pending == nil)
-    #expect(try journal.load() == nil)
+    #expect(manager.pending.isEmpty)
+    #expect(try journal.load().isEmpty)
     #expect(!worker.overlapped)
     #expect(!worker.usedMainThread)
   }
@@ -85,7 +85,7 @@ func resultAfterADisplayChangeNeverWrites() async throws {
   worker.release()
   #expect(await session.time.idle() == ms(500))
   #expect(worker.fake.moves == 0)
-  #expect(try session.journal.load() == nil)
+  #expect(try session.journal.load().isEmpty)
   #expect(session.manager.tracker.revision == revision)
 
   session.time.advance(by: ms(500))
@@ -98,7 +98,7 @@ func resultAfterADisplayChangeNeverWrites() async throws {
   session.keys.action?(.stop)
   try #require(await worker.reached() == .restore)
   await session.releaseAndFinish()
-  #expect(session.manager.pending == nil)
+  #expect(session.manager.pending.isEmpty)
   #expect(worker.fake.frames[1] == originals[2])
 }
 
@@ -123,7 +123,7 @@ func passThatGoesStaleBetweenWritesStopsAndStaysRecoverable(_ event: Observation
   #expect(worker.fake.moved == [1, 2])
   #expect(session.manager.tracker.revision == revision)
   #expect(session.manager.automatic)
-  let saved = try #require(try session.journal.load())
+  let saved = try session.journal.load()
   #expect(saved.originals == all.map { WindowSample(id: $0, frame: originals[$0]!) })
 
   // The next pass finishes the job without replacing the first originals.
@@ -216,7 +216,7 @@ func sleepWithAPassInFlightStopsItBeforeItsFirstWrite() async throws {
   session.keys.action?(.stop)
   await withCheckedContinuation { done in session.manager.quitting = { done.resume() } }
   #expect(worker.fake.moves == 0)
-  #expect(session.manager.pending == nil)
+  #expect(session.manager.pending.isEmpty)
 }
 
 @MainActor
@@ -248,7 +248,7 @@ func permissionLossEndsTheSessionAndKeepsOriginals(_ loss: PermissionLoss) async
   defer { session.remove() }
   let manager = session.manager
   try await session.tileOnce(worker)
-  let saved = try #require(try session.journal.load())
+  let saved = try session.journal.load()
   let disabled = #expect(throws: AccessError.self) {
     try AccessError.check(.apiDisabled, "Test", writing: loss == .writeDisabled)
   }
@@ -295,7 +295,7 @@ func failedReadbackAfterAMoveEndsTheSessionWithoutARetry() async throws {
   #expect(session.keys.action == nil)
   #expect(session.manager.message.contains("window size constraints"))
   #expect(!session.manager.activity.transcript.contains("Automatic snapshot"))
-  #expect(session.manager.pending?.originals.map(\.id) == all)
+  #expect(session.manager.pending.originals.map(\.id) == all)
   await session.releaseAndFinish()
   #expect(worker.fake.frames == originals)
 }
@@ -452,7 +452,7 @@ func applicationExitEndsTheSession() async throws {
   #expect(session.manager.message == "The selected app exited.")
   #expect(session.keys.action == nil)
   await session.releaseAndFinish()
-  #expect(session.manager.pending?.originals.map(\.id) == all)
+  #expect(session.manager.pending.originals.map(\.id) == all)
 }
 
 // MARK: Event thread

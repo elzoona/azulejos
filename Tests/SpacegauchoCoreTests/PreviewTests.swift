@@ -11,11 +11,13 @@ import os
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: folder) }
   let journal = FileJournal(directory: folder)
-  let session = Session(
-    process: ProcessIdentity(pid: 42, launchedAt: 100),
-    originals: [
-      WindowSample(id: 1, frame: CGRect(x: 0, y: 0, width: 600, height: 400))
-    ])
+  let session = RecoveryRecord([
+    Session(
+      process: ProcessIdentity(pid: 42, launchedAt: 100),
+      originals: [
+        WindowSample(id: 1, frame: CGRect(x: 0, y: 0, width: 600, height: 400))
+      ])
+  ])
   do {
     let manager = Manager(folder: folder)
     #expect(!manager.blocked)
@@ -27,7 +29,7 @@ import os
     manager.confirmed = true
     manager.tile()
     #expect(!manager.busy)
-    #expect(try journal.load() == nil)
+    #expect(try journal.load().isEmpty)
     try journal.save(session)
     let duplicate = Manager(folder: folder)
     #expect(duplicate.blocked)
@@ -98,7 +100,7 @@ final class FakeKeys: ShortcutRegistration {
   }
   #expect(!manager.busy)
   #expect(!manager.automatic)
-  #expect(manager.pending == nil)
+  #expect(manager.pending.isEmpty)
   #expect(Set(Shortcut.allCases.map(\.key)).count == Shortcut.allCases.count)
 }
 
@@ -342,7 +344,7 @@ func stopDuringTickReleasesShortcutsThenRestoresAfterTheWorkerFinishes() async t
   try #require(await worker.reached() == .tick)
   worker.release()
   try #require(await worker.reached() == .move(2))
-  let saved = try #require(try session.journal.load())
+  let saved = try session.journal.load()
   #expect(saved.originals.map(\.id) == [1, 2, 3])
 
   session.keys.action?(.stop)
@@ -361,8 +363,8 @@ func stopDuringTickReleasesShortcutsThenRestoresAfterTheWorkerFinishes() async t
   await session.releaseAndFinish()
   #expect(worker.steps == [.tick, .move(2), .restore])
   #expect(worker.fake.frames == Fake().frames)
-  #expect(manager.pending == nil)
-  #expect(try session.journal.load() == nil)
+  #expect(manager.pending.isEmpty)
+  #expect(try session.journal.load().isEmpty)
   #expect(!manager.busy)
   #expect(!worker.usedMainThread)
 }
@@ -408,13 +410,13 @@ func quitDuringTickRepliesOnceAfterRestoration(_ scenario: QuitCase) async throw
   let original = Fake().frames
   if scenario == .failedRestore {
     // Quitting proceeds, but the next launch still knows which window is displaced.
-    let left = try #require(try session.journal.load())
+    let left = try session.journal.load()
     #expect(left.originals == [WindowSample(id: 1, frame: try #require(original[1]))])
     #expect(worker.fake.frames[2] == original[2])
     #expect(worker.fake.frames[3] == original[3])
   } else {
     #expect(worker.fake.frames == original)
-    #expect(try session.journal.load() == nil)
+    #expect(try session.journal.load().isEmpty)
     #expect(delegate.applicationShouldTerminate(.shared) == .terminateNow)
   }
 }

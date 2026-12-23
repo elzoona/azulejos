@@ -1,42 +1,91 @@
 import Foundation
 
+/// One private JSON file. A reader sees the previous record or the next one, never a mixture.
 public struct FileJournal: Journal, Sendable {
-  private let file: URL
-  public init(directory: URL) {
-    file = directory.appendingPathComponent("restore.json")
-  }
+  /// Everything in a save that the disk can refuse.
+  enum Step: CaseIterable, Sendable { case create, write, replace, remove, commit }
 
-  public func load() throws -> Session? {
-    do {
-      let session = try JSONDecoder().decode(Session.self, from: Data(contentsOf: file))
-      guard session.process.pid > 0, !session.originals.isEmpty,
-        Set(session.originals.map(\.id)).count == session.originals.count,
-        session.originals.allSatisfy({
-          $0.id != 0 && $0.frame.size.width > 0 && $0.frame.size.height > 0
-        })
-      else { throw MoveError.invalid }
-      return session
-    } catch CocoaError.fileReadNoSuchFile { return nil }
-  }
+  private struct Contents: Codable {
+    static let current = 2
+    var version = current
+    let processes: [Session]
 
-  public func save(_ session: Session?) throws {
-    let directory = file.deletingLastPathComponent()
-    let fd = open(directory.path, O_RDONLY | O_DIRECTORY)
-    guard fd >= 0 else { throw MoveError.failed }
-    defer { close(fd) }
-    if let session {
-      let temporary = directory.appendingPathComponent(UUID().uuidString)
-      let raw = open(temporary.path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
-      guard raw >= 0 else { throw MoveError.failed }
-      defer { unlink(temporary.path) }
-      let handle = FileHandle(fileDescriptor: raw, closeOnDealloc: true)
-      try handle.write(contentsOf: JSONEncoder().encode(session))
-      try handle.synchronize()
-      try handle.close()
-      guard rename(temporary.path, file.path) == 0 else { throw MoveError.failed }
-    } else {
-      try FileManager.default.removeItem(at: file)
+    init(_ record: RecoveryRecord) { processes = record.sessions }
+
+    init(from decoder: Decoder) throws {
+      let keys = try decoder.container(keyedBy: CodingKeys.self)
+      guard keys.contains(.version) else {
+        // The first format was a single process without a version.
+        processes = [try Session(from: decoder)]
+        return
+      }
+      version = try keys.decode(Int.self, forKey: .version)
+      // Read nothing else, because another version can mean anything by it.
+      guard version == Self.current else { throw RecoveryError.unknownVersion(version) }
+      processes = try keys.decode([Session].self, forKey: .processes)
     }
-    guard fsync(fd) == 0 else { throw MoveError.failed }
+  }
+
+  private let directory: URL
+  private let file: URL
+  /// Lets tests fail each step.
+  private let before: @Sendable (Step) throws -> Void
+
+  public init(directory: URL) { self.init(directory: directory, before: { _ in }) }
+
+  init(directory: URL, before: @escaping @Sendable (Step) throws -> Void) {
+    self.directory = directory
+    file = directory.appendingPathComponent("restore.json")
+    self.before = before
+  }
+
+  public func load() throws -> RecoveryRecord {
+    let data: Data
+    do { data = try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile {
+      return RecoveryRecord()
+    } catch { throw RecoveryError.unreadable }
+    let record: RecoveryRecord
+    do {
+      record = RecoveryRecord(try JSONDecoder().decode(Contents.self, from: data).processes)
+    } catch let error as RecoveryError { throw error } catch { throw RecoveryError.damaged }
+    // Nothing is saved without a window, so an empty record has lost something.
+    guard record.isValid, !record.isEmpty else { throw RecoveryError.invalid }
+    return record
+  }
+
+  public func save(_ record: RecoveryRecord) throws {
+    guard record.isValid else { throw RecoveryError.invalid }
+    // Never replace a file that this version cannot read.
+    let saved = try load()
+    let folder = open(directory.path, O_RDONLY | O_DIRECTORY)
+    guard folder >= 0 else { throw Self.failure() }
+    defer { close(folder) }
+    if !record.isEmpty {
+      try replace(with: JSONEncoder().encode(Contents(record)))
+    } else if !saved.isEmpty {
+      try before(.remove)
+      guard unlink(file.path) == 0 else { throw Self.failure() }
+    }
+    try before(.commit)
+    guard fsync(folder) == 0 else { throw Self.failure() }
+  }
+
+  private func replace(with data: Data) throws {
+    let temporary = directory.appendingPathComponent(UUID().uuidString)
+    try before(.create)
+    let raw = open(temporary.path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
+    guard raw >= 0 else { throw Self.failure() }
+    defer { unlink(temporary.path) }
+    let handle = FileHandle(fileDescriptor: raw, closeOnDealloc: true)
+    try before(.write)
+    try handle.write(contentsOf: data)
+    try handle.synchronize()
+    try handle.close()
+    try before(.replace)
+    guard rename(temporary.path, file.path) == 0 else { throw Self.failure() }
+  }
+
+  private static func failure() -> POSIXError {
+    POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
   }
 }

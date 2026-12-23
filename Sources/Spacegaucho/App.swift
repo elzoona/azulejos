@@ -56,7 +56,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    guard manager.busy || (manager.pending != nil && manager.restoreOnQuit && !manager.blocked)
+    guard manager.busy || (!manager.pending.isEmpty && manager.restoreOnQuit && !manager.blocked)
     else { return .terminateNow }
     manager.stopAutomatic()
     if manager.busy {
@@ -68,7 +68,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
   }
 
   private func restoreAndQuit() {
-    guard manager.pending != nil, manager.restoreOnQuit, !manager.blocked else {
+    guard !manager.pending.isEmpty, manager.restoreOnQuit, !manager.blocked else {
       reply(true)
       return
     }
@@ -85,7 +85,7 @@ struct Preferences: View {
         ForEach(Axis.allCases, id: \.self) { Text($0.rawValue) }
       }.pickerStyle(.segmented)
       Stepper("Gap \(Int(model.gap)) pt", value: $model.gap, in: SavedSettings.gaps, step: 2)
-    }.disabled(!model.automatic && (model.busy || model.pending != nil))
+    }.disabled(!model.automatic && (model.busy || !model.pending.isEmpty))
   }
 }
 
@@ -123,7 +123,7 @@ struct Panel: View {
         }
         Button("Refresh apps") { model.refreshApps() }
         Button("Preview") { model.preview() }.keyboardShortcut("p")
-      }.disabled(model.busy || model.pending != nil || model.blocked)
+      }.disabled(model.busy || !model.pending.isEmpty || model.blocked)
       Preferences(model: model)
       Diagram(model: model).frame(height: 132)
       Text(model.message).font(.callout).foregroundStyle(.secondary)
@@ -136,8 +136,8 @@ struct Panel: View {
           Button("Stop and restore") { model.stopAutomatic() }.buttonStyle(.borderedProminent)
         }
         Spacer()
-      } else if let pending = model.pending {
-        Text("\(pending.originals.count) window(s) saved for restoration").font(.headline)
+      } else if !model.pending.isEmpty {
+        Text("\(model.pending.count) window(s) saved for restoration").font(.headline)
         Spacer()
         HStack {
           if !model.restoreOnQuit {
@@ -195,7 +195,7 @@ struct Panel: View {
       }
     }.padding(22).frame(minWidth: 600, minHeight: 530)
       .onDisappear { dismissWindow(id: "activity") }
-      .onAppear { if !model.blocked && model.pending == nil { model.preview() } }
+      .onAppear { if !model.blocked && model.pending.isEmpty { model.preview() } }
   }
 
   func summary(_ frame: CGRect) -> String {

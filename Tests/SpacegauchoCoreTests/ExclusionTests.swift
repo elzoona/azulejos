@@ -158,7 +158,7 @@ func excludedSlotLastsAsLongAsItsWindow(_ reason: Exclusion) throws {
   // An engine for the old launch refuses slots and journals of the new one.
   let fake = Fake()
   var engine = Automatic(process: relaunched)
-  fake.saved = Session(process: key, originals: [sample(1)])
+  fake.saved = RecoveryRecord([Session(process: key, originals: [sample(1)])])
   #expect(throws: MoveError.pending) {
     try engine.reflow(
       windows: [WindowSample(id: 1, frame: originals[1]!)], focused: 1, displays: [area],
@@ -202,7 +202,7 @@ func excludedSlotLastsAsLongAsItsWindow(_ reason: Exclusion) throws {
   try pass()
   #expect(fake.frames == full)
   #expect(fake.saved == saved)
-  #expect(saved?.originals.map(\.frame) == all.map { originals[$0]! })
+  #expect(saved.originals.map(\.frame) == all.map { originals[$0]! })
 }
 
 // MARK: Restore and one-time moves
@@ -211,15 +211,16 @@ func excludedSlotLastsAsLongAsItsWindow(_ reason: Exclusion) throws {
   let fake = Fake()
   let tiled = CGRect(x: 0, y: 0, width: 100, height: 100)
   for id in all { fake.frames[id] = tiled }
-  let session = Session(
-    process: key, originals: all.map { WindowSample(id: $0, frame: originals[$0]!) })
+  let session = RecoveryRecord([
+    Session(process: key, originals: all.map { WindowSample(id: $0, frame: originals[$0]!) })
+  ])
   fake.saved = session
   fake.excluded = [1: .minimized, 3: .fullscreen]
   #expect(throws: MoveError.excluded) {
     try Moves.restore(session, backend: fake, journal: fake)
   }
   #expect(fake.moved == [2])
-  let left = try #require(fake.saved)
+  let left = fake.saved
   #expect(left.originals.map(\.id) == [1, 3])
 
   // A real failure is reported first, and still leaves the excluded window alone.
@@ -233,7 +234,7 @@ func excludedSlotLastsAsLongAsItsWindow(_ reason: Exclusion) throws {
   fake.failMove = nil
   try Moves.restore(left, backend: fake, journal: fake)
   #expect(fake.frames == originals)
-  #expect(fake.saved == nil)
+  #expect(fake.saved.isEmpty)
 }
 
 /// Excludes a window as soon as another one has been written.
@@ -246,8 +247,8 @@ private final class Changing: WindowBackend, Journal {
     try fake.move(id, to: frame)
     if let trigger, trigger.after == id { fake.excluded[trigger.exclude] = .minimized }
   }
-  func load() throws -> Session? { try fake.load() }
-  func save(_ session: Session?) throws { try fake.save(session) }
+  func load() throws -> RecoveryRecord { try fake.load() }
+  func save(_ record: RecoveryRecord) throws { try fake.save(record) }
 }
 
 @Test func tileOnceStopsAndRollsBackWhenAWindowIsMinimized() throws {
@@ -260,19 +261,23 @@ private final class Changing: WindowBackend, Journal {
   layout.update(tracker.slots, displays: [area], focused: 1)
   let plan = layout.plan(tracker.slots, displays: [area], axis: .columns, gap: 0)
   #expect(plan.count == 3)
+  let left = Display(id: 1, area: CGRect(x: -1000, y: 24, width: 1000, height: 800))
+  let batch = MoveBatch(
+    plan.map { Move(process: key, window: $0.window, target: $0.target) }, displays: [left, area])
   backend.fake.excluded = [3: .modal]
   #expect(throws: MoveError.stale) {
-    try Moves.apply(plan, process: key, backend: backend, journal: backend)
+    try batch.apply(backend: backend, journal: backend)
   }
   #expect(backend.fake.moves == 0)
   backend.fake.excluded = [:]
   backend.trigger = (after: 1, exclude: 2)
   #expect(throws: MoveError.excluded) {
-    try Moves.apply(plan, process: key, backend: backend, journal: backend)
+    try batch.apply(backend: backend, journal: backend)
   }
   #expect(backend.fake.moved == [1, 1])
   #expect(backend.fake.frames == originals)
-  #expect(backend.fake.saved?.originals.map(\.id) == [2])
+  // The minimized window was never written, so there is nothing to restore later.
+  #expect(backend.fake.saved.isEmpty)
 }
 
 // MARK: Automatic sessions
@@ -337,7 +342,7 @@ func stopLeavesAMinimizedWindowAloneAndItsFrameSaved() async throws {
   await session.releaseAndFinish()
   #expect(worker.fake.moved == [1, 3])
   #expect(worker.fake.frames[2] == tiled[2])
-  #expect(session.manager.pending?.originals == [WindowSample(id: 2, frame: originals[2]!)])
+  #expect(session.manager.pending.originals == [WindowSample(id: 2, frame: originals[2]!)])
   #expect(session.manager.message.contains("minimized, hidden or in fullscreen"))
   worker.fake.excluded = [:]
   session.manager.restore()
@@ -511,7 +516,7 @@ func tabSelectedWhileLockedKeepsItsSlotAndOriginal() async throws {
   try await session.pass(worker)
   #expect(session.manager.tracker.slots.map { $0.binding?.id } == [1, 9, 3])
   #expect(worker.fake.moved == all)
-  let saved = try #require(try session.journal.load())
+  let saved = try session.journal.load()
   #expect(saved.originals[1] == WindowSample(id: 9, frame: originals[2]!))
   session.keys.action?(.stop)
   try #require(await worker.reached() == .restore)
@@ -583,7 +588,7 @@ func tabSwitchAfterADiscardedPassKeepsSlotAndFirstOriginal(_ scenario: StaleCase
   let slots = session.manager.tracker.slots
   #expect(slots.map(\.id) == [1, 2, 3])
   #expect(slots.map { $0.binding?.id } == (scenario == .newWindow ? [1, 3, 9] : [1, 9, 3]))
-  let saved = try #require(try session.journal.load())
+  let saved = try session.journal.load()
   #expect(saved.originals.count == 3)
   #expect(saved.originals.first { $0.id == 9 }?.frame == originals[2])
 
@@ -592,5 +597,5 @@ func tabSwitchAfterADiscardedPassKeepsSlotAndFirstOriginal(_ scenario: StaleCase
   try #require(await worker.reached() == .restore)
   await session.releaseAndFinish()
   #expect(worker.fake.frames == [1: originals[1]!, 9: originals[2]!, 3: originals[3]!])
-  #expect(session.manager.pending == nil)
+  #expect(session.manager.pending.isEmpty)
 }
