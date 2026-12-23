@@ -203,7 +203,7 @@ The owner settled these on 2026-12-22.
 
 On 2026-12-23:
 
-- **Workspaces:** each display has one fixed workspace. An option offers shared workspaces that span all displays and switch together, like virtual desktops in GNOME. Commands are the same in both modes. Windows never change display on their own. Numbered workspaces are deferred and may never be needed. This replaces the choice of 2026-12-22.
+- **Workspaces:** each display has one fixed workspace. Workspaces that span all displays are macOS Spaces with "Displays have separate Spaces" turned off, so the app has no mode of its own. Windows never change display on their own. Numbered workspaces are deferred and may never be needed. This replaces the choice of 2026-12-22.
 - **Shortcuts:** all can be changed. The defaults are based on [Rectangle](design.md#shortcuts).
 - **Focus:** it goes with a window that is sent to another display. The pointer stays.
 - **Kept for 1.0:** pinned windows, remembered window positions, keyboards other than US and Mission Control. Trackpad swipes switch workspaces, so they are deferred with those.

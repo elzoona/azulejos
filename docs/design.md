@@ -8,7 +8,7 @@ The Rust app is the source for macOS behavior. Read the code and its [reported c
 
 1. T3 and the rest of T2: directional navigation, shortcuts, floats and Fullscreen Layout in the host. Then T4 on two displays.
 2. W3 and W4: Spaces, Mission Control and remembered places.
-3. W2: shared workspaces that span all displays.
+3. W2: send a window to another Space, if a trial shows that it is reliable.
 
 Every write to a window goes through a [move batch](architecture.md#move-batches).
 
@@ -46,9 +46,11 @@ Each display has one fixed workspace. A window never changes display on its own.
 
 Commands are the same in every mode. Focusing, moving and cycling continue onto the next display.
 
-An option, off by default, replaces the fixed workspaces with shared ones that work like virtual desktops in GNOME. A shared workspace spans all displays, and there are several. Switching changes the windows on all displays at once, and each window returns to the display it was on. Displays never switch separately.
+Shared workspaces that span all displays, like virtual desktops in GNOME, are macOS Spaces with "Displays have separate Spaces" turned off. The owner chose this on 2026-12-23 to keep the manager simple. Spacegaucho has no workspace mode of its own, hides nothing and needs no parking. Its part is:
 
-Not decided: whether Spacegaucho hides the windows of other workspaces itself, which needs parking, or follows macOS Spaces with "Displays have separate Spaces" turned off.
+1. Each Space keeps its own arrangement on every display. Leaving a Space never retires, moves or restores its windows, and returning changes nothing. This holds with separate Spaces on or off.
+2. Nothing is written while a Space is changing or Mission Control is open.
+3. Sending a window to another Space has no public API. A small optional command may hold the window by its title bar while macOS switches Spaces, as a user would. It moves the pointer and also takes the user to that Space. Try it in a separate script on a disposable window first, and add it only if it is reliable. No private window server calls.
 
 ## Testing on real windows
 
