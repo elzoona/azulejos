@@ -211,7 +211,7 @@ extension ShortcutProblem {
     case .types(let text): "Types “\(text)” on this keyboard"
     case .noKey: "This keyboard has no such key"
     case .taken(let command): "Also used for “\(command.name)”"
-    case .system: "macOS lists this shortcut as its own and may keep it"
+    case .system: "macOS lists these keys too, perhaps with the Globe key. They may still work"
     case .refused(let code):
       code == OSStatus(eventHotKeyExistsErr)
         ? "Refused. Another app, such as Rectangle, may own this shortcut"

@@ -103,6 +103,7 @@ Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so
 
 - **Quit Rectangle and other window managers.** macOS can accept a shortcut that another app also has. Then both apps act on it, and neither can tell.
 - macOS may list a shortcut as its own. The pane shows that as a note, and the shortcut may still work. You can turn the one of macOS off in System Settings under **Keyboard → Keyboard Shortcuts**.
+- macOS 15 and later tile windows with Globe, ⌃⌥⇧ and an arrow. The focus shortcuts use the same keys without Globe, so their note in the pane is expected.
 - VoiceOver uses ⌃⌥ by default. Choose other keys for it or here.
 - While a password is typed, macOS can withhold keys from other apps. The menu bar item says so until that ends.
 
@@ -112,7 +113,7 @@ A float leaves the layout and stays where you put it, at any size. It belongs to
 
 ### Pointer
 
-Drag the edge of a tile to resize the split. Drop a tile in the middle of another one to swap them, or near one of its sides to put it there. Drop it on another display to move it there. The center of the dragged window decides, not the pointer. Any other move snaps back when you release the button. There is no preview while you drag.
+Drag the edge of a tile to resize the split. Drop a tile in the middle of another one to swap them, or near one of its sides to put it there. Drop it on another display to move it there. The center of the dragged window decides, not the pointer. Any other move snaps back when you release the button. There is no preview while you drag. On macOS 15 and later, turn off tiling by dragging to a screen edge in System Settings under **Desktop & Dock**, or macOS also moves the window.
 
 Minimized, hidden and fullscreen windows are not moved when you stop. Their original frames stay saved. Show them and click **Restore originals**. Some apps keep a window after you close it. Its frame stays saved too, so show it again, or quit the app and use **Clear exited apps**. Automatic tiling does not resume at launch.
 

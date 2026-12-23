@@ -48,6 +48,26 @@ The reference app handles more cases than are listed here. Add them when their b
 
 Some apps, such as Arc, accept a focus request and still stay behind. The Rust app repeats the request. The Swift app does not do this yet.
 
+## Shortcuts and typing
+
+| Behavior | Known by | What the code does | Evidence |
+| --- | --- | --- | --- |
+| macOS can accept a shortcut that another app already has. Both apps then get the key and neither is told | Assumed | Reports the refusals it does get and asks the user to quit Rectangle | `Shortcuts`. P2 tests it |
+| The list of macOS's own shortcuts marks every arrow key as pressed with Globe, also Control-Left and Control-Right, which switch Spaces without it. So it does not show which ones need Globe. From macOS 15 window tiling uses Globe with Control, Option, Shift and an arrow, which looks like our focus shortcuts | Measured, 27.2.1, with `CopySymbolicHotKeys`. That ours arrive without Globe is assumed | Registers the keys and shows a note, not an error | `ShortcutProblem.system`. P2 tests it |
+| Option, alone or with Shift, types characters on many keyboards, such as @ | Rust app, #783 | Does not take a key that types something | `aChordNeededForTypingIsReportedAndNotTaken` |
+| A character can be on another key or need Shift, depending on the input source | Rust app, #974 | Looks up the key again when the input source changes | `characterKeysFollowTheInputSource` |
+| While a password is typed, macOS can withhold keys from other apps | Rust app | Says so and registers the shortcuts again afterwards | `secureInputIsShownAndEnds` |
+| VoiceOver uses Control-Option by default, like many of our shortcuts | Apple | Nothing. The README says to change one of them | [README](../README.md#shortcuts) |
+
+## Dragging with the pointer
+
+| Behavior | Known by | What the code does | Evidence |
+| --- | --- | --- | --- |
+| Nothing tells who changed a window's frame: the user, its app or macOS | Rust app | Counts it as the user's only if a mouse button was down within the last second and after our last write | `aLateCorrectionAfterADropIsNoGesture` |
+| An app can resize its window while it is dragged to another display | Rust app, #429 | Treats it as a move if both edges went the same way | `Gesture` |
+| macOS moves windows itself when the displays change | Rust app, #405 | Does not take frames seen then for a wish of the user | `aFloatComesBackWithItsDisplay` |
+| From macOS 15 dragging a window to a screen edge can tile it, if that is on in System Settings under Desktop & Dock | Apple. What it does to our tiles is assumed | Nothing yet. The README says to turn it off | P2 tests it |
+
 ## Displays, Spaces and sleep
 
 | Behavior | Known by | What the code does | Evidence |

@@ -14,7 +14,8 @@ struct ShortcutsPane: View {
           VStack(alignment: .leading) {
             Text(command.name)
             if let problem = model.shortcutProblems[command] {
-              Text(problem.explanation).font(.caption).foregroundStyle(.red)
+              Text(problem.explanation).font(.caption)
+                .foregroundStyle(problem.isWarning ? Color.secondary : .red)
             }
           }
           Spacer()
