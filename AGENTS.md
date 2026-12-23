@@ -4,10 +4,11 @@ Build the macOS window manager in Swift 6 at the repository root. Target macOS 1
 
 ## Start here
 
-1. Read [the roadmap](docs/roadmap.md), [architecture](docs/architecture.md) and [preview instructions](README.md). Check `git status --short` and inspect relevant staged, unstaged and untracked work. Preserve unrelated edits. The checkout may be ahead of the docs.
+1. Read [the roadmap](docs/roadmap.md), [architecture](docs/architecture.md), [macOS behavior](docs/macos-behavior.md) and [preview instructions](README.md). Check `git status --short` and inspect relevant staged, unstaged and untracked work. Preserve unrelated edits. The checkout may be ahead of the docs.
 2. Follow the user's scope. For open-ended development, pick the first ready unchecked roadmap item. Check its prerequisites, existing tests and current behavior before writing code. If it is already implemented, verify it and update its evidence.
 3. Reproduce a bug with a deterministic test or write a scenario for the new behavior. Implement the smallest complete change, including failure handling. Update docs and the roadmap in the same change.
-4. Report what changed, commands and results, skipped checks and remaining risks. Leave a next task ID and any blocker in the roadmap for unfinished work.
+4. Always document the behavior you encounter. When macOS, an app or a tool does something the code must allow for, record it in [macOS behavior](docs/macos-behavior.md) in the same change, even if you find no fix. Say how it is known and what the code does about it. A commit message, code comment or chat reply is not enough.
+5. Report what changed, commands and results, skipped checks and remaining risks. Leave a next task ID and any blocker in the roadmap for unfinished work.
 
 ## Where changes belong
 

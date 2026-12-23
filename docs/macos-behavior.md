@@ -1,0 +1,69 @@
+# macOS behavior
+
+What macOS and apps actually do, as met while building Spacegaucho. Read it before changing code that reads, moves or focuses windows. [Architecture](architecture.md) describes what the manager does about it.
+
+Add an entry whenever macOS or an app behaves in a way that the code must allow for, in the same change as the fix. Give the behavior, how it is known, what the code does and the test or source. Correct or remove an entry that turns out to be wrong. Say when a cause is only suspected. Never include window titles, document paths or native handles.
+
+| Known by | Meaning |
+| --- | --- |
+| Measured | Reproduced with a disposable window or program. The macOS version is given |
+| Seen | Happened in use. The cause fits but was not isolated |
+| Rust app | Taken from the [reference app](../reference/rust/) and its reported cases. Not repeated with the Swift app |
+| Apple | Documented by Apple |
+| Assumed | The code allows for it, but no live test or source has confirmed it |
+
+The reference app handles more cases than are listed here. Add them when their behavior is moved to Swift.
+
+## Moving and resizing
+
+| Behavior | Known by | What the code does | Evidence |
+| --- | --- | --- | --- |
+| A resize is cut off at the bottom of the display, measured from the window's position at that moment. The call still reports success | Measured, 27.2.1 | Sizes, moves, then sizes again | `tallTargetSurvivesResizeClippingAtOldPosition` |
+| Moving a window down past the bottom does not shrink it. Only setting its size there does. So a window that the user left hanging off the bottom loses height when its frame is set in the usual order | Measured, 27.2.1. An iTerm2 window came back 517 points tall instead of 888 | Gives it its size at the top of the display and moves it down last | `aWindowThatHungOffTheBottomIsRestoredWhole` |
+| A window cannot be made taller than the space below the menu bar. On a display 982 points tall with a 34 point menu bar the limit was 948, in any order of calls | Measured, 27.2.1 | Nothing yet. Such an original cannot be restored whole. See B15 in the [roadmap](roadmap.md) | None |
+| A window that arrives from another display can be limited to the height of the old one | Rust app, #428 | Asks again once the window has arrived | `Automatic.isClipped` |
+| Terminals round their size up to whole character cells | Rust app | Accepts up to 40 points without stacking tiles | [Refused sizes](architecture.md#refused-sizes) |
+| Some apps refuse a size, or change it 40 to 100 ms after the call | Rust app | Reads the frame back, learns the size and stops asking | [Refused sizes](architecture.md#refused-sizes) |
+| A window that is leaving fullscreen can fail its readback during the animation | Assumed | Undoes the writes of that app and reads it again | P2 in the [roadmap](roadmap.md) |
+
+## Reading windows
+
+| Behavior | Known by | What the code does | Evidence |
+| --- | --- | --- | --- |
+| Accessibility lists only the windows on the current Space | Rust app | Asks the window server which windows still exist. Never takes one missing window for a closed one | [Excluded windows](architecture.md#excluded-windows) |
+| The window server also lists background tabs and closed windows that an app keeps | Assumed | Never uses that list as proof that a window is open | `WindowTracker` |
+| Changing a native tab changes the window ID. For a moment the app can list both tabs or neither | Rust app | Keeps the slot for a settle period | `ghosttyReplayPreservesSlot` |
+| There is no public way to get the window ID of an Accessibility element | Apple offers none | Looks up the private `_AXUIElementGetWindow` and stops if it is missing | `Accessibility` |
+| A minimized standard window can be reported as a dialog | Assumed | Checks for minimized before the kind of window | `Exclusion.classify` |
+| Some windows do not answer for every attribute | Rust app | Reads attributes only when needed and tells a missing one from a failed read | `Accessibility.lacking` |
+| While the screen is locked, Accessibility reports every window as gone | Rust app | Runs no pass while locked | [Observation loop](architecture.md#observation-loop) |
+| An app that hangs blocks each call until its timeout | Apple | Uses a 500 ms timeout and reads that app less often | `ObservationSchedule` |
+
+## Focus
+
+| Behavior | Known by | What the code does | Evidence |
+| --- | --- | --- | --- |
+| From macOS 14 an app in the background can be refused when it activates another app | Apple. The Rust app found that setting `AXFrontmost` still works | Raises the window, sets `AXFrontmost` and also activates the app through AppKit | `Accessibility.raise`. P2 tests it |
+| Just after a focus change Accessibility can still name the window before | Rust app | Uses the tile that was raised last until Accessibility has caught up | `Automatic` |
+
+Some apps, such as Arc, accept a focus request and still stay behind. The Rust app repeats the request. The Swift app does not do this yet.
+
+## Displays, Spaces and sleep
+
+| Behavior | Known by | What the code does | Evidence |
+| --- | --- | --- | --- |
+| A display can get another ID when it is connected again. Its UUID stays | Rust app | Uses the first ID seen for a UUID | `DisplayIdentities` |
+| Displays disappear and return in steps | Assumed | Waits 500 ms, at most 2 s | `ObservationSchedule` |
+| With **Displays have separate Spaces** off, a fullscreen window turns the other displays black. Changing the setting needs a new login | Seen by the owner | Recommends leaving it on, and is built for that | [README](../README.md) |
+| No public API moves another app's window to a different Space | Apple offers none | Leaves that to Mission Control. See D2 in the [roadmap](roadmap.md) | None |
+| Lock notifications are held back from an app that is not active, unless it asks for immediate delivery | Apple | Asks for immediate delivery | `ObservationSources` |
+
+## Permission, signing and launching
+
+| Behavior | Known by | What the code does | Evidence |
+| --- | --- | --- | --- |
+| Accessibility access follows the signature. With a stable certificate it survived a rebuild with another code hash. An ad hoc build can lose it | Measured with `scripts/check-accessibility` for the certificate | Signs with one pinned identity | B8 in the [roadmap](roadmap.md) |
+| After the bundle of a running app is replaced, Accessibility calls that involve it can fail with `kAXErrorAPIDisabled` (-25211), even though access is granted | Seen | The build stops while a preview app runs | `scripts/build-preview` |
+| A program without an app bundle runs as a background process and cannot be chosen as an app | Seen | The build leaves only app bundles in its output | B11 in the [roadmap](roadmap.md) |
+| A program can use Accessibility on its own windows without permission, on its main thread. The same calls from a background thread hung | Measured, 27.2.1 | Nothing. Useful for trying things on a disposable window | None |
+| Quitting by force skips restoration | Seen | Originals are on disk before the first move. The next launch reports `Preview started with pending restoration` and waits for **Restore originals** | [Restoration](architecture.md#restoration) |
