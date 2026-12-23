@@ -131,6 +131,13 @@ struct Cell: Equatable, Sendable {
   func extent(_ axis: Axis) -> Int { axis == .columns ? width : height }
   func end(_ axis: Axis) -> Int { start(axis) + extent(axis) }
 
+  func union(_ other: Cell) -> Cell {
+    let (left, top) = (min(x, other.x), min(y, other.y))
+    return Cell(
+      x: left, y: top, width: max(x + width, other.x + other.width) - left,
+      height: max(y + height, other.y + other.height) - top)
+  }
+
   func part(_ axis: Axis, from offset: Int, length: Int) -> Cell {
     axis == .columns
       ? Cell(x: x + offset, y: y, width: length, height: height)

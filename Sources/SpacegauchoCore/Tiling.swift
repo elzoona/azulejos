@@ -124,6 +124,11 @@ public struct Tiling: Equatable, Sendable {
     !isFullscreen && tree.swap(first, second)
   }
 
+  @discardableResult
+  public mutating func dock(_ slot: Int, toward direction: Direction) -> Bool {
+    !isFullscreen && tree.dock(slot, toward: direction)
+  }
+
   /// Give a slot's place to another one, whose window may accept other sizes.
   @discardableResult
   public mutating func replace(_ slot: Int, with new: Int) -> Bool {
@@ -133,9 +138,11 @@ public struct Tiling: Equatable, Sendable {
   }
 
   /// Flip the outermost split. This leaves Fullscreen Layout, where it could not be seen.
-  public mutating func toggleAxis() {
+  ///
+  /// `visible` are the tiles on screen, if some are set aside. Then it is their outermost split.
+  public mutating func toggleAxis(among visible: Set<Int>? = nil) {
     isFullscreen = false
-    tree.toggleAxis()
+    tree.toggleAxis(among: visible)
   }
 
   // MARK: Sizes
@@ -159,6 +166,9 @@ public struct Tiling: Equatable, Sendable {
   public mutating func balance(_ slot: Int, in room: Room) -> Bool {
     size(in: room) { $0.balance(slot, in: room, minimums: $1) }
   }
+
+  /// Take over the sizes of a view without the tiles that are set aside.
+  mutating func weigh(like view: Tiling, in room: Room) { tree.weigh(like: view.tree, in: room) }
 
   /// Sizes are changed on the tree the user sees. While that has a temporary stack the change is
   /// kept beside the tree, or the stack would become permanent (#197).
