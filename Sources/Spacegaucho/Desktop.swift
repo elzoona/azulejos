@@ -1,0 +1,100 @@
+import AppKit
+import SpacegauchoCore
+
+/// A running app that can be tiled.
+struct AppEntry: Identifiable, Equatable, Sendable {
+  let process: ProcessIdentity
+  let name: String
+  /// Nil for a bare executable. Such an app can be excluded only until it exits.
+  let bundle: String?
+  var id: ProcessIdentity { process }
+}
+
+/// What the main actor reads from AppKit about apps and displays.
+@MainActor
+enum Desktop {
+  /// Every regular app except this one, by name.
+  static func apps() -> [AppEntry] {
+    NSWorkspace.shared.runningApplications.compactMap { app in
+      guard app != .current,
+        isManageable(bundle: app.bundleIdentifier, regular: app.activationPolicy == .regular),
+        let process = ProcessIdentity(app), let name = app.localizedName
+      else { return nil }
+      return AppEntry(process: process, name: name, bundle: app.bundleIdentifier)
+    }.sorted { ($0.name.lowercased(), $0.process.pid) < ($1.name.lowercased(), $1.process.pid) }
+  }
+
+  /// Another copy of this app is left alone too.
+  static func isManageable(
+    bundle: String?, regular: Bool, own: String? = Bundle.main.bundleIdentifier
+  ) -> Bool {
+    regular && (bundle == nil || bundle?.lowercased() != own?.lowercased())
+  }
+
+  static func frontmost() -> ProcessIdentity? {
+    NSWorkspace.shared.frontmostApplication.flatMap { ProcessIdentity($0) }
+  }
+
+  static func activate(_ process: ProcessIdentity) {
+    guard let app = NSRunningApplication(processIdentifier: process.pid),
+      ProcessIdentity(app) == process
+    else { return }
+    app.activate(options: [])
+  }
+
+  private static var identities = DisplayIdentities()
+
+  /// Usable areas in the coordinates of Accessibility, which start at the top left.
+  static func screens() -> [Display] {
+    let top = NSScreen.screens.first?.frame.maxY ?? 0
+    let screens = NSScreen.screens.compactMap { screen -> (id: UInt32, area: CGRect)? in
+      guard
+        let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+      else { return nil }
+      var area = screen.visibleFrame
+      area.origin.y = top - area.maxY
+      return (number.uint32Value, area)
+    }
+    let ids = identities.stable(
+      screens.map { screen in
+        let uuid = CGDisplayCreateUUIDFromDisplayID(screen.id)?.takeRetainedValue()
+        return (screen.id, uuid.flatMap { CFUUIDCreateString(nil, $0) as String? })
+      })
+    return zip(ids, screens).map { Display(id: $0, area: $1.area) }
+  }
+}
+
+/// macOS can give a display another ID when it is connected again. Its UUID stays, so the first ID
+/// seen for a UUID is used for as long as this app runs.
+struct DisplayIdentities {
+  private var known: [String: UInt32] = [:]
+
+  mutating func stable(_ displays: [(id: UInt32, uuid: String?)]) -> [UInt32] {
+    var used: Set<UInt32> = []
+    return displays.map { display in
+      var id = display.uuid.flatMap { known[$0] } ?? display.id
+      let isNew = display.uuid.map { known[$0] == nil } ?? true
+      // The ID may have belonged to another display before.
+      while used.contains(id) || isNew && known.values.contains(id) { id &+= 1 }
+      if isNew, let uuid = display.uuid { known[uuid] = id }
+      used.insert(id)
+      return id
+    }
+  }
+}
+
+/// Whether a process launch still exists. Its entries may be dropped only if it certainly does not.
+enum Presence: Sendable {
+  case running, exited, unknown
+
+  @MainActor
+  init(_ process: ProcessIdentity) {
+    if let app = NSRunningApplication(processIdentifier: process.pid) {
+      // Another launch can reuse the PID.
+      let identity = ProcessIdentity(app)
+      self = app.isTerminated || identity != nil && identity != process ? .exited : .running
+    } else {
+      self = kill(process.pid, 0) == -1 && errno == ESRCH ? .exited : .unknown
+    }
+  }
+}

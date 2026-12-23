@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import SpacegauchoCore
+import os
 
 extension ProcessIdentity {
   init?(_ app: NSRunningApplication) {
@@ -9,12 +10,36 @@ extension ProcessIdentity {
   }
 }
 
-/// One process's windows, opened, used and released within a single background operation.
-protocol WindowConnection: WindowBackend {
-  /// `.complete` or `.hidden`. A failed read throws instead, so it never looks like a closed or
-  /// excluded window.
-  var evidence: Evidence { get }
-  func raise(_ id: UInt32) throws
+/// Which windows exist on every Space, and their levels. Needs no Screen Recording access, because
+/// it reads neither names nor contents. One answer serves the apps that are read right after it.
+private final class WindowList: Sendable {
+  static let shared = WindowList()
+  private static let age = Duration.milliseconds(100)
+
+  private typealias Levels = [Int32: [UInt32: Int]]
+  private let latest = OSAllocatedUnfairLock<(at: ContinuousClock.Instant, levels: Levels)?>(
+    initialState: nil)
+
+  /// `fresh` asks again, because a window was not in the last answer.
+  func levels(_ pid: Int32, fresh: Bool = false) throws -> [UInt32: Int] {
+    if !fresh, let latest = latest.withLock({ $0 }), latest.at.duration(to: .now) < Self.age {
+      return latest.levels[pid] ?? [:]
+    }
+    let now = ContinuousClock.now
+    guard
+      let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[CFString: Any]]
+    else { throw AccessError.incomplete("CGWindowListCopyWindowInfo returned no list") }
+    var levels: Levels = [:]
+    for window in list {
+      guard let owner = (window[kCGWindowOwnerPID] as? NSNumber)?.int32Value,
+        let id = (window[kCGWindowNumber] as? NSNumber)?.uint32Value
+      else { continue }
+      levels[owner, default: [:]][id] = (window[kCGWindowLayer] as? NSNumber)?.intValue ?? 0
+    }
+    let result = levels
+    latest.withLock { $0 = (now, result) }
+    return result[pid] ?? [:]
+  }
 }
 
 /// Created and destroyed within a single background operation. No AX values leave it.
@@ -97,20 +122,6 @@ final class Accessibility: WindowConnection {
     return NSRunningApplication(processIdentifier: process.pid)?.isHidden ?? false
   }
 
-  /// Windows of this process on every Space with their levels. Needs no Screen Recording access,
-  /// because it reads neither names nor contents.
-  private static func levels(_ pid: Int32) throws -> [UInt32: Int] {
-    guard
-      let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[CFString: Any]]
-    else { throw AccessError.incomplete("CGWindowListCopyWindowInfo returned no list") }
-    var result: [UInt32: Int] = [:]
-    for window in list where (window[kCGWindowOwnerPID] as? NSNumber)?.int32Value == pid {
-      guard let id = (window[kCGWindowNumber] as? NSNumber)?.uint32Value else { continue }
-      result[id] = (window[kCGWindowLayer] as? NSNumber)?.intValue ?? 0
-    }
-    return result
-  }
-
   init(_ process: ProcessIdentity, restoring: Bool = false) throws {
     self.process = process
     app = AXUIElementCreateApplication(process.pid)
@@ -128,10 +139,13 @@ final class Accessibility: WindowConnection {
     }
     let windows: [AXUIElement] = try Self.read(app, kAXWindowsAttribute)
     let active: AXUIElement? = try? Self.read(app, kAXFocusedWindowAttribute)
-    do { levels = try Self.levels(process.pid) } catch { if !restoring { throw error } }
+    do { levels = try WindowList.shared.levels(process.pid) } catch {
+      if !restoring { throw error }
+    }
     var samples: [WindowSample] = []
     var excluded: [UInt32: Exclusion] = [:]
     var focused: UInt32?
+    var refreshed = false
     for (index, window) in windows.enumerated() {
       AXUIElementSetMessagingTimeout(window, 0.5)
       do {
@@ -151,6 +165,10 @@ final class Accessibility: WindowConnection {
           throw AccessError.incomplete("Duplicate window in AXWindows")
         }
         handles[id] = window
+        if levels[id] == nil, !refreshed {
+          refreshed = true
+          if let fresh = try? WindowList.shared.levels(process.pid, fresh: true) { levels = fresh }
+        }
         if let reason = try Self.exclusion(window, standard: standard, level: levels[id]) {
           excluded[id] = reason
         } else {
@@ -219,6 +237,8 @@ final class Accessibility: WindowConnection {
     guard let window = handles[id] else {
       throw AccessError.incomplete("AXRaise has no eligible binding")
     }
+    // Some apps only move the keyboard focus for this. Raising is what has to work.
+    AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
     try AccessError.check(
       AXUIElementPerformAction(window, kAXRaiseAction as CFString),
       "AXUIElementPerformAction(AXRaise)")

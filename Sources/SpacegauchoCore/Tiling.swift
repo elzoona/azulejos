@@ -40,12 +40,16 @@ public struct Tiling: Equatable, Sendable {
   }
 
   /// See `LayoutTree.sync`. New tiles keep Fullscreen Layout on. It ends when no tile is left.
+  ///
+  /// `seen` is the tree the user looks at, if it is not this one, because tiles are set aside or
+  /// belong to another display.
   @discardableResult
   public mutating func sync(
-    _ slots: [Int], beside focused: Int?, layout: TileLayout, in room: Room
+    _ slots: [Int], beside focused: Int?, layout: TileLayout, in room: Room,
+    seen: LayoutTree? = nil
   ) -> Bool {
     guard
-      tree.sync(slots, beside: focused, layout: layout, in: room, shown: shown(in: room))
+      tree.sync(slots, beside: focused, layout: layout, in: room, shown: seen ?? shown(in: room))
     else { return false }
     let kept = Set(slots)
     minimums = minimums.filter { kept.contains($0.key) }

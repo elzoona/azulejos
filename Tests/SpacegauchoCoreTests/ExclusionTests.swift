@@ -101,12 +101,12 @@ func excludedSlotLastsAsLongAsItsWindow(_ reason: Exclusion) throws {
   #expect(tracker.slots[0].binding == nil)
   #expect(tracker.slots[0].keepsTile == !reason.freesTile)
   #expect(tracker.slots[0].lastSeen == sample(1))
-  #expect(!tracker.isSettling, "An excluded window must not keep the loop polling fast")
+  #expect(!tracker.isSettling(key), "An excluded window must not keep the loop polling fast")
 
   // Gone from every list, it is closed after the usual period.
   let gone = Evidence.complete(windows: [sample(2)], focused: 2, allowsTabReplacement: true)
   for time in 51...53 { #expect(try observe(&tracker, gone, at: time * 1000).isEmpty) }
-  #expect(tracker.isSettling)
+  #expect(tracker.isSettling(key))
   #expect(tracker.slots[0].keepsTile == !reason.freesTile, "A miss does not reopen a filled gap")
   #expect(try observe(&tracker, gone, at: 54000) == [.removed(slot: 1)])
 }
@@ -155,14 +155,13 @@ func excludedSlotLastsAsLongAsItsWindow(_ reason: Exclusion) throws {
   #expect(try observe(&tracker, empty, at: 3200) == [.removed(slot: 1)])
   #expect(try observe(&tracker, full, at: 3600) == [.inserted(slot: 2, window: 1)])
 
-  // An engine for the old launch refuses slots and journals of the new one.
+  // A session refuses the journal of a launch that it never managed.
   let fake = Fake()
-  var engine = Automatic(process: relaunched)
+  var engine = Automatic()
   fake.saved = RecoveryRecord([Session(process: key, originals: [sample(1)])])
   #expect(throws: MoveError.pending) {
     try engine.reflow(
-      windows: [WindowSample(id: 1, frame: originals[1]!)], focused: 1, displays: [area],
-      axis: .columns, gap: 8, backend: fake, journal: fake)
+      full, of: relaunched, displays: [area], gap: 8, backend: fake, journal: fake)
   }
   #expect(fake.moves == 0)
 }
@@ -170,14 +169,8 @@ func excludedSlotLastsAsLongAsItsWindow(_ reason: Exclusion) throws {
 @Test func excludedWindowKeepsWeightHomeAndFirstOriginal() throws {
   let left = Display(id: 1, area: CGRect(x: -1000, y: 24, width: 1000, height: 800))
   let fake = Fake()
-  var engine = Automatic(process: key)
-  var layout = Layout()
-  _ = try engine.reflow(
-    windows: all.map { WindowSample(id: $0, frame: originals[$0]!) }, focused: 2,
-    displays: [left, area], axis: .columns, gap: 8, backend: fake, journal: fake)
-  layout = engine.layout
-  layout.weights[2] = 2
-  engine = Automatic(process: key, tracker: engine.tracker, layout: layout)
+  var engine = Automatic()
+  fake.minimums[2] = 700
   func pass(_ excluded: [UInt32: Exclusion] = [:]) throws {
     fake.excluded = excluded
     fake.moved = []
@@ -185,18 +178,18 @@ func excludedSlotLastsAsLongAsItsWindow(_ reason: Exclusion) throws {
       windows: all.filter { excluded[$0] == nil }.map {
         WindowSample(id: $0, frame: fake.frames[$0]!)
       }, excluded: excluded, focused: 3, allowsTabReplacement: true)
-    try engine.reflow(
-      evidence, displays: [left, area], axis: .columns, gap: 8, backend: fake, journal: fake)
+    try engine.reflow(evidence, displays: [left, area], gap: 8, backend: fake, journal: fake)
     checkInvariants(engine, evidence)
     #expect(Set(fake.moved).isDisjoint(with: excluded.keys))
   }
   try pass()
   let full = fake.frames
+  #expect(full[2]?.width == 700)
+  #expect(full[3]?.width == 476)
   let saved = fake.saved
   try pass([1: .minimized, 2: .fullscreen])
   #expect(engine.plan.map(\.window.id) == [3])
   #expect(fake.frames[3] == area.area.insetBy(dx: 8, dy: 8))
-  #expect(engine.neighbor(of: 3, offset: 1) == 3)
   // A window can come back somewhere else, such as on another display after leaving fullscreen.
   fake.frames[1] = CGRect(x: 100, y: 100, width: 400, height: 400)
   try pass()
@@ -205,7 +198,7 @@ func excludedSlotLastsAsLongAsItsWindow(_ reason: Exclusion) throws {
   #expect(saved.originals.map(\.frame) == all.map { originals[$0]! })
 }
 
-// MARK: Restore and one-time moves
+// MARK: Restore and batches
 
 @Test func restoreLeavesExcludedWindowsForLater() throws {
   let fake = Fake()
@@ -251,15 +244,15 @@ private final class Changing: WindowBackend, Journal {
   func save(_ record: RecoveryRecord) throws { try fake.save(record) }
 }
 
-@Test func tileOnceStopsAndRollsBackWhenAWindowIsMinimized() throws {
+@Test func aBatchStopsAndRollsBackWhenAWindowIsMinimized() throws {
   let backend = Changing()
-  var tracker = WindowTracker()
   let samples = all.map { WindowSample(id: $0, frame: originals[$0]!) }
+  var tracker = WindowTracker()
   _ = try observe(
     &tracker, .complete(windows: samples, focused: 1, allowsTabReplacement: true), at: 0)
-  var layout = Layout()
-  layout.update(tracker.slots, displays: [area], focused: 1)
-  let plan = layout.plan(tracker.slots, displays: [area], axis: .columns, gap: 0)
+  var arrangement = Arrangement()
+  arrangement.update(tracker.slots, displays: [area], layout: .columns, gap: 0)
+  let plan = arrangement.plan(tracker.slots)
   #expect(plan.count == 3)
   let left = Display(id: 1, area: CGRect(x: -1000, y: 24, width: 1000, height: 800))
   let batch = MoveBatch(
@@ -300,7 +293,7 @@ func minimizedAndHiddenWindowsReturnAndSessionStaysQuiet() async throws {
   defer { session.remove() }
   let manager = session.manager
   try await session.tileOnce(worker)
-  session.send(.notifications(true))
+  session.send(.notifications(fakeApp, true))
   let tiled = worker.fake.frames
   worker.fake.excluded = [2: .minimized]
   worker.fake.moved = []
@@ -360,13 +353,13 @@ func windowMinimizedDuringAPassIsNotWrittenAndThePassIsRepeated() async throws {
   worker.release()
   try #require(await worker.reached() == .move(1))
   worker.fake.excluded = [2: .minimized]
+  worker.holdMove = nil
   worker.release()
   #expect(await session.time.idle() == ms(400))
-  #expect(worker.fake.moved == [1])
+  #expect(worker.fake.moved == [1, 1], "The pass is undone")
   #expect(session.manager.automatic)
-  worker.holdMove = nil
   try await session.pass(worker)
-  #expect(worker.fake.moved == [1, 3])
+  #expect(worker.fake.moved == [1, 1, 1, 3])
   #expect(session.manager.tracker.slots.map(\.exclusion) == [nil, .minimized, nil])
   worker.fake.excluded = [:]
   try await session.pass(worker)
@@ -387,9 +380,11 @@ func closingEveryWindowStillRetiresTheSlots() async throws {
   #expect(session.manager.tracker.slots.count == 3)
   try await session.pass(worker)
   #expect(session.manager.tracker.slots.isEmpty)
+  // The window server does not know them either, so nothing is left to restore.
+  #expect(try session.journal.load().isEmpty)
   session.keys.action?(.stop)
-  try #require(await worker.reached() == .restore)
-  await session.releaseAndFinish()
+  await withCheckedContinuation { done in session.manager.quitting = { done.resume() } }
+  #expect(session.manager.pending.isEmpty)
 }
 
 enum LockCase: CaseIterable, Sendable {
@@ -408,7 +403,7 @@ func emptyListsBehindALockedScreenKeepEverySlot(_ scenario: LockCase) async thro
   let session = try await AutomaticSession(worker)
   defer { session.remove() }
   try await session.tileOnce(worker)
-  let order = session.manager.layout.order
+  let order = session.manager.session.order
   let slots = session.manager.tracker.slots.map(\.id)
   let tiled = worker.fake.frames
   if scenario == .duringARead {
@@ -455,7 +450,7 @@ func emptyListsBehindALockedScreenKeepEverySlot(_ scenario: LockCase) async thro
   // Listed in another order, which must not matter.
   worker.visible = [3, 1, 2]
   try await session.pass(worker)
-  #expect(session.manager.layout.order == order)
+  #expect(session.manager.session.order == order)
   #expect(session.manager.tracker.slots.map { $0.binding?.id } == all)
   #expect(worker.fake.frames == tiled)
   #expect(worker.fake.moved == all)
@@ -486,7 +481,7 @@ func aSessionStartedWhileLockedWaitsAndFailedReadsThenCostNoAttempt() async thro
   }
   _ = await session.time.idle()
   #expect(session.manager.automatic)
-  #expect(!session.manager.activity.transcript.contains("Automatic snapshot"))
+  #expect(!session.manager.activity.transcript.contains("Automatic tiling, attempt"))
   #expect(worker.fake.moves == 0)
   worker.failConnect = nil
   session.desktop.locked = false
@@ -555,7 +550,7 @@ func tabSwitchAfterADiscardedPassKeepsSlotAndFirstOriginal(_ scenario: StaleCase
     } else {
       select(8, after: 2)
       shown = 8
-      session.manager.axis = .rows
+      session.manager.layout = .rows
     }
     if scenario == .newWindow { session.time.advance(by: ms(400)) }
   }
@@ -592,7 +587,7 @@ func tabSwitchAfterADiscardedPassKeepsSlotAndFirstOriginal(_ scenario: StaleCase
   #expect(saved.originals.count == 3)
   #expect(saved.originals.first { $0.id == 9 }?.frame == originals[2])
 
-  session.desktop.displays = Desktop().displays
+  session.desktop.displays = Screen().displays
   session.keys.action?(.stop)
   try #require(await worker.reached() == .restore)
   await session.releaseAndFinish()

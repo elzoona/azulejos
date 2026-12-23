@@ -5,20 +5,19 @@ import os
 
 @MainActor
 protocol ObservationSources {
-  func start(
-    _ process: ProcessIdentity, _ receive: @escaping @MainActor @Sendable (ObservationEvent) -> Void
-  )
+  func start(_ receive: @escaping @MainActor @Sendable (ObservationEvent) -> Void)
+  /// Report window changes of exactly these processes from now on.
+  func watch(_ processes: Set<ProcessIdentity>)
   func stop()
 }
 
-/// Window, application, display and power notifications for one process.
+/// Window notifications of the watched processes, and application, display and power notifications.
 @MainActor
 final class SystemSources: ObservationSources {
-  typealias Register = @Sendable (_ pid: Int32, EventThread) -> EventThread.Registration?
   private let workspace: NotificationCenter
   private let application: NotificationCenter
   private let locks: NotificationCenter
-  private let register: Register
+  private let register: EventThread.Register
   private var lockObserver: LockObserver?
   private var windows: EventThread?
   private var tokens: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
@@ -27,7 +26,7 @@ final class SystemSources: ObservationSources {
     workspace: NotificationCenter = NSWorkspace.shared.notificationCenter,
     application: NotificationCenter = .default,
     locks: NotificationCenter = DistributedNotificationCenter.default(),
-    register: @escaping Register = { WindowNotifications.register($0, on: $1) }
+    register: @escaping EventThread.Register = { WindowNotifications.register($0, on: $1) }
   ) {
     self.workspace = workspace
     self.application = application
@@ -35,23 +34,23 @@ final class SystemSources: ObservationSources {
     self.register = register
   }
 
-  func start(
-    _ process: ProcessIdentity, _ receive: @escaping @MainActor @Sendable (ObservationEvent) -> Void
-  ) {
+  func start(_ receive: @escaping @MainActor @Sendable (ObservationEvent) -> Void) {
     stop()
     for name in [
-      NSWorkspace.didTerminateApplicationNotification, NSWorkspace.didHideApplicationNotification,
-      NSWorkspace.didUnhideApplicationNotification, NSWorkspace.didActivateApplicationNotification,
+      NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification,
+      NSWorkspace.didActivateApplicationNotification,
     ] {
       let token = workspace.addObserver(forName: name, object: nil, queue: .main) { note in
         let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        guard app?.processIdentifier == process.pid else { return }
-        MainActor.assumeIsolated { receive(.changed) }
+        guard let process = app.flatMap({ ProcessIdentity($0) }) else { return }
+        MainActor.assumeIsolated { receive(.app(process)) }
       }
       tokens.append((workspace, token))
     }
     // Displays can sleep without the Mac. Windows are not reliably readable then either.
     let events: [(NotificationCenter, Notification.Name, ObservationEvent)] = [
+      (workspace, NSWorkspace.didLaunchApplicationNotification, .apps),
+      (workspace, NSWorkspace.didTerminateApplicationNotification, .apps),
       (workspace, NSWorkspace.willSleepNotification, .sleep),
       (workspace, NSWorkspace.screensDidSleepNotification, .sleep),
       (workspace, NSWorkspace.didWakeNotification, .wake),
@@ -70,11 +69,12 @@ final class SystemSources: ObservationSources {
       tokens.append((center, token))
     }
     lockObserver = LockObserver(locks, receive)
-    let thread = EventThread(receive)
-    let register = register
-    thread.start(register: { register(process.pid, thread) })
+    let thread = EventThread(register: register, receive)
+    thread.start()
     windows = thread
   }
+
+  func watch(_ processes: Set<ProcessIdentity>) { windows?.watch(processes) }
 
   func stop() {
     windows?.stop()
@@ -144,148 +144,242 @@ enum SessionState {
   }
 }
 
-/// A dedicated run loop for native window callbacks. Handles stay on this thread. Only events
-/// cross to the main actor, and none arrive after `stop`.
+/// One run loop for the window callbacks of all watched apps. Handles stay on its thread. Only
+/// events cross to the main actor, and none arrive after `stop`.
+///
+/// Registering talks to the app, which may hang. Then the callbacks of others wait for its timeout,
+/// so a failed registration is not repeated soon. Until it works the app is polled.
 final class EventThread: Sendable {
   struct Registration {
     let source: CFRunLoopSource
-    /// Kept alive until the run loop ends.
+    /// Kept alive until the registration is removed.
     let owner: AnyObject?
     /// False when some notifications are missing and polling must cover for them.
     let complete: Bool
   }
 
+  /// Runs on the event thread. Returning nil leaves the app on polling until the next try.
+  typealias Register = @Sendable (_ process: ProcessIdentity, EventThread) -> Registration?
+
+  /// The first delay before registering again. It doubles up to the longest.
+  private static let retry: CFTimeInterval = 0.5
+  private static let longestRetry: CFTimeInterval = 60
+
   private struct State {
     var loop: CFRunLoop?
+    var wake: CFRunLoopSource?
     var stopped = false
-    var queued = false
+    var watched: Set<ProcessIdentity> = []
+    /// Apps whose window created a gap in its notifications.
+    var degraded: Set<ProcessIdentity> = []
+    /// Apps that changed since the last delivery.
+    var changed: Set<ProcessIdentity> = []
   }
 
   private let state = OSAllocatedUnfairLock(uncheckedState: State())
+  private let register: Register
   private let receive: @MainActor @Sendable (ObservationEvent) -> Void
 
-  init(_ receive: @escaping @MainActor @Sendable (ObservationEvent) -> Void) {
+  init(
+    register: @escaping Register,
+    _ receive: @escaping @MainActor @Sendable (ObservationEvent) -> Void
+  ) {
+    self.register = register
     self.receive = receive
   }
 
-  var stopped: Bool { state.withLock { $0.stopped } }
-
-  /// Registers on the new thread. Returning nil leaves the session on polling.
-  func start(
-    finished: @escaping @Sendable () -> Void = {},
-    register: @escaping @Sendable () -> Registration?
-  ) {
+  func start(finished: @escaping @Sendable () -> Void = {}) {
     let thread = Thread { [self] in
-      autoreleasepool { run(register) }
+      autoreleasepool { run() }
       finished()
     }
     thread.name = "Spacegaucho window notifications"
     thread.start()
   }
 
-  private func run(_ register: () -> Registration?) {
-    guard !stopped, let registration = register() else { return send(.notifications(false)) }
-    let loop = CFRunLoopGetCurrent()
-    CFRunLoopAddSource(loop, registration.source, .defaultMode)
-    let live = state.withLockUnchecked { state in
-      if !state.stopped { state.loop = loop }
-      return !state.stopped
+  func isWatched(_ process: ProcessIdentity) -> Bool {
+    state.withLock { !$0.stopped && $0.watched.contains(process) }
+  }
+
+  func watch(_ processes: Set<ProcessIdentity>) {
+    let changed = state.withLock { state in
+      defer { state.watched = processes }
+      return state.watched != processes
     }
-    if live {
-      send(.notifications(registration.complete))
-      CFRunLoopRun()
-    }
-    CFRunLoopRemoveSource(loop, registration.source, .defaultMode)
-    CFRunLoopSourceInvalidate(registration.source)
-    withExtendedLifetime(registration.owner) {}
+    if changed { wake() }
   }
 
   func stop() {
-    let loop = state.withLockUnchecked { state in
-      state.stopped = true
-      defer { state.loop = nil }
-      return state.loop
-    }
-    guard let loop else { return }
-    // A block also works in the moment before the loop starts, when CFRunLoopStop does nothing.
-    CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) {
-      CFRunLoopStop(CFRunLoopGetCurrent())
-    }
+    state.withLock { $0.stopped = true }
+    wake()
+  }
+
+  private func wake() {
+    let (loop, source) = state.withLockUnchecked { ($0.loop, $0.wake) }
+    guard let loop, let source else { return }
+    CFRunLoopSourceSignal(source)
     CFRunLoopWakeUp(loop)
   }
 
-  /// Report a change. At most one is in flight, however fast callbacks arrive.
-  func changed() {
+  private struct Attempt {
+    var registration: Registration?
+    var delay = EventThread.retry
+    /// When to try again, or nil if nothing is missing.
+    var due: CFAbsoluteTime?
+  }
+
+  private func run() {
+    guard let loop = CFRunLoopGetCurrent() else { return }
+    var context = CFRunLoopSourceContext()
+    context.perform = { _ in }
+    guard let wake = CFRunLoopSourceCreate(nil, 0, &context) else { return }
+    CFRunLoopAddSource(loop, wake, .defaultMode)
+    state.withLockUnchecked {
+      $0.loop = loop
+      $0.wake = wake
+    }
+    func remove(_ registration: Registration?) {
+      guard let registration else { return }
+      CFRunLoopRemoveSource(loop, registration.source, .defaultMode)
+      CFRunLoopSourceInvalidate(registration.source)
+      withExtendedLifetime(registration.owner) {}
+    }
+    var attempts: [ProcessIdentity: Attempt] = [:]
+    while true {
+      let (stopped, watched, degraded) = state.withLock { state in
+        defer { state.degraded = [] }
+        return (state.stopped, state.watched, state.degraded)
+      }
+      if stopped { break }
+      for (process, attempt) in attempts where !watched.contains(process) {
+        remove(attempt.registration)
+        attempts[process] = nil
+      }
+      let now = CFAbsoluteTimeGetCurrent()
+      for process in degraded where attempts[process]?.due == nil {
+        guard let delay = attempts[process]?.delay else { continue }
+        attempts[process]?.due = now + delay
+      }
+      // One at a time, so that a change of what is watched never waits for more than one app.
+      let next = watched.filter { process in
+        attempts[process].map { $0.due ?? .infinity <= now } ?? true
+      }.min { $0.pid < $1.pid }
+      if let process = next {
+        var attempt = attempts[process] ?? Attempt()
+        remove(attempt.registration)
+        attempt.registration = autoreleasepool { register(process, self) }
+        if let registration = attempt.registration {
+          CFRunLoopAddSource(loop, registration.source, .defaultMode)
+        }
+        let works = attempt.registration?.complete == true
+        attempt.due = works ? nil : CFAbsoluteTimeGetCurrent() + attempt.delay
+        attempt.delay = works ? Self.retry : min(attempt.delay * 2, Self.longestRetry)
+        attempts[process] = attempt
+        send(.notifications(process, works))
+      }
+      let due = attempts.values.compactMap(\.due).min() ?? .infinity
+      let wait = next == nil ? max(0, min(due - CFAbsoluteTimeGetCurrent(), 3600)) : 0
+      autoreleasepool { _ = CFRunLoopRunInMode(.defaultMode, wait, true) }
+    }
+    state.withLockUnchecked {
+      $0.loop = nil
+      $0.wake = nil
+    }
+    for attempt in attempts.values { remove(attempt.registration) }
+    CFRunLoopSourceInvalidate(wake)
+  }
+
+  /// Report a change. At most one delivery is in flight, however fast callbacks arrive.
+  func changed(_ process: ProcessIdentity) {
     let first = state.withLock { state in
-      defer { state.queued = true }
-      return !state.queued
+      defer { state.changed.insert(process) }
+      return state.changed.isEmpty
     }
     guard first else { return }
     DispatchQueue.main.async { [self] in
-      state.withLock { $0.queued = false }
-      deliver(.changed)
+      let changed = state.withLock { state in
+        defer { state.changed = [] }
+        return state.changed
+      }
+      for process in changed { deliver(.app(process), of: process) }
     }
   }
 
-  func degraded() { send(.notifications(false)) }
-
-  private func send(_ event: ObservationEvent) {
-    DispatchQueue.main.async { [self] in deliver(event) }
+  /// A window could not be watched. The app is polled until registering again works.
+  func degraded(_ process: ProcessIdentity) {
+    _ = state.withLock { $0.degraded.insert(process) }
+    send(.notifications(process, false))
+    wake()
   }
 
-  private func deliver(_ event: ObservationEvent) {
-    MainActor.assumeIsolated { if !stopped { receive(event) } }
+  private func send(_ event: ObservationEvent) {
+    guard case .notifications(let process, _) = event else { return }
+    DispatchQueue.main.async { [self] in deliver(event, of: process) }
+  }
+
+  private func deliver(_ event: ObservationEvent, of process: ProcessIdentity) {
+    MainActor.assumeIsolated { if isWatched(process) { receive(event) } }
   }
 }
 
-private enum WindowNotifications {
-  /// Runs on the event thread. The thread outlives the observer, so callbacks can borrow it.
-  static func register(_ pid: Int32, on thread: EventThread) -> EventThread.Registration? {
-    var created: AXObserver?
+/// The observer of one app. Callbacks borrow it, and the event thread removes their source before
+/// it lets go of this.
+private final class WindowNotifications {
+  private let process: ProcessIdentity
+  private let thread: EventThread
+  private var observer: AXObserver?
+
+  private init(_ process: ProcessIdentity, _ thread: EventThread) {
+    self.process = process
+    self.thread = thread
+  }
+
+  /// Runs on the event thread. Gives up at the first failure, which can be a timeout.
+  static func register(
+    _ process: ProcessIdentity, on thread: EventThread
+  ) -> EventThread.Registration? {
+    let owner = WindowNotifications(process, thread)
+    guard let (source, complete) = owner.observe() else { return nil }
+    return EventThread.Registration(source: source, owner: owner, complete: complete)
+  }
+
+  private func observe() -> (CFRunLoopSource, complete: Bool)? {
     let status = AXObserverCreate(
-      pid,
-      { observer, element, name, context in
+      process.pid,
+      { _, element, name, context in
         guard let context else { return }
-        let thread = Unmanaged<EventThread>.fromOpaque(context).takeUnretainedValue()
-        thread.changed()
-        if name as String == kAXWindowCreatedNotification,
-          !WindowNotifications.watch(element, observer, thread)
-        {
-          thread.degraded()
+        let owner = Unmanaged<WindowNotifications>.fromOpaque(context).takeUnretainedValue()
+        owner.thread.changed(owner.process)
+        if name as String == kAXWindowCreatedNotification, !owner.watch(element) {
+          owner.thread.degraded(owner.process)
         }
-      }, &created)
-    guard status == .success, let observer = created else { return nil }
-    let app = AXUIElementCreateApplication(pid)
+      }, &observer)
+    guard status == .success, let observer else { return nil }
+    let app = AXUIElementCreateApplication(process.pid)
     AXUIElementSetMessagingTimeout(app, 0.5)
     for name in [kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification] {
-      guard add(name, app, observer, thread) else { return nil }
+      guard add(name, app) else { return nil }
     }
     var raw: CFTypeRef?
     guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &raw) == .success,
       let windows = raw as? [AXUIElement]
     else { return nil }
-    var complete = true
-    for window in windows {
-      guard !thread.stopped else { return nil }
-      if !watch(window, observer, thread) { complete = false }
-    }
-    return EventThread.Registration(
-      source: AXObserverGetRunLoopSource(observer), owner: observer, complete: complete)
+    let complete = windows.allSatisfy { thread.isWatched(process) && watch($0) }
+    return (AXObserverGetRunLoopSource(observer), complete)
   }
 
   /// Closing a window during registration is not a failure.
-  static func watch(_ window: AXUIElement, _ observer: AXObserver, _ thread: EventThread) -> Bool {
+  private func watch(_ window: AXUIElement) -> Bool {
     AXUIElementSetMessagingTimeout(window, 0.5)
     return [
       kAXUIElementDestroyedNotification, kAXMovedNotification, kAXResizedNotification,
       kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
-    ].allSatisfy { add($0, window, observer, thread) }
+    ].allSatisfy { add($0, window) }
   }
 
-  private static func add(
-    _ name: String, _ element: AXUIElement, _ observer: AXObserver, _ thread: EventThread
-  ) -> Bool {
-    let context = Unmanaged.passUnretained(thread).toOpaque()
+  private func add(_ name: String, _ element: AXUIElement) -> Bool {
+    guard let observer else { return false }
+    let context = Unmanaged.passUnretained(self).toOpaque()
     switch AXObserverAddNotification(observer, element, name as CFString, context) {
     case .success, .notificationAlreadyRegistered, .invalidUIElement: return true
     default: return false

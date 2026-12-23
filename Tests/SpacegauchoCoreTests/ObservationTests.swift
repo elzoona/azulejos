@@ -1,6 +1,7 @@
 import AppKit
 import SpacegauchoCore
 import Testing
+import os
 
 @testable import Spacegaucho
 
@@ -39,7 +40,7 @@ func burstsAndDelayedResultsRunOnePassAtATime() async throws {
   let session = try await AutomaticSession(worker)
   defer { session.remove() }
   try #require(await worker.reached() == .tick)
-  session.send(.notifications(true))
+  session.send(.notifications(fakeApp, true))
   // The worker is stuck for ten seconds while events, a command and a restore request arrive.
   for _ in 0..<1000 {
     session.send(.changed)
@@ -92,9 +93,10 @@ func resultAfterADisplayChangeNeverWrites() async throws {
   try #require(await worker.reached() == .tick)
   worker.release()
   _ = await session.time.idle()
-  #expect(worker.fake.moved == all)
+  // Window 1 joins the tiles that belong there.
+  #expect(worker.fake.moved == [2, 3, 1])
   #expect(session.manager.plan.allSatisfy { $0.display == 2 })
-  session.desktop.displays = Desktop().displays
+  session.desktop.displays = Screen().displays
   session.keys.action?(.stop)
   try #require(await worker.reached() == .restore)
   await session.releaseAndFinish()
@@ -124,7 +126,8 @@ func passThatGoesStaleBetweenWritesStopsAndStaysRecoverable(_ event: Observation
   #expect(session.manager.tracker.revision == revision)
   #expect(session.manager.automatic)
   let saved = try session.journal.load()
-  #expect(saved.originals == all.map { WindowSample(id: $0, frame: originals[$0]!) })
+  // Window 3 was never written and needs no entry yet.
+  #expect(saved.originals == [1, 2].map { WindowSample(id: $0, frame: originals[$0]!) })
 
   // The next pass finishes the job without replacing the first originals.
   session.time.advance(by: ms(500))
@@ -132,7 +135,9 @@ func passThatGoesStaleBetweenWritesStopsAndStaysRecoverable(_ event: Observation
   worker.release()
   _ = await session.time.idle()
   #expect(worker.fake.moved == all)
-  #expect(try session.journal.load() == saved)
+  #expect(
+    try session.journal.load().originals
+      == all.map { WindowSample(id: $0, frame: originals[$0]!) })
   session.keys.action?(.stop)
   try await session.expectRestored(worker)
 }
@@ -194,7 +199,7 @@ func sleepSuspendsPassesUntilAFreshReadAfterWake() async throws {
   #expect(session.manager.tracker.slots.count == 3)
   #expect(worker.fake.frames[3] == tiled[3])
   #expect(worker.fake.frames[1]?.width == 584)
-  session.desktop.displays = Desktop().displays
+  session.desktop.displays = Screen().displays
   session.keys.action?(.stop)
   try await session.expectRestored(worker)
 }
@@ -281,28 +286,84 @@ func permissionLossEndsTheSessionAndKeepsOriginals(_ loss: PermissionLoss) async
   try await session.expectRestored(worker)
 }
 
+/// The window did move, so the next pass finds it where it belongs.
 @MainActor
 @Test(.timeLimit(.minutes(1)))
-func failedReadbackAfterAMoveEndsTheSessionWithoutARetry() async throws {
+func failedReadbackAfterAMoveIsConfirmedByTheNextPass() async throws {
   let worker = Worker(visible: all)
   worker.failReadback = (2, AccessError.incomplete("Readback"))
   let session = try await AutomaticSession(worker)
   defer { session.remove() }
   try #require(await worker.reached() == .tick)
   worker.release()
-  try #require(await worker.reached() == .restore)
-  #expect(worker.fake.moved == [1, 2])
-  #expect(session.keys.action == nil)
-  #expect(session.manager.message.contains("window size constraints"))
-  #expect(!session.manager.activity.transcript.contains("Automatic snapshot"))
-  #expect(session.manager.pending.originals.map(\.id) == all)
-  await session.releaseAndFinish()
-  #expect(worker.fake.frames == originals)
+  #expect(await session.time.idle() == ms(400))
+  // Window 1 is undone. Window 2 cannot be read, so its original stays saved.
+  #expect(worker.fake.moved == [1, 2, 1])
+  #expect(
+    try session.journal.load().originals == [WindowSample(id: 2, frame: originals[2]!)])
+  #expect(session.manager.automatic)
+  worker.failReadback = nil
+  try await session.pass(worker)
+  #expect(worker.fake.moved == [1, 2, 1, 1, 3])
+  session.keys.action?(.stop)
+  try await session.expectRestored(worker)
+}
+
+/// The windows are put back each time, and after three times the app is left alone.
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func repeatedlyFailedMovesSetTheAppAside() async throws {
+  let worker = Worker(visible: all)
+  worker.fake.failMove = 2
+  let session = try await AutomaticSession(worker)
+  defer { session.remove() }
+  let manager = session.manager
+  for attempt in 1...3 {
+    try #require(await worker.reached() == .tick)
+    worker.fake.moved = []
+    worker.release()
+    let due = await session.time.idle()
+    #expect(worker.fake.moved == [1, 2, 1])
+    #expect(manager.session.setAside.isEmpty == (attempt < 3))
+    #expect(worker.fake.frames == originals)
+    session.time.advance(by: due - session.time.now)
+  }
+  #expect(manager.automatic)
+  #expect(manager.session.setAside == [fakeApp])
+  #expect(manager.tracker.slots.isEmpty)
+  #expect(manager.activity.transcript.contains("Stopped tiling this app"))
+  #expect(manager.message.contains("1 set aside after failed moves"))
+  #expect(try session.journal.load().isEmpty)
+  #expect(session.sources.watched.isEmpty)
+  let steps = worker.steps.count
+  for _ in 0..<60 {
+    session.send(.app(fakeApp))
+    session.time.advance(by: .seconds(1))
+    _ = await session.time.idle()
+  }
+  #expect(worker.steps.count == steps, "It is not even read again")
+
+  // Turning it off and on tries again.
+  worker.fake.failMove = nil
+  let app = try #require(manager.apps.first)
+  manager.include(app, false)
+  session.time.advance(by: ms(100))
+  _ = await session.time.idle()
+  #expect(manager.session.setAside.isEmpty)
+  manager.include(app, true)
+  session.time.advance(by: ms(400))
+  try #require(await worker.reached() == .tick)
+  worker.fake.moved = []
+  worker.release()
+  _ = await session.time.idle()
+  #expect(worker.fake.moved == all)
+  session.keys.action?(.stop)
+  try await session.expectRestored(worker)
 }
 
 @MainActor
 @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-func unsettledReadsAreRetriedWithALimit(movedDuringRead: Bool) async throws {
+func unsettledReadsAreRetriedMoreAndMoreRarely(movedDuringRead: Bool) async throws {
   let worker = Worker(visible: all)
   if movedDuringRead {
     worker.disturb = 1
@@ -311,24 +372,36 @@ func unsettledReadsAreRetriedWithALimit(movedDuringRead: Bool) async throws {
   }
   let session = try await AutomaticSession(worker)
   defer { session.remove() }
-  for attempt in 1...3 {
+  var expected = Duration.zero
+  for (attempt, delay) in [400, 800, 1600, 3200, 6400, 12800, 25600, 30000, 30000].enumerated() {
     try #require(await worker.reached() == .tick)
     worker.release()
-    #expect(await session.time.idle() == ms(400 * attempt))
-    #expect(session.manager.activity.latestError?.contains("snapshot \(attempt)/4") == true)
+    _ = await session.time.idle()
+    #expect(session.time.now == expected)
+    #expect(
+      session.manager.activity.latestError?.contains("attempt \(min(attempt + 1, 4))") == true)
+    let steps = worker.steps.count
     // Neither events nor shortcuts bring the retry forward.
-    for _ in 0..<20 { session.send(.changed) }
+    for _ in 0..<20 { session.send(.app(fakeApp)) }
     session.keys.action?(.increase)
-    session.time.advance(by: ms(399))
-    #expect(session.time.armed)
+    session.time.advance(by: ms(delay - 1))
+    _ = await session.time.idle()
+    #expect(worker.steps.count == steps)
     session.time.advance(by: ms(1))
+    expected += ms(delay)
   }
   try #require(await worker.reached() == .tick)
   #expect(session.manager.automatic)
-  await session.releaseAndFinish()
-  #expect(!session.manager.automatic)
+  #expect(session.manager.message.contains("1 not responding"))
   #expect(worker.fake.moves == 0)
-  #expect(session.manager.message.contains("repeated incomplete reads"))
+  worker.disturb = nil
+  worker.failConnect = nil
+  worker.release()
+  _ = await session.time.idle()
+  #expect(worker.fake.moved == all)
+  #expect(session.manager.activity.transcript.contains("Fake App can be tiled again"))
+  session.keys.action?(.stop)
+  try await session.expectRestored(worker)
 }
 
 @MainActor
@@ -370,11 +443,13 @@ func missingNotificationsDegradeToPolling() async throws {
   defer { session.remove() }
   try await session.tileOnce(worker)
   #expect(session.sources.starts == 1)
-  for _ in 0..<3 { session.send(.notifications(false)) }
+  for _ in 0..<3 { session.send(.notifications(fakeApp, false)) }
   let notes = session.manager.activity.entries.filter { $0.line.contains("notifications") }
   #expect(notes.count == 1)
   #expect(session.manager.automatic)
   worker.visible = [1, 2]
+  // The app keeps the closed window, as many do, so its original is kept too.
+  worker.existing = [3]
   for pass in 1...4 {
     #expect(await session.time.idle() == ms(400 * pass))
     session.time.advance(by: ms(400))
@@ -437,22 +512,23 @@ func settingsChangesDoNotWaitForTheFallback() async throws {
 
 @MainActor
 @Test(.timeLimit(.minutes(1)))
-func applicationExitEndsTheSession() async throws {
+func applicationExitRetiresItsSlotsAndKeepsTheSession() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
   defer { session.remove() }
   try await session.tileOnce(worker)
-  session.send(.notifications(true))
-  session.send(.changed)
-  worker.failConnect = AccessError.exited
+  session.desktop.presence = .exited
+  session.send(.apps)
   session.time.advance(by: ms(400))
-  try #require(await worker.reached() == .tick)
-  worker.release()
-  try #require(await worker.reached() == .restore)
-  #expect(session.manager.message == "The selected app exited.")
-  #expect(session.keys.action == nil)
-  await session.releaseAndFinish()
-  #expect(session.manager.pending.originals.map(\.id) == all)
+  _ = await session.time.idle()
+  #expect(worker.steps == [.tick], "Nothing is left to read")
+  #expect(session.manager.tracker.slots.isEmpty)
+  #expect(session.manager.automatic)
+  #expect(try session.journal.load().isEmpty)
+  #expect(session.sources.watched.isEmpty)
+  session.keys.action?(.stop)
+  await withCheckedContinuation { done in session.manager.quitting = { done.resume() } }
+  #expect(session.manager.message == "Automatic tiling stopped.")
 }
 
 // MARK: Event thread
@@ -479,30 +555,41 @@ private final class Received {
 /// Blocks the main actor so nothing can be delivered until it returns.
 @MainActor private func block(until semaphore: DispatchSemaphore) { semaphore.wait() }
 
+private let first = ProcessIdentity(pid: 1, launchedAt: 1)
+private let second = ProcessIdentity(pid: 2, launchedAt: 1)
+
 @MainActor
 @Test(.timeLimit(.minutes(1)))
 func eventThreadCoalescesCallbacksAndEndsOnStop() async throws {
   let received = Received()
-  let thread = EventThread { received.add($0) }
   let posted = DispatchSemaphore(value: 0)
   let finished = AsyncStream<Void>.makeStream()
-  thread.start(
-    finished: { finished.continuation.yield() },
-    register: {
-      for _ in 0..<1000 { thread.changed() }
+  let thread = EventThread(
+    register: { process, thread in
+      for _ in 0..<1000 { thread.changed(process) }
       posted.signal()
       return .init(source: source(), owner: nil, complete: true)
-    })
+    }) { received.add($0) }
+  thread.watch([first])
+  thread.start(finished: { finished.continuation.yield() })
   block(until: posted)
-  #expect(await received.next() == .changed)
-  #expect(await received.next() == .notifications(true))
+  #expect(await received.next() == .app(first))
+  #expect(await received.next() == .notifications(first, true))
   #expect(received.events.count == 2)
+  // Another app is added while the thread runs. Nothing is said about the first one.
+  thread.watch([first, second])
+  #expect(await received.next() == .app(second))
+  #expect(await received.next() == .notifications(second, true))
+  thread.watch([second])
+  thread.changed(first)
+  thread.changed(second)
+  #expect(await received.next() == .app(second))
   thread.stop()
   for await _ in finished.stream { break }
-  thread.changed()
-  thread.degraded()
+  thread.changed(second)
+  thread.degraded(second)
   await flush()
-  #expect(received.events.count == 2)
+  #expect(received.events.count == 5)
 }
 
 /// Runs after everything already queued for the main thread.
@@ -512,20 +599,20 @@ func eventThreadCoalescesCallbacksAndEndsOnStop() async throws {
 
 @MainActor
 @Test(.timeLimit(.minutes(1)))
-func eventThreadStoppedDuringRegistrationNeverRunsOrReports() async throws {
+func eventThreadStoppedDuringRegistrationNeverReports() async throws {
   let received = Received()
-  let thread = EventThread { received.add($0) }
   let entered = DispatchSemaphore(value: 0)
   let gate = DispatchSemaphore(value: 0)
   let finished = AsyncStream<Void>.makeStream()
-  thread.start(
-    finished: { finished.continuation.yield() },
-    register: {
+  let thread = EventThread(
+    register: { process, thread in
       entered.signal()
       gate.wait()
-      thread.changed()
+      thread.changed(process)
       return .init(source: source(), owner: nil, complete: true)
-    })
+    }) { received.add($0) }
+  thread.watch([first])
+  thread.start(finished: { finished.continuation.yield() })
   block(until: entered)
   thread.stop()
   gate.signal()
@@ -537,19 +624,23 @@ func eventThreadStoppedDuringRegistrationNeverRunsOrReports() async throws {
 /// Private notification centers stand in for the workspace, and no window is registered.
 @MainActor
 @Test(.timeLimit(.minutes(1)))
-func systemNotificationsBecomeEventsForTheSelectedAppOnly() async throws {
+func systemNotificationsBecomeEvents() async throws {
   let workspace = NotificationCenter()
   let application = NotificationCenter()
   let locks = NotificationCenter()
   let received = Received()
   let sources = SystemSources(
     workspace: workspace, application: application, locks: locks, register: { _, _ in nil })
-  let app = NSRunningApplication.current
+  // Any app with a launch date. It only appears in the notifications posted here.
+  let app = try #require(
+    NSWorkspace.shared.runningApplications.first { ProcessIdentity($0) != nil })
+  let process = try #require(ProcessIdentity(app))
   func post(_ name: Notification.Name) {
     workspace.post(
       name: name, object: nil, userInfo: [NSWorkspace.applicationUserInfoKey: app])
   }
   func postAll() {
+    post(NSWorkspace.didLaunchApplicationNotification)
     post(NSWorkspace.didTerminateApplicationNotification)
     post(NSWorkspace.didHideApplicationNotification)
     post(NSWorkspace.didUnhideApplicationNotification)
@@ -568,19 +659,15 @@ func systemNotificationsBecomeEventsForTheSelectedAppOnly() async throws {
   let system: [ObservationEvent] = [
     .sleep, .wake, .sleep, .wake, .displays, .locked, .unlocked, .changed, .locked, .unlocked,
   ]
-  sources.start(.init(pid: app.processIdentifier, launchedAt: 1)) { received.add($0) }
+  let expected = [.apps, .apps] + Array(repeating: .app(process), count: 3) + system
+  sources.start { received.add($0) }
   postAll()
   // Delivered before the post returns, so a pass is stopped before the Mac sleeps.
-  #expect(received.events == [.changed, .changed, .changed, .changed] + system)
-
-  received.events = []
-  sources.start(.init(pid: app.processIdentifier + 1, launchedAt: 1)) { received.add($0) }
-  postAll()
-  #expect(received.events == system)
+  #expect(received.events == expected)
   sources.stop()
   postAll()
   await flush()
-  #expect(received.events == system)
+  #expect(received.events == expected)
 }
 
 @MainActor
@@ -591,6 +678,7 @@ func missingWindowGetsAFullSettlePeriodAfterWake(_ event: ObservationEvent) asyn
   defer { session.remove() }
   try await session.tileOnce(worker)
   worker.visible = [1, 2]
+  worker.existing = [3]
   func poll() async throws {
     session.time.advance(by: await session.time.idle() - session.time.now)
     try #require(await worker.reached() == .tick)
@@ -608,12 +696,26 @@ func missingWindowGetsAFullSettlePeriodAfterWake(_ event: ObservationEvent) asyn
   try await session.expectRestored(worker)
 }
 
+/// Another app is registered while the first one fails, and the first is tried again.
 @MainActor
 @Test(.timeLimit(.minutes(1)))
-func failedRegistrationReportsPollingOnly() async throws {
+func failedRegistrationReportsPollingAndIsRepeated() async throws {
   let received = Received()
-  let thread = EventThread { received.add($0) }
-  thread.start(register: { nil })
-  #expect(await received.next() == .notifications(false))
+  let attempts = OSAllocatedUnfairLock(initialState: 0)
+  let thread = EventThread(
+    register: { process, _ in
+      let fails =
+        process == first
+        && attempts.withLock { count in
+          count += 1
+          return count == 1
+        }
+      return fails ? nil : .init(source: source(), owner: nil, complete: true)
+    }) { received.add($0) }
+  thread.watch([first, second])
+  thread.start()
+  #expect(await received.next() == .notifications(first, false))
+  #expect(await received.next() == .notifications(second, true))
+  #expect(await received.next() == .notifications(first, true))
   thread.stop()
 }

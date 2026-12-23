@@ -24,7 +24,7 @@ struct SpacegauchoApp: App {
   var body: some Scene {
     Window("Spacegaucho · Swift Preview", id: "manager") {
       Panel(model: delegate.manager)
-    }.defaultSize(width: 620, height: 560)
+    }.defaultSize(width: 680, height: 680)
     Window("Activity Log", id: "activity") {
       ActivityWindow(log: delegate.manager.activity)
     }.defaultSize(width: 780, height: 440)
@@ -81,8 +81,8 @@ struct Preferences: View {
   @ObservedObject var model: Manager
   var body: some View {
     HStack {
-      Picker("Layout", selection: $model.axis) {
-        ForEach(Axis.allCases, id: \.self) { Text($0.rawValue) }
+      Picker("Layout", selection: $model.layout) {
+        ForEach(TileLayout.allCases, id: \.self) { Text($0.name) }
       }.pickerStyle(.segmented)
       Stepper("Gap \(Int(model.gap)) pt", value: $model.gap, in: SavedSettings.gaps, step: 2)
     }.disabled(!model.automatic && (model.busy || !model.pending.isEmpty))
@@ -111,19 +111,6 @@ struct Panel: View {
           }
         }
       }
-      HStack {
-        Picker("App", selection: $model.selection) {
-          Text("Simulation").tag(nil as ProcessIdentity?)
-          ForEach(
-            model.apps.keys.sorted { model.apps[$0, default: ""] < model.apps[$1, default: ""] },
-            id: \.self
-          ) { key in
-            Text(model.apps[key] ?? "").tag(Optional(key))
-          }
-        }
-        Button("Refresh apps") { model.refreshApps() }
-        Button("Preview") { model.preview() }.keyboardShortcut("p")
-      }.disabled(model.busy || !model.pending.isEmpty || model.blocked)
       Preferences(model: model)
       Diagram(model: model).frame(height: 132)
       Text(model.message).font(.callout).foregroundStyle(.secondary)
@@ -131,11 +118,14 @@ struct Panel: View {
         VStack(alignment: .leading, spacing: 8) {
           Text("Global shortcuts").font(.headline)
           Text(
-            "Hold ⌃⌥⌘ and press ← or → to focus, Space to flip the layout, ↑ or ↓ to change gaps, or Esc to stop and restore."
+            "Hold ⌃⌥⌘ and press ← or → to focus, Space to change the layout, ↑ or ↓ to change gaps, or Esc to stop and restore."
           )
+        }
+        AppList(model: model)
+        HStack {
+          Spacer()
           Button("Stop and restore") { model.stopAutomatic() }.buttonStyle(.borderedProminent)
         }
-        Spacer()
       } else if !model.pending.isEmpty {
         Text("\(model.pending.count) window(s) saved for restoration").font(.headline)
         Spacer()
@@ -143,63 +133,71 @@ struct Panel: View {
           if !model.restoreOnQuit {
             Toggle("Other managers are off", isOn: $model.confirmed)
           }
-          Button("Clear if app exited") { model.clearExited() }
+          Button("Clear exited apps") { model.clearExited() }
           Spacer()
           Button("Restore originals") { model.restore() }.disabled(
             !model.restoreOnQuit && !model.confirmed
           ).buttonStyle(.borderedProminent)
         }.disabled(model.busy || model.blocked)
       } else {
-        List(model.tracker.slots.filter { model.hasPreview && $0.binding != nil }) { slot in
-          HStack {
-            Toggle(
-              "Window \(slot.id)",
-              isOn: Binding(
-                get: { model.chosen.contains(slot.id) },
-                set: { value in
-                  if value { model.chosen.insert(slot.id) } else { model.chosen.remove(slot.id) }
-                  model.includeNew = false
-                  model.confirmed = false
-                }))
-            Spacer()
-            Text(summary(slot.lastSeen.frame))
-            if let target = model.plan.first(where: { $0.slot == slot.id }) {
-              Text("→ " + summary(target.target)).foregroundStyle(.secondary)
-            }
-          }.monospacedDigit()
-        }.disabled(model.busy)
-        Toggle(
-          "Include all current and future eligible windows of this app",
-          isOn: Binding(
-            get: { model.includeNew },
-            set: { enabled in
-              model.includeNew = enabled
-              model.confirmed = false
-              if enabled {
-                model.chosen = Set(model.tracker.slots.filter { $0.binding != nil }.map(\.id))
-              }
-            })
-        ).disabled(model.busy || model.selection == nil || !model.hasPreview || model.blocked)
+        AppList(model: model).disabled(model.busy || model.blocked)
+        Text(
+          "Windows of the apps that are turned on will be moved and resized. Their original frames are saved first and restored when you stop or quit."
+        ).font(.callout).fixedSize(horizontal: false, vertical: true)
         HStack {
-          Toggle("Other managers are off. Test windows only.", isOn: $model.confirmed)
+          Toggle("Other window managers are off", isOn: $model.confirmed)
+            .disabled(!model.hasPreview || model.simulated)
           Spacer()
-          if model.includeNew {
-            Button("Start automatic tiling") { model.startAutomatic() }
-              .disabled(!model.canStart).buttonStyle(.borderedProminent)
-          } else {
-            Button("Tile once") { model.tile() }.buttonStyle(.borderedProminent)
-              .disabled(
-                !model.confirmed || model.plan.isEmpty || model.plan.count != model.chosen.count)
-          }
-        }.disabled(model.busy || model.selection == nil || model.blocked)
+          Button("Simulate") { model.simulate() }
+          Button("Preview") { model.preview() }.keyboardShortcut("p")
+          Button("Start automatic tiling") { model.startAutomatic() }
+            .disabled(!model.canStart).buttonStyle(.borderedProminent)
+        }.disabled(model.busy || model.blocked)
       }
-    }.padding(22).frame(minWidth: 600, minHeight: 530)
+    }.padding(22).frame(minWidth: 640, minHeight: 600)
       .onDisappear { dismissWindow(id: "activity") }
       .onAppear { if !model.blocked && model.pending.isEmpty { model.preview() } }
   }
+}
 
-  func summary(_ frame: CGRect) -> String {
-    String(format: "%.0f × %.0f at %.0f, %.0f", frame.width, frame.height, frame.minX, frame.minY)
+/// Every app that could be tiled, with its windows and whether it is included.
+struct AppList: View {
+  @ObservedObject var model: Manager
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Text("Apps").font(.headline)
+        Spacer()
+        Button("Include none") { model.includeAll(false) }
+        Button("Include all") { model.includeAll(true) }
+      }
+      List(model.apps) { app in
+        HStack {
+          Toggle(
+            app.name,
+            isOn: Binding(
+              get: { model.isIncluded(app) }, set: { model.include(app, $0) }))
+          Spacer()
+          Text(status(app)).foregroundStyle(.secondary).monospacedDigit()
+        }
+      }.frame(minHeight: 150)
+      Toggle(
+        "Also tile apps that are opened later",
+        isOn: Binding(get: { model.choice.newApps }, set: { model.includeNewApps($0) }))
+    }
+  }
+
+  private func status(_ app: AppEntry) -> String {
+    guard model.isIncluded(app) else { return "Left alone" }
+    if model.session.setAside.contains(app.process) {
+      return "Set aside after failed moves. Turn off and on to retry"
+    }
+    if model.unreadable.contains(app.process) { return "Not responding" }
+    return switch model.windowCount(app.process) {
+    case nil: ""
+    case 1: "1 window"
+    case let count?: "\(count) windows"
+    }
   }
 }
 
@@ -207,7 +205,7 @@ struct Diagram: View {
   @ObservedObject var model: Manager
   var body: some View {
     let displays = model.displays
-    let plan = model.plan
+    let plan = model.session.plan
     Canvas { context, size in
       let bounds = displays.reduce(CGRect.null) { $0.union($1.area) }
       guard !bounds.isNull else { return }

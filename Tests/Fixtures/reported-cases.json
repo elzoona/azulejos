@@ -60,7 +60,7 @@
       "steps": [
         {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
         {"do": "it waits one interval", "open": {"111": "101"}, "focus": 111, "slots": [1, 2], "writes": []},
-        {"do": "both stay, so it is a window", "owners": {"1": 101, "2": 201, "3": 111}, "tiles": [101, 201, 111]}
+        {"do": "both stay, so it is a window", "owners": {"1": 101, "2": 201, "3": 111}, "tiles": [101, 111, 201]}
       ]
     },
     {
@@ -77,7 +77,7 @@
       "source": "native tab detach",
       "steps": [
         {"do": "open two windows", "open": {"101": [100, 60, 500, 400], "201": [300, 100, 600, 500]}, "focus": 101, "owners": {"1": 101, "2": 201}, "tiles": [101, 201], "writes": [101, 201]},
-        {"do": "101 is dragged out and the group shows its other tab", "detach": {"window": 101, "to": [700, 300, 400, 300], "shows": 111}, "focus": 101, "owners": {"1": 101, "2": 201, "3": 111}, "tiles": [101, 201, 111]}
+        {"do": "101 is dragged out and the group shows its other tab", "detach": {"window": 101, "to": [700, 300, 400, 300], "shows": 111}, "focus": 101, "owners": {"1": 101, "2": 201, "3": 111}, "tiles": [101, 111, 201]}
       ]
     },
     {

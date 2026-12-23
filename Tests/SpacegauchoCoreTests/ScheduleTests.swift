@@ -5,6 +5,19 @@ import Testing
 private typealias Schedule = ObservationSchedule
 
 private func ms(_ value: Int) -> Duration { .milliseconds(value) }
+private let owner = ProcessIdentity(pid: 42, launchedAt: 1000)
+private let failure = Schedule.Outcome(failed: [owner])
+
+private func done(wrote: Bool = false, settling: Bool = false) -> Schedule.Outcome {
+  .init(read: [owner], settling: settling ? [owner] : [], wrote: wrote)
+}
+
+/// A schedule for one app.
+private func start() -> Schedule {
+  var schedule = Schedule(at: .zero)
+  schedule.manage([owner])
+  return schedule
+}
 
 private func begin(_ schedule: inout Schedule, at time: Duration) throws -> Schedule.Pass {
   let pass = schedule.begin(at: time)
@@ -20,30 +33,30 @@ private func pass(
   let pass = try begin(&schedule, at: start)
   #expect(schedule.deadline == nil)
   #expect(schedule.begin(at: start + ms(9999)) == nil)
-  let outcome = Schedule.Outcome.complete(wrote: wrote, settling: settling)
+  let outcome = done(wrote: wrote, settling: settling)
   #expect(schedule.finish(pass, outcome, at: start + taking) == .commit)
   return start
 }
 
 /// A schedule after its first pass at zero, with notifications working and nothing pending.
 private func idle() throws -> Schedule {
-  var schedule = Schedule(at: .zero)
-  schedule.receive(.notifications(true), at: .zero)
+  var schedule = start()
+  schedule.receive(.notifications(owner, true), at: .zero)
   #expect(try pass(&schedule) == .zero)
   return schedule
 }
 
 @Test func pollingFallsBackDeliberately() throws {
-  var schedule = Schedule(at: .zero)
+  var schedule = start()
   // Notifications count as missing until they are known to work.
   try pass(&schedule)
   #expect(schedule.deadline == ms(400))
-  schedule.receive(.notifications(true), at: ms(100))
+  schedule.receive(.notifications(owner, true), at: ms(100))
   // The first read may have come before the subscription.
   #expect(schedule.deadline == ms(200))
   try pass(&schedule)
   #expect(schedule.deadline == ms(2200))
-  schedule.receive(.notifications(false), at: ms(300))
+  schedule.receive(.notifications(owner, false), at: ms(300))
   #expect(schedule.deadline == ms(600))
   schedule = try idle()
   schedule.receive(.changed, at: ms(1000))
@@ -86,7 +99,7 @@ private func idle() throws -> Schedule {
   // Echoes arrive both before and after the pass returns.
   schedule.receive(.changed, at: start + ms(5))
   #expect(schedule.isCurrent(writing))
-  _ = schedule.finish(writing, .complete(wrote: true, settling: false), at: start + ms(20))
+  _ = schedule.finish(writing, done(wrote: true, settling: false), at: start + ms(20))
   schedule.receive(.changed, at: start + ms(30))
   #expect(schedule.deadline == start + ms(420))
   try pass(&schedule)
@@ -100,20 +113,26 @@ private func idle() throws -> Schedule {
   schedule.receive(.command, at: ms(1060))
   #expect(try #require(schedule.deadline) <= ms(1060))
   let failed = try begin(&schedule, at: ms(1060))
-  #expect(schedule.finish(failed, .incomplete, at: ms(1100)) == .retry(1))
+  #expect(schedule.finish(failed, failure, at: ms(1100)) == .commit)
+  #expect(schedule.failures(of: owner) == 1)
   schedule.receive(.command, at: ms(1110))
+  // The pass can serve other apps, but it leaves this one alone.
+  let other = try begin(&schedule, at: ms(1110))
+  #expect(other.reads.isEmpty && other.resting == [owner])
+  #expect(schedule.finish(other, .init(), at: ms(1110)) == .commit)
   #expect(schedule.deadline == ms(1500))
 }
 
-@Test func eventsCannotUseUpTheReadAttemptsEarly() throws {
+@Test func eventsCannotBringARetryForward() throws {
   var schedule = try idle()
   schedule.receive(.changed, at: ms(1000))
-  var decisions: [Schedule.Decision] = []
+  var failures: [Int] = []
   var starts: [Duration] = []
   func fail() throws {
     let start = try #require(schedule.deadline)
     let pass = try begin(&schedule, at: start)
-    decisions.append(schedule.finish(pass, .incomplete, at: start))
+    #expect(schedule.finish(pass, failure, at: start) == .commit)
+    failures.append(schedule.failures(of: owner))
     starts.append(start)
     for offset in 1...30 { schedule.receive(.changed, at: start + ms(offset * 10)) }
   }
@@ -122,10 +141,9 @@ private func idle() throws -> Schedule {
   // A complete read starts the count again.
   schedule.receive(.changed, at: ms(5000))
   for _ in 0..<4 { try fail() }
-  #expect(
-    decisions == [.retry(1), .retry(2), .retry(3), .retry(1), .retry(2), .retry(3), .exhausted])
-  #expect(starts[2] - starts[0] == ms(800))
-  #expect(starts[6] - starts[3] == ms(1200))
+  #expect(failures == [1, 2, 3, 1, 2, 3, 4])
+  #expect(starts[2] - starts[0] == ms(400 + 800))
+  #expect(starts[6] - starts[3] == ms(400 + 800 + 1600))
 }
 
 @Test func displayChangesAndSleepDiscardTheRunningPass() throws {
@@ -140,7 +158,7 @@ private func idle() throws -> Schedule {
     #expect(schedule.deadline == nil)
     // Even a complete result no longer counts, and a failed one uses no attempt.
     #expect(
-      schedule.finish(old, .complete(wrote: true, settling: false), at: ms(1080)) == .discard)
+      schedule.finish(old, done(wrote: true, settling: false), at: ms(1080)) == .discard)
     let start = try #require(schedule.deadline)
     #expect(start == ms(event == .sleep ? 1570 : 1560))
     let next = try begin(&schedule, at: start)
@@ -148,10 +166,11 @@ private func idle() throws -> Schedule {
     #expect(!schedule.isCurrent(old))
     #expect(schedule.isCurrent(next))
     schedule.receive(.displays, at: start)
-    #expect(schedule.finish(next, .incomplete, at: start) == .discard)
+    #expect(schedule.finish(next, failure, at: start) == .discard)
     let last = try #require(schedule.deadline)
     let retry = try begin(&schedule, at: last)
-    #expect(schedule.finish(retry, .incomplete, at: last) == .retry(1))
+    #expect(schedule.finish(retry, failure, at: last) == .commit)
+    #expect(schedule.failures(of: owner) == 1)
   }
 }
 
@@ -169,9 +188,10 @@ private func idle() throws -> Schedule {
   var schedule = try idle()
   schedule.receive(.changed, at: ms(1000))
   let failed = try begin(&schedule, at: ms(1050))
-  #expect(schedule.finish(failed, .incomplete, at: ms(1050)) == .retry(1))
+  #expect(schedule.finish(failed, failure, at: ms(1050)) == .commit)
+  #expect(schedule.failures(of: owner) == 1)
   schedule.receive(.sleep, at: ms(1100))
-  for event in [ObservationEvent.changed, .command, .displays, .notifications(true)] {
+  for event in [ObservationEvent.changed, .command, .displays, .notifications(owner, true)] {
     schedule.receive(event, at: ms(2000))
     #expect(schedule.deadline == nil)
     #expect(schedule.begin(at: ms(60000)) == nil)
@@ -179,7 +199,8 @@ private func idle() throws -> Schedule {
   schedule.receive(.wake, at: ms(60000))
   #expect(schedule.deadline == ms(60500))
   let next = try begin(&schedule, at: ms(60500))
-  #expect(schedule.finish(next, .incomplete, at: ms(60500)) == .retry(1))
+  #expect(schedule.finish(next, failure, at: ms(60500)) == .commit)
+  #expect(schedule.failures(of: owner) == 1)
 }
 
 @Test func lockStopsPassesIndependentlyOfSleep() throws {
@@ -188,7 +209,7 @@ private func idle() throws -> Schedule {
   let old = try begin(&schedule, at: ms(1050))
   schedule.receive(.locked, at: ms(1060))
   #expect(!schedule.isCurrent(old))
-  #expect(schedule.finish(old, .complete(wrote: false, settling: true), at: ms(1070)) == .discard)
+  #expect(schedule.finish(old, done(wrote: false, settling: true), at: ms(1070)) == .discard)
   // Due only to check again. Nothing may start.
   #expect(schedule.deadline == ms(1070))
   #expect(schedule.begin(at: ms(60000)) == nil)
@@ -224,7 +245,6 @@ private func idle() throws -> Schedule {
   #expect(schedule.deadline == ms(1100))
 }
 
-private let owner = ProcessIdentity(pid: 42, launchedAt: 1000)
 private let area = Display(id: 1, area: CGRect(x: 0, y: 0, width: 1000, height: 800))
 private let home = [1, 2].map {
   WindowSample(id: $0, frame: CGRect(x: 0, y: 0, width: 500, height: 800))
@@ -255,7 +275,7 @@ private func missing(
         )
       ], during: ms(time)...ms(time + 30))
     let settling = tracker.slots.contains { $0.binding == nil }
-    _ = schedule.finish(pass, .complete(wrote: false, settling: settling), at: ms(time + 30))
+    _ = schedule.finish(pass, done(wrote: false, settling: settling), at: ms(time + 30))
     if changes.contains(.removed(slot: 1)) { return (tracker, ms(time), passes) }
   }
   return (tracker, nil, passes)
@@ -326,15 +346,15 @@ private func missing(
   let backend = LeasedBackend(fake, lease: lease)
   let target = CGRect(x: 0, y: 0, width: 300, height: 300)
   _ = try backend.frame(1)
-  #expect(!backend.wrote)
+  #expect(backend.moves == 0)
   fake.failMove = 2
   // A move that fails may still have changed the window.
   #expect(throws: MoveError.failed) { try backend.move(2, to: target) }
-  #expect(backend.wrote)
+  #expect(backend.moves == 1)
   lease.revoke()
   #expect(throws: Superseded.self) { try backend.move(1, to: target) }
   #expect(fake.moved == [2])
   let stale = LeasedBackend(fake, lease: lease)
   #expect(throws: Superseded.self) { try stale.move(1, to: target) }
-  #expect(!stale.wrote)
+  #expect(stale.moves == 0)
 }

@@ -23,7 +23,7 @@ public struct MoveResult: Equatable, Sendable {
     self.frame = frame
   }
 
-  /// The app kept another size. The window is at its target's top-left corner.
+  /// The app kept another size. The window's top-left corner is where it was asked to be.
   public var refused: Bool { frame != move.target }
 }
 
@@ -48,7 +48,7 @@ public struct MoveBatch: Sendable {
     lease: PassLease
   ) throws -> [MoveResult] {
     guard try journal.load() == record else { throw MoveError.pending }
-    let backends = try check(connect, lease)
+    let backends = try check(connect, lease, record)
     var saved = record
     for move in moves where move.window.frame != move.target {
       if !saved[move.process].contains(where: { $0.id == move.window.id }) {
@@ -75,10 +75,16 @@ public struct MoveBatch: Sendable {
 
   /// Everything that can be known before the first write.
   private func check(
-    _ connect: Connect, _ lease: PassLease
+    _ connect: Connect, _ lease: PassLease, _ record: RecoveryRecord
   ) throws -> [ProcessIdentity: any WindowBackend] {
     guard !moves.isEmpty, Set(moves.map(\.window.id)).count == moves.count,
-      moves.allSatisfy({ $0.target.isUsable && isVisible($0.target) && isVisible($0.window.frame) })
+      moves.allSatisfy({ move in
+        // A window can be left outside every display when one is disconnected. It may be brought back
+        // once its original is saved, because then that frame is not taken for one.
+        move.target.isUsable && isVisible(move.target)
+          && (isVisible(move.window.frame)
+            || record[move.process].contains { $0.id == move.window.id })
+      })
     else { throw MoveError.invalid }
     var backends: [ProcessIdentity: any WindowBackend] = [:]
     for move in moves {
@@ -103,9 +109,13 @@ public struct MoveBatch: Sendable {
     guard frame != move.target else { return frame }
     // The user may have minimized it or made it fullscreen during the write.
     guard try backend.exclusion(move.window.id) == nil else { throw MoveError.excluded }
-    guard frame.origin == move.target.origin else { throw MoveError.failed }
+    guard abs(frame.minX - move.target.minX) <= Self.rounding,
+      abs(frame.minY - move.target.minY) <= Self.rounding
+    else { throw MoveError.failed }
     return frame
   }
+  /// An app may round a position. More than this is another position.
+  private static let rounding: CGFloat = 2
 
   /// Put back what this batch moved and retire the entries it added. The lease still applies, so
   /// after a display change this only confirms windows that did not move. An app that no longer

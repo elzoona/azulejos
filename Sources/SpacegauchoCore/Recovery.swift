@@ -90,6 +90,14 @@ public protocol Journal {
   func save(_ record: RecoveryRecord) throws
 }
 
+/// One process's windows, opened, used and released within a single background operation.
+public protocol WindowConnection: WindowBackend {
+  /// `.complete` or `.hidden`. A failed read throws instead, so it never looks like a closed or
+  /// excluded window.
+  var evidence: Evidence { get }
+  func raise(_ id: UInt32) throws
+}
+
 /// Open the windows of exactly this launch, or throw.
 public typealias Connect = (ProcessIdentity) throws -> any WindowBackend
 
@@ -111,18 +119,19 @@ public enum Moves {
     try resize(frame.size)
   }
 
-  /// Put back every window that can be reached. A process that cannot be opened, or a window that
+  /// Put back every window that can be reached, of one process or of all. A process that cannot be opened, or a window that
   /// fails, keeps its entries and does not stop the others. Excluded windows are left alone.
   ///
   /// Throws only if the record on disk is not `record` or could not be updated. Repeating this is
   /// safe: a window that is already back is confirmed without a write.
   public static func restore(
-    _ record: RecoveryRecord, displays: [Display], connect: Connect, journal: Journal
+    _ record: RecoveryRecord, of process: ProcessIdentity? = nil, displays: [Display],
+    connect: Connect, journal: Journal
   ) throws -> [Unrestored] {
     guard try journal.load() == record else { throw MoveError.stale }
     var remaining = record
     var unrestored: [Unrestored] = []
-    for session in record.sessions {
+    for session in record.sessions where process == nil || session.process == process {
       var failure: (any Error)?
       var excluded = false
       do {
