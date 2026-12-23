@@ -450,3 +450,14 @@ private func many(_ count: Int) throws -> (Schedule, [ProcessIdentity]) {
   schedule.receive(.wake, at: ms(2000))
   #expect(schedule.begin(at: ms(2500))?.reads == Set(apps))
 }
+
+/// The event that a pass was for is used up when it starts, so a pass without a result owes it.
+@Test func aPassWithoutAResultOwesItsReads() throws {
+  var (schedule, apps) = try many(5)
+  schedule.receive(.app(apps[2]), at: ms(1000))
+  let pass = try begin(&schedule, at: ms(1050))
+  #expect(schedule.finish(pass, nil, at: ms(1070)) == .discard)
+  let next = try #require(schedule.deadline)
+  #expect(next <= ms(1300))
+  #expect(try begin(&schedule, at: next).reads == [apps[2]])
+}

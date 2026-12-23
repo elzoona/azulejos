@@ -26,8 +26,8 @@ public struct Answers: Sendable {
     guard frame != target else { return false }
     guard let answer = answers[slot], answer.target == target else { return true }
     if frame == answer.accepted { return false }
-    if answer.accepted == nil, now - answer.at < WindowTracker.settleSpacing { return false }
-    return answer.writes < Self.attempts || now - answer.at > Self.calm
+    // After the last attempt `saw` accepts whatever the window has, so this ends.
+    return answer.accepted != nil || now - answer.at >= WindowTracker.settleSpacing
   }
 
   /// Whether a slot needs another look soon.

@@ -293,8 +293,15 @@ private func expectHome(_ world: World, _ sourceLocation: SourceLocation = #_sou
     let world = pair()
     world.layout = layout
     world.open(13, in: one, at: place(1250))
+    try world.settle()
+    // These go beside the focused tile and not to the end, so no tree can be guessed from the order
+    // in which its windows were found.
+    world.open(14, in: one, at: place(30))
+    try world.settle()
+    world.apps[one]?.focused = 12
     world.open(24, in: two, at: place(1600, 500))
     try world.settle()
+    #expect(world.engine.plan.map(\.window.id) == [11, 14, 21, 12, 24, 13, 22])
     let trees = world.engine.arrangement.tilings
     let frames = world.engine.plan.map(\.target)
     let displays = world.displays
@@ -310,7 +317,7 @@ private func expectHome(_ world: World, _ sourceLocation: SourceLocation = #_sou
     try world.settle()
     world.check()
     #expect(Set(world.engine.plan.map(\.display)) == [displays[1 - away].id])
-    #expect(world.engine.plan.count == 6)
+    #expect(world.engine.plan.count == 7)
     // Something happens meanwhile that must not reach the trees.
     world.apps[one]?.focused = 13
     try world.pass()
@@ -422,14 +429,18 @@ private func expectHome(_ world: World, _ sourceLocation: SourceLocation = #_sou
   expectHome(world)
 }
 
-@Test func terminalsThatRoundTheirSizeSettle() throws {
+/// Without gaps the second and third grid divide the height or width of the display and half of it
+/// exactly. Only then could two terminals stay stacked to make room.
+@Test(arguments: [(9, 19, 8), (9, 16, 0), (8, 19, 0)])
+func terminalsThatRoundTheirSizeSettle(_ width: Int, _ height: Int, _ gap: Int) throws {
   for layout in TileLayout.allCases {
-    for count in 1...5 {
+    for count in 1...8 {
       let world = World()
       world.layout = layout
+      world.gap = CGFloat(gap)
       for id in 1...count {
         world.open(UInt32(id), in: app(id), at: place(CGFloat(id) * 10)) {
-          $0.grid = CGSize(width: 9, height: 19)
+          $0.grid = CGSize(width: width, height: height)
         }
       }
       try world.settle(limit: 3)
@@ -437,6 +448,11 @@ private func expectHome(_ world: World, _ sourceLocation: SourceLocation = #_sou
         try world.pass()
         #expect(world.writes.isEmpty, "\(count) terminals in \(layout) are still written")
       }
+      // A few points too many are no reason to give up the layout.
+      let gaps = Gaps(inner: world.gap, edges: world.gap)
+      let room = try #require(Room(area: world.displays[0].area, gaps: gaps))
+      let view = world.engine.arrangement.view(1)
+      #expect(view.shown(in: room).hasSameShape(as: view.tree), "\(count) in \(layout)")
     }
   }
 }
