@@ -139,6 +139,14 @@ public protocol Journal {
   func save(_ record: RecoveryRecord) throws
 }
 
+/// A window that was put back as tall as its display allows, which is less than it was. Its entry is
+/// gone, so this has to be logged.
+public struct Shortened: Equatable, Sendable {
+  public let process: ProcessIdentity
+  public let original: CGRect
+  public let frame: CGRect
+}
+
 /// One process's windows, opened, used and released within a single background operation.
 public protocol WindowConnection: WindowBackend {
   /// `.complete` or `.hidden`. A failed read throws instead, so it never looks like a closed or
@@ -184,11 +192,14 @@ public enum Moves {
   /// opened, or a window that fails, keeps its entries and does not stop the others. Excluded
   /// windows are left alone.
   ///
+  /// A window that is too tall for its display now counts as put back once it is as tall as macOS
+  /// allows. It is added to `shortened`.
+  ///
   /// Throws only if the record on disk is not `record` or could not be updated. Repeating this is
   /// safe: a window that is already back is confirmed without a write.
   public static func restore(
     _ record: RecoveryRecord, of process: ProcessIdentity? = nil, displays: [Display],
-    connect: Connect, journal: Journal
+    connect: Connect, journal: Journal, shortened: inout [Shortened]
   ) throws -> [Unrestored] {
     guard try journal.load() == record else { throw MoveError.stale }
     var remaining = record
@@ -203,6 +214,11 @@ public enum Moves {
               throw MoveError.displayMissing(window.frame)
             }
             try putBack(window, backend, displays)
+            remaining[session.process].removeAll { $0.id == window.id }
+          } catch MoveError.misplaced(let wanted, let got, let area?)
+            where isTallest(got, wanted, area)
+          {
+            shortened.append(Shortened(process: session.process, original: wanted, frame: got))
             remaining[session.process].removeAll { $0.id == window.id }
           } catch { errors.append(error) }
         }
@@ -229,6 +245,13 @@ public enum Moves {
     guard isBack(frame, window.frame) else {
       throw MoveError.misplaced(wanted: window.frame, got: frame, area: area)
     }
+  }
+
+  /// Everything but the height is back, and no more height is to be had.
+  private static func isTallest(_ frame: CGRect, _ original: CGRect, _ area: CGRect) -> Bool {
+    frame.origin == original.origin && frame.width == original.width
+      && original.height > area.height && frame.height >= area.height - 1
+      && frame.height < original.height
   }
 
   /// A window that filled its display cannot get its last point of height back, because macOS stops

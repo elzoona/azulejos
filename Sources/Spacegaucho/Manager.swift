@@ -470,10 +470,14 @@ final class Manager: ObservableObject {
     Task {
       defer { finish() }
       do {
-        let unrestored = try await worker.run {
-          try Moves.restore(
-            record, displays: screens, connect: { try connect($0, true) }, journal: journal)
+        let (unrestored, shortened) = try await worker.run {
+          var shortened: [Shortened] = []
+          let left = try Moves.restore(
+            record, displays: screens, connect: { try connect($0, true) }, journal: journal,
+            shortened: &shortened)
+          return (left, shortened)
         }
+        shortened.forEach(show)
         unrestored.forEach(show)
         if unrestored.isEmpty { activity.record("Original frames restored") }
         message = Self.outcome(unrestored.flatMap(\.errors), reason: reason)
@@ -494,6 +498,12 @@ final class Manager: ObservableObject {
   {
     record.sessions.map { "\(names[$0.process] ?? "an app") \($0.originals.count)" }
       .joined(separator: " · ")
+  }
+
+  private func show(_ window: Shortened) {
+    activity.record(
+      "Restored a window of \(name(window.process)) as tall as its display allows · was \(window.original.readable) · is \(window.frame.readable)"
+    )
   }
 
   /// Every window that was not put back, each with its own reason.
@@ -647,6 +657,7 @@ extension Manager {
       activity.failure(
         "Stopped tiling this app after repeated failures", target: names[process], error)
     }
+    report.shortened.forEach(show)
     report.unrestored.forEach(show)
     for process in session.members.subtracting(update.engine.members)
     where report.setAside[process] == nil {

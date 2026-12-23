@@ -71,6 +71,7 @@ public struct Automatic: Sendable {
     public var setAside: [ProcessIdentity: any Error] = [:]
     /// Windows of released processes that could not be put back yet.
     public var unrestored: [Unrestored] = []
+    public var shortened: [Shortened] = []
     /// The process whose window was raised. The host makes that app active.
     public var focused: ProcessIdentity?
     public var focusFailure: (any Error)?
@@ -603,7 +604,8 @@ extension Automatic {
     let (open, lease) = (pass.open, pass.lease)
     let left = try Moves.restore(
       pass.record, of: process, displays: displays,
-      connect: { LeasedBackend(try open($0, true), lease: lease) }, journal: pass.journal)
+      connect: { LeasedBackend(try open($0, true), lease: lease) }, journal: pass.journal,
+      shortened: &report.shortened)
     pass.record = try pass.journal.load()
     // Without the lease some windows may not have been tried.
     try lease.check()

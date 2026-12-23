@@ -116,6 +116,17 @@ final class Fake: WindowBackend, Journal {
 }
 
 extension Moves {
+  /// For tests in which no window is too tall.
+  static func restore(
+    _ record: RecoveryRecord, displays: [Display], connect: Connect, journal: Journal
+  ) throws -> [Unrestored] {
+    var shortened: [Shortened] = []
+    let left = try restore(
+      record, displays: displays, connect: connect, journal: journal, shortened: &shortened)
+    #expect(shortened.isEmpty)
+    return left
+  }
+
   /// One backend for everything, every display connected. Throws the first reason, if any.
   static func restore(
     _ record: RecoveryRecord, backend: WindowBackend, journal: Journal
@@ -396,6 +407,9 @@ private final class Clipping: WindowBackend, Journal {
   var window: CGRect
   var saved: RecoveryRecord
   var positions: [CGPoint] = []
+  var shortened: [Shortened] = []
+  /// An app that keeps its windows lower than macOS would.
+  var limit = CGFloat.infinity
 
   init(_ display: Display, window: CGRect, original: CGRect) {
     self.display = display
@@ -412,7 +426,7 @@ private final class Clipping: WindowBackend, Journal {
       frame, within: area,
       resize: { size in
         let room = display.area.maxY - 1 - window.minY
-        window.size = CGSize(width: size.width, height: min(size.height, room))
+        window.size = CGSize(width: size.width, height: min(size.height, room, limit))
       },
       reposition: {
         positions.append($0)
@@ -426,7 +440,8 @@ private final class Clipping: WindowBackend, Journal {
     // The lease wraps the backend during a session and has to pass the area on.
     try Moves.restore(
       saved, displays: [display],
-      connect: { _ in LeasedBackend(self, lease: PassLease()) }, journal: self
+      connect: { _ in LeasedBackend(self, lease: PassLease()) }, journal: self,
+      shortened: &shortened
     ).flatMap(\.errors)
   }
 }
@@ -465,15 +480,30 @@ func aWindowBelowTheUsableAreaIsRestoredWhole(_ display: Display, _ original: CG
   #expect(backend.saved.isEmpty)
 }
 
-@Test func aWindowTallerThanItsDisplayKeepsItsEntryAndSaysWhy() throws {
+/// The Dock moved to its display, so it no longer fits.
+@Test func aWindowTallerThanItsDisplayIsRestoredAsTallAsPossible() throws {
+  let original = CGRect(x: 0, y: 43, width: 700, height: 948)
+  let got = CGRect(x: 0, y: 43, width: 700, height: 889)
+  let backend = Clipping(
+    withDock, window: CGRect(x: 8, y: 42, width: 650, height: 492), original: original)
+  #expect(try backend.restore().isEmpty)
+  #expect(backend.window == got)
+  #expect(backend.saved.isEmpty)
+  #expect(backend.shortened == [Shortened(process: key, original: original, frame: got)])
+}
+
+/// More height was to be had, so the app may still take it later.
+@Test func aWindowThatStaysTooShortKeepsItsEntryAndSaysWhy() throws {
   let original = CGRect(x: 0, y: 34, width: 700, height: 948)
   let backend = Clipping(
     withDock, window: CGRect(x: 8, y: 42, width: 650, height: 492), original: original)
+  backend.limit = 600
   let errors = try backend.restore()
   #expect(backend.saved.originals.map(\.frame) == [original])
+  #expect(backend.shortened.isEmpty)
   #expect(
     errors.map { "\($0)" } == [
-      "A window should be 700 × 948 at (0, 34), but is 700 × 889 at (0, 34) after the move. The usable part of its display is 1512 × 890 at (0, 34), which is too short for this window"
+      "A window should be 700 × 948 at (0, 34), but is 700 × 600 at (0, 34) after the move. The usable part of its display is 1512 × 890 at (0, 34), which is too short for this window"
     ])
 }
 
