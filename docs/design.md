@@ -11,7 +11,7 @@ The Rust app is the source for macOS behavior. Read the code and its [reported c
 3. T3, then T4 on two displays.
 4. W1 to W4: workspaces, then parking.
 
-Writes to more than one process always go through a move batch. Nothing parks a window before W2 is done.
+Every write to a window of a multi-app session goes through a move batch. Nothing parks a window before W2 is done.
 
 ## Layout tree
 
@@ -36,6 +36,8 @@ Fullscreen Layout and floats are states beside the tree, so turning them off ret
 ## Every app
 
 The unit of a session becomes the desktop. Each process is read separately and has its own evidence, so one slow app delays only itself. A process that cannot be read keeps its slots and tiles. Its windows are not written.
+
+A pass writes one [move batch](architecture.md#move-batches) per process, all under the same lease, because a batch is undone as a whole. A failing app then loses only its own changes. A batch across processes is for actions that must happen together, such as a workspace switch.
 
 All regular apps are included, except this app and an exclusion list. The user sees the exact set before the first start.
 
