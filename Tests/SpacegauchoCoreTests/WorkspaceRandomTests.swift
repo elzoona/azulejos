@@ -172,12 +172,12 @@ func longRandomSessionsNeverLoseASlot(seed: UInt64) throws {
           try demand(after.map(\.id) == before.workspaces.map(\.id), "other workspaces")
           try demand(
             model.plan().focus == before.plan().focus || before.plan().focus?.slot == nil,
-            "focus did not return \(String(describing: model.plan().focus)) was \(String(describing: before.plan().focus)) \(before.history) "
+            "focus did not return"
           )
           for (new, old) in zip(after, before.workspaces) {
             try demand(new.floats == old.floats || before.mode == .onePerDisplay, "floats moved")
             try demand(
-              Set(new.slots) == Set(old.slots), "slots did not return \(new.slots) was \(old.slots)"
+              Set(new.slots) == Set(old.slots), "slots did not return"
             )
             try demand(
               new.tiling.tree == old.tiling.tree,

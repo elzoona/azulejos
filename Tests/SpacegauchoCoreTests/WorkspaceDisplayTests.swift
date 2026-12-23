@@ -369,7 +369,15 @@ private func decode(_ object: [String: Any]) throws -> WorkspaceModel {
     ("dormant name", workspace(4) { $0["dormant"] = true }),
     ("display's workspace with a role", workspace(10) { $0["home"] = "main" }),
     ("two for one display", workspace(10) { $0["home"] = Screens.b.uuid.uuidString }),
-    ("two modes at once", workspace(10) { $0["dormant"] = false }),
+    (
+      "two modes at once",
+      workspace(10) {
+        $0["dormant"] = false
+        $0["tiling"] = ["tree": ["axis": "columns", "children": [Object]()]]
+        $0["floats"] = [Object]()
+        $0["recency"] = [Int]()
+      }
+    ),
     ("focus of a missing slot", workspace(0) { $0["recency"] = [1, 50] }),
     ("slot without focus order", workspace(1) { $0["recency"] = [3, 2] }),
     ("focus twice", workspace(1) { $0["recency"] = [3, 3, 2, 4] }),

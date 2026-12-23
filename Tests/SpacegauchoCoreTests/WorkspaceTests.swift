@@ -226,6 +226,9 @@ func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGR
   model.insert([4])
   #expect(model[model.id("1")]?.tiling.tree.slots == [1, 4, 2])
   #expect(model.focusedSlot == 3, "a new slot does not take focus")
+  model.show("2")
+  model.insert([6])
+  #expect(model.holder(of: 6) == "2", "the workspace with focus is the default")
   let before = model
   check(!model.insert([5, 4]), "one known slot refuses them all")
   check(!model.insert([5, 5]))
