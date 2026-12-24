@@ -6,8 +6,13 @@ import SwiftUI
 @MainActor
 final class Manager: ObservableObject {
   let activity = ActivityLog()
+  let menuTitles = MenuTitles()
+  let menuFocus = MenuFocus()
+  @Published private(set) var menuFront: ProcessIdentity?
+  private(set) var menuGeneration = UUID()
   typealias Snapshot = @Sendable (ProcessIdentity) throws -> Evidence
   private let snapshot: Snapshot
+  private let readFocus: @Sendable (ProcessIdentity) -> UInt32?
   /// Called on a background worker, which must not let the connection escape.
   typealias Connect =
     @Sendable (_ process: ProcessIdentity, _ restoring: Bool) throws -> any WindowConnection
@@ -56,6 +61,8 @@ final class Manager: ObservableObject {
   @Published var pending = RecoveryRecord()
   @Published var confirmed = false
   @Published private(set) var automatic = false
+  @Published private var pausedApps: Set<ProcessIdentity>?
+  var paused: Bool { pausedApps != nil }
   /// Failed passes in a row of each app that fails now.
   private var failing: [ProcessIdentity: Int] = [:]
   private var loop: ObservationLoop?
@@ -102,8 +109,8 @@ final class Manager: ObservableObject {
     shortcuts: any ShortcutRegistration = Shortcuts(),
     keyboard: any KeyboardSource = SystemKeyboard(),
     secureInput: @escaping @MainActor () -> Bool = { IsSecureEventInputEnabled() },
-    snapshot: @escaping Snapshot = { try Accessibility($0).evidence },
-    connect: @escaping Connect = { try Accessibility($0, restoring: $1) },
+    snapshot: Snapshot? = nil,
+    connect: Connect? = nil,
     running: @escaping @MainActor () -> [AppEntry] = { Desktop.apps() },
     frontmost: @escaping @MainActor () -> ProcessIdentity? = { Desktop.frontmost() },
     activate: @escaping @MainActor (ProcessIdentity) -> Void = { Desktop.activate($0) },
@@ -118,8 +125,28 @@ final class Manager: ObservableObject {
     transition: @escaping @MainActor ([Display]) -> Spaces.Transition? = { Spaces.transition($0) },
     presence: @escaping @MainActor (ProcessIdentity) -> Presence = { Presence($0) }
   ) {
-    self.snapshot = snapshot
-    self.connect = connect
+    if let snapshot {
+      readFocus = { try? snapshot($0).focused }
+    } else {
+      readFocus = { Accessibility.focusedWindow(of: $0) }
+    }
+    self.snapshot =
+      snapshot ?? { [menuTitles] process in
+        let connection = try Accessibility(process)
+        connection.readMenuTitles(into: menuTitles)
+        return connection.evidence
+      }
+    let openConnection: Connect =
+      connect ?? { [menuTitles] process, restoring in
+        let connection = try Accessibility(process, restoring: restoring)
+        if !restoring { connection.readMenuTitles(into: menuTitles) }
+        return connection
+      }
+    self.connect = { [menuFocus] process, restoring in
+      let connection = try openConnection(process, restoring)
+      if !restoring { menuFocus.record(connection.evidence.focused, for: process) }
+      return connection
+    }
     self.running = running
     self.frontmost = frontmost
     self.activate = activate
@@ -261,6 +288,39 @@ final class Manager: ObservableObject {
     }
   }
 
+  func focus(_ row: MenuWindow) {
+    let process = row.process
+    let window = row.window
+    guard row.generation == menuGeneration, !paused, !blocked, included.contains(process),
+      session.tracker.slots.contains(where: {
+        $0.id == row.id && $0.process == process && $0.binding?.id == window
+      })
+    else { return }
+    if automatic {
+      perform(.focusWindow(slot: row.id, process: process, window: window))
+      return
+    }
+    // A preview has no observation loop. Raise only, without starting a tiling pass.
+    guard hasPreview, !busy, pending.isEmpty, !locked(),
+      running().contains(where: { $0.process == process })
+    else { return }
+    busy = true
+    Task { [connect] in
+      defer { finish() }
+      do {
+        let raised = try await worker.run {
+          let connection = try connect(process, false)
+          guard connection.evidence.windows.contains(where: { $0.id == window }),
+            try connection.exclusion(window) == nil
+          else { return false }
+          try connection.raise(window)
+          return true
+        }
+        if raised && quitting == nil { activate(process) }
+      } catch { activity.failure("Focus", error) }
+    }
+  }
+
   private func pressed(_ command: Command) {
     guard automatic else { return }
     activity.record("Shortcut · \(command.name)")
@@ -272,6 +332,30 @@ final class Manager: ObservableObject {
     let current = frontmost()
     if current?.pid != getpid() { front = current }
     return front
+  }
+
+  /// Menu tracking may temporarily make this process frontmost without a key window.
+  /// A real Spacegaucho window has focus in its own right, so no managed row is checked.
+  func updateMenuFront(ownsKeyWindow: Bool) {
+    let current = frontmost()
+    if current?.pid != getpid() { front = current }
+    menuFront = current?.pid == getpid() && ownsKeyWindow ? nil : front
+  }
+
+  @discardableResult
+  func refreshMenuFocus(ownsKeyWindow: Bool = false) -> Task<Void, Never>? {
+    updateMenuFront(ownsKeyWindow: ownsKeyWindow)
+    guard let process = menuFront, session.members.contains(process),
+      included.contains(process), !locked(), !paused, !blocked, automatic || !busy
+    else { return nil }
+    let generation = menuGeneration
+    return Task { [readFocus] in
+      let focused = await worker.run { readFocus(process) }
+      guard generation == menuGeneration, menuFront == process, session.members.contains(process)
+      else { return }
+      menuFocus.record(focused, for: process)
+      objectWillChange.send()
+    }
   }
 
   // MARK: Shortcuts
@@ -385,6 +469,7 @@ final class Manager: ObservableObject {
   }
 
   private func choiceChanged() {
+    pausedApps = nil
     saveSettings()
     confirmed = false
     if automatic { return loop?.receive(.apps) ?? () }
@@ -416,6 +501,10 @@ final class Manager: ObservableObject {
   }
 
   private func reset() {
+    menuGeneration = UUID()
+    menuTitles.retain([])
+    menuFocus.retain([])
+    menuFront = nil
     session = Automatic()
     evidence = []
     unreadable = []
@@ -428,6 +517,8 @@ final class Manager: ObservableObject {
   /// Arrange what the preview read, without the apps that were excluded since.
   private func replan() {
     let included = Set(included)
+    menuTitles.retain(included)
+    menuFocus.retain(included)
     evidence.removeAll { !included.contains($0.process) }
     unreadable.formIntersection(included)
     do {
@@ -443,8 +534,11 @@ final class Manager: ObservableObject {
 
   /// Read the included apps and show where their windows would go. Moves nothing.
   @discardableResult
-  func preview() -> Task<Void, Never>? {
+  func preview() -> Task<Void, Never>? { preview(resuming: nil) }
+
+  private func preview(resuming consent: Set<ProcessIdentity>?) -> Task<Void, Never>? {
     guard !busy, !automatic, pending.isEmpty, !blocked else { return nil }
+    pausedApps = nil
     refreshApps()
     reset()
     let processes = included
@@ -452,7 +546,14 @@ final class Manager: ObservableObject {
     activity.record("Preview requested · \(processes.count) apps")
     busy = true
     return Task {
-      defer { finish() }
+      defer {
+        let resume = consent == previewed && hasPreview && quitting == nil && !included.isEmpty
+        finish()
+        if resume {
+          confirmed = true
+          startAutomatic()
+        }
+      }
       var results: [(process: ProcessIdentity, result: Result<Evidence, any Error>)] = []
       for process in processes {
         let result = await worker.run { Result { try read(process) } }
@@ -470,6 +571,8 @@ final class Manager: ObservableObject {
         case .failure: unreadable.insert(process)
         }
       }
+      for item in evidence { menuFocus.record(item.evidence.focused, for: item.process) }
+      updateMenuFront(ownsKeyWindow: NSApp?.keyWindow != nil)
       displays = screens()
       hasPreview = true
       let windows = evidence.reduce(0) { $0 + $1.evidence.windows.count }
@@ -688,6 +791,17 @@ extension Manager {
       report: { [weak self] in self?.handle($0) })
   }
 
+  func pause() {
+    guard automatic else { return }
+    pausedApps = Set(included)
+    stopAutomatic()
+  }
+
+  func resume() -> Task<Void, Never>? {
+    guard let pausedApps else { return nil }
+    return preview(resuming: pausedApps)
+  }
+
   func stopAutomatic() {
     guard automatic else { return }
     shortcuts.stop()
@@ -762,6 +876,10 @@ extension Manager {
         aside.isEmpty
           ? "No managed windows set aside" : "Set aside · " + aside.joined(separator: " · "))
     }
+    updateMenuFront(ownsKeyWindow: NSApp?.keyWindow != nil)
+    menuFocus.retain(update.engine.members)
+    for process in failing.keys { menuFocus.record(nil, for: process) }
+    menuTitles.retain(Set(update.engine.members))
     session = update.engine
     remember(session.places)
     displays = update.displays
@@ -774,12 +892,17 @@ extension Manager {
   }
 
   private func endAutomatic(_ end: ObservationLoop.End) {
-    let reason =
-      switch end {
-      case .stopped: "Automatic tiling stopped."
-      case .denied: "Automatic tiling stopped because Accessibility access was lost."
-      case .failed: "Automatic tiling stopped because the recovery file could not be used."
-      }
+    let reason: String
+    switch end {
+    case .stopped:
+      reason = paused ? "Automatic tiling paused." : "Automatic tiling stopped."
+    case .denied:
+      pausedApps = nil
+      reason = "Automatic tiling stopped because Accessibility access was lost."
+    case .failed:
+      pausedApps = nil
+      reason = "Automatic tiling stopped because the recovery file could not be used."
+    }
     shortcuts.stop()
     loop = nil
     automatic = false

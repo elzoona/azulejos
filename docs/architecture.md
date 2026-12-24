@@ -183,7 +183,13 @@ While a window is dragged, an [outline](../Sources/Spacegaucho/LandingOutline.sw
 
 ## Commands
 
-Shortcuts, the menu bar and the window all send a [Command](../Sources/SpacegauchoCore/Command.swift) through `Manager.perform`. `CommandQueue` keeps them in order until a pass that carried them out counts.
+The AX worker reads optional titles for eligible windows during previews and ordinary connections. It skips restoration. The menu keeps only single-line labels of at most 36 characters in memory, keyed by process launch and physical window ID so a tab replacement cannot inherit a label. It drops labels on reset and replaces each app’s labels on a fresh read. Labels stay outside core observations, the journal and the log. The menu checks launch identity before using an app icon.
+
+The menu checks one row only when both the frontmost process launch and its observed focused window match. The most recent focus command cannot establish that an app accepted the request. App activation and window observations update the selection. Opening the menu requests a fresh focus read on the worker, including before tiling starts. If Spacegaucho comes to the front without a key window, the menu keeps the previous app. A focused Spacegaucho window clears the checkmark.
+
+A menu click identifies the preview or session, the logical slot, the process launch and the physical window. In the preview, the worker checks fresh eligibility and raises the window without arranging anything. During automatic tiling, the selection goes through the focus queue. A fresh read can transfer a slot to another tab. The queue drops a stale or unavailable selection without choosing another window. Titles and icons play no part in matching.
+
+While tiling, shortcuts, the menu bar and the window all send a [Command](../Sources/SpacegauchoCore/Command.swift) through `Manager.perform`. `CommandQueue` keeps them in order until a pass that carried them out counts.
 
 - A pass takes the whole queue. The commands change the arrangement one after another, then everything is written once and only the window that ends up with focus is raised. So `focus right, move right` acts on the window that gets focus.
 - If the pass is discarded its layout is gone, and the commands are carried out again from the last committed one. Each remembers which window it was about, because focus may have moved since. A window that was raised is not raised again.
@@ -191,7 +197,7 @@ Shortcuts, the menu bar and the window all send a [Command](../Sources/Spacegauc
 - At most 32 wait, and 8 of the same in a row, so a held key builds no backlog.
 - Explicit layout selections and gap changes update settings immediately. Layout shortcuts wait for a pass to identify the display with focus. Consecutive absolute gap values collapse to the last one. Stop bypasses the queue.
 
-Commands about a window need a managed window with focus. If the app that has the keyboard is not managed, or a dialog has focus, they do nothing and the log says why. Directions then bring focus back to the last managed window. While this app is in front, commands are about the app before it.
+Commands about the current window need a managed window with focus. If the app that has the keyboard is not managed, or a dialog has focus, they do nothing and the log says why. Directions then bring focus back to the last managed window. While this app is in front, commands are about the app before it.
 
 ### Shortcuts
 
@@ -216,7 +222,9 @@ The manager sends events to a bounded main-actor log shared with a separate Swif
 
 ## Automatic sessions
 
-`Automatic` in the core is the session of any number of processes. `Automatic.run` is one pass. The host requires explicit consent for the set of apps on screen. If the set of included process identities changed since the preview, it shows the list again instead of starting. It then registers the [shortcuts](#shortcuts). One that is refused is named and does not prevent the start, because the menu bar item and the window can always stop. No Dock shortcuts are disabled. The [shortcut table](../README.md#shortcuts) lists the bindings.
+`Automatic` in the core is the session of any number of processes. `Automatic.run` is one pass. The host requires explicit consent for the set of apps on screen. If the set of included process identities changed since the preview, it shows the list again instead of starting. It then registers the [shortcuts](#shortcuts). One that is refused is named and does not prevent the start, because the menu offers Pause Tiling and the window offers Stop and restore. No Dock shortcuts are disabled. The [shortcut table](../README.md#shortcuts) lists the bindings.
+
+The menu lists bound slots by display, including floats. Pause remembers the included process identities in memory and uses the normal stop and restore path. Pending recovery takes priority over Resume. Resume previews again and reuses consent only for a matching, nonempty process set. A new preview or a change to app selection clears the remembered set. See `menuListsManagedWindowsAndResumesOnlyTheSameApps`.
 
 ### Which apps
 

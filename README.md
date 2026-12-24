@@ -66,10 +66,11 @@ Use an isolated desktop with disposable windows. For the sample app, run `open "
 1. Pause or quit every other window manager, including the installed Spacegaucho. Confirm parked windows have been restored. Quit Rectangle in particular. The default shortcuts use the same keys, and macOS can give both apps a key without telling either.
 2. Click **Accessibility…** and allow **Spacegaucho Preview** in System Settings. Add the built app if needed. Reopen it if macOS requires it. For repeated builds, see [preview signing](#keep-accessibility-permission-across-rebuilds).
 3. Click **Include none**, then turn on two or three apps. The list shows how many windows of each will be tiled. The preview skips Accessibility reads for excluded apps. **Include none** also turns off **Also tile apps that are opened later**.
-4. Click **Preview** if windows changed since. The diagram shows where they will go.
+4. Click **Preview** if windows changed since. The diagram shows where they will go. Open the gaucho menu, choose a window and verify it comes forward without moving or resizing.
 5. Confirm **Other window managers are off** and click **Start automatic tiling**. The windows of the listed apps are moved and resized now. If the set of included processes changed meanwhile, the list is shown again and needs another confirmation.
-6. Try several Spaces. Switch between them, drag a window to another one in Mission Control and play a video in fullscreen on one display. Each Space should keep its tiles, and nothing should move during a change.
-7. Click **Stop and restore** and check that every window is back, also those on other Spaces once you go there. Then include more apps.
+6. Float a window. Choose it in the menu and check that it comes forward. Click a tile outside the menu, on another display if available, then reopen the menu. Only that tile should have a checkmark. Focus an excluded app and verify that the checkmark disappears.
+7. Try several Spaces. Switch between them, drag a window to another one in Mission Control and play a video in fullscreen on one display. Each Space should keep its tiles, and nothing should move during a change.
+8. Click **Stop and restore** and check that every window is back, also those on other Spaces once you go there. Then include more apps.
 
 Compare positions and sizes with the originals. Restoration accepts up to one point less height. If the original is taller than the current usable area, the preview also accepts a shorter window that reaches the maximum usable height within one point. It logs that adjustment and removes the saved original. See [restoration](docs/architecture.md#restoration).
 
@@ -77,13 +78,21 @@ After an interruption, reopen the preview, reconnect displays, show minimized, h
 
 ## Automatic tiling and shortcuts
 
-Tiling runs until you stop, quit or encounter a session-ending error. New tiles normally go beside the focused tile. The manager responds to window, display and app changes and also checks every few seconds. When a window is minimized, hidden or in fullscreen, the others fill its space. It returns to its place when you show it. When a display is disconnected its tiles move to another one, and they return with it. Dialogs, panels and windows that cannot be resized are left alone. Tiling pauses while the Mac or its displays sleep and while the screen is locked.
+Tiling runs until you pause, stop, quit or encounter a session-ending error. New tiles normally go beside the focused tile. The manager responds to window, display and app changes and also checks every few seconds. When a window is minimized, hidden or in fullscreen, the others fill its space. It returns to its place when you show it. When a display is disconnected its tiles move to another one, and they return with it. Dialogs, panels and windows that cannot be resized are left alone. Tiling pauses while the Mac or its displays sleep and while the screen is locked.
 
 You can turn apps on and off while tiling runs. Turning one off attempts to restore its windows. Unresolved originals stay saved. An app that does not answer keeps its place and is tried again, less and less often. If moving its windows fails three times in a row, the manager attempts restoration and leaves the app alone until you turn it off and on or relaunch it. Open **Log** for the reason. An app that needs more space than its tile gets it from the others.
 
 If you turn off Accessibility access, tiling stops and the original frames stay saved. Allow access again and click **Restore originals**.
 
-The menu bar item shows the status and has the main commands. Closing the window keeps tiling running. Use the menu bar item to open it again, to stop or to quit.
+### Menu bar
+
+Click the [gaucho in a beret](Sources/Spacegaucho/Gaucho.svg) to see each display’s layout and managed windows, including floats. Click a window to bring it forward. This also works in the preview before you start tiling. A checkmark shows which listed window has focus. If none has focus, no row is checked.
+
+Rows show app icons and window titles shortened to 36 characters. A missing, blank or path-like title falls back to the app name and a number when needed. If the selected window closes or changes tabs, the click is ignored. Refresh the preview if needed and choose the new window.
+
+Closing the main window keeps tiling running. Use **Open Spacegaucho** to reopen it, **Layout** to change a display’s layout, **Settings…** for preferences or **Review Recovery…** to resolve pending originals. **Quit Spacegaucho** attempts to restore the windows before the app exits.
+
+**Pause Tiling** stops tiling, releases shortcuts and attempts restoration. **Resume Tiling** takes a fresh preview. It starts a new session without another confirmation only if the same included processes are still running. Changing the selection or requesting a new preview clears that consent. Pause does not preserve manual splits or floats across sessions.
 
 ### After a restart
 
@@ -115,7 +124,7 @@ Shortcuts work only during automatic tiling. Change, clear or reset each one in 
 
 Dwindle, columns and rows can also have a shortcut each, and so can focusing the previous or next window. They have none by default.
 
-Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so press ⌃⌥⇧0. A shortcut that you need for typing on the current layout, such as ⌥L for @, is not taken. The Shortcuts pane says why a shortcut does not work. The others keep working, and the menu bar item and the window can always stop.
+Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so press ⌃⌥⇧0. A shortcut that you need for typing on the current layout, such as ⌥L for @, is not taken. The Shortcuts pane says why a shortcut does not work. The others keep working. You can still pause from the menu bar or stop from the window.
 
 - **Quit Rectangle and other window managers.** macOS can accept a shortcut that another app also has. Then both apps act on it, and neither can tell.
 - macOS may list a shortcut as its own. The pane shows that as a note, and the shortcut may still work. You can turn the one of macOS off in System Settings under **Keyboard → Keyboard Shortcuts**.

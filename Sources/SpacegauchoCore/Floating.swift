@@ -100,7 +100,7 @@ extension Arrangement {
   }
 
   /// Where a slot is on screen now.
-  func shownDisplay(of slot: Int) -> UInt32? {
+  package func shownDisplay(of slot: Int) -> UInt32? {
     if let float = floats[slot] { return display(float.home)?.id ?? float.host }
     return (hosts[slot] ?? homes[slot])?.display
   }

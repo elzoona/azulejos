@@ -5,6 +5,8 @@ import CoreGraphics
 public enum Command: Hashable, Sendable {
   /// Focus the tile that way, also on the next display.
   case focus(Direction)
+  /// A menu selection names both the logical slot and the exact binding the user saw.
+  case focusWindow(slot: Int, process: ProcessIdentity, window: UInt32)
   /// In tree order, then the floats.
   case focusNext, focusPrevious
   /// Move the window that way, also onto the next display.
@@ -42,6 +44,7 @@ public enum Command: Hashable, Sendable {
   public var word: String {
     switch self {
     case .focus(let direction): "focus-\(direction.word)"
+    case .focusWindow: "focus-window"
     case .focusNext: "focus-next"
     case .focusPrevious: "focus-previous"
     case .move(let direction): "move-\(direction.word)"
@@ -69,7 +72,7 @@ public enum Command: Hashable, Sendable {
   /// Whether raising a window is all it does. That cannot be undone by discarding a pass.
   var onlyFocuses: Bool {
     switch self {
-    case .focus, .focusNext, .focusPrevious: true
+    case .focus, .focusWindow, .focusNext, .focusPrevious: true
     default: false
     }
   }
@@ -155,6 +158,7 @@ public struct CommandQueue: Sendable {
   /// Why a command changed nothing.
   public enum Refusal: String, Sendable {
     case noWindow = "no managed window has focus"
+    case unavailable = "the selected window is unavailable"
     case nothingThere = "nothing is that way"
     case noDisplay = "no other display shows a desktop"
     case floating = "the window floats"

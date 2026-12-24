@@ -26,6 +26,22 @@ extension Automatic {
     _ report: inout Report
   ) throws -> CommandQueue.Outcome {
     switch command {
+    case .focusWindow(let slot, let process, let window):
+      let matches = { (candidate: Slot) in
+        candidate.id == slot && candidate.process == process && candidate.binding?.id == window
+      }
+      guard pass.request.apps.contains(process), members.contains(process),
+        !pass.request.resting.contains(process), tracker.slots.contains(where: matches)
+      else { return .refused(.unavailable) }
+      if pass.connections[process] == nil {
+        // An AX read may have transferred this slot to a different tab.
+        guard try read(process, &pass, &report) else { return .refused(.unavailable) }
+        arrange(pass)
+        guard tracker.slots.contains(where: matches) else { return .refused(.unavailable) }
+      }
+      guard stops.contains(where: { $0.slot == slot }) else { return .refused(.unavailable) }
+      want(slot, &pass, selectedWindow: window)
+      return .done
     case .focusNext: return try cycle(from: subject, by: 1, &pass, &report)
     case .focusPrevious: return try cycle(from: subject, by: -1, &pass, &report)
     case .focus(let direction): return try focus(direction, from: subject, &pass, &report)
@@ -140,8 +156,9 @@ extension Automatic {
     return .done
   }
 
-  private mutating func want(_ slot: Int, _ pass: inout Pass) {
+  private mutating func want(_ slot: Int, _ pass: inout Pass, selectedWindow: UInt32? = nil) {
     pass.wanted = slot
+    pass.selectedWindow = selectedWindow
     edit { $0.focus(on: slot) }
   }
 

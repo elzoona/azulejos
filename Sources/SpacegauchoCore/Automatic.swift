@@ -263,6 +263,8 @@ struct Pass {
   var focused: Int?
   /// The window that commands gave focus to. It is raised once everything is in place.
   var wanted: Int?
+  /// Only a direct menu selection requires this exact physical window.
+  var selectedWindow: UInt32?
   /// What the reads found since it was last followed: windows that changed after a mouse button was
   /// seen down, and floats that are elsewhere.
   var gestures: [Gesture] = []
@@ -703,10 +705,19 @@ extension Automatic {
     guard let process = tracker.slots.first(where: { $0.id == slot })?.process,
       try read(process, &pass, &report),
       let window = tracker.slots.first(where: { $0.id == slot })?.binding,
+      pass.selectedWindow == nil || pass.selectedWindow == window.id,
       let connection = pass.connections[process]?.raw
     else { return }
     try pass.lease.check()
-    do { try connection.raise(window.id) } catch {
+    do {
+      if pass.selectedWindow != nil {
+        guard try connection.exclusion(window.id) == nil else { return }
+        try pass.lease.check()
+      }
+      try connection.raise(window.id)
+    } catch let error as Superseded {
+      throw error
+    } catch {
       report.focusFailure = error
       return
     }

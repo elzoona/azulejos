@@ -129,11 +129,11 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| Menu-bar item | Shows layouts, workspaces and errors. `menu_bar_icon` is `full`, `compact` or `off`. | Partial | U2 | Status, start and stop, layouts and the main commands. No workspaces or icon styles |
+| Menu-bar item | Shows layouts, workspaces and errors. `menu_bar_icon` is `full`, `compact` or `off`. | Partial | U2 | Gaucho icon, layouts by display, checked focus, clickable windows, commands, pause, resume and a link to recovery. No numbered workspaces or selectable icon styles |
 | Settings window | General, Layout, Rules, Workspaces, Shortcuts, Activity and Labs panes | Partial | U2 | [Preferences](../Sources/Spacegaucho/App.swift) sets and saves the layout and gap, and there is a pane for shortcuts |
 | Setup tour | Guides permission, suggests an arrangement and offers practice | Planned | U2 | U2 covers onboarding, not the suggested arrangement |
 | Launch at login | Off or on, with approval status | Planned | U2 | |
-| Pause and resume | Pause restores parked windows. Tiling resumes at launch. | Partial | U2 | Stop restores original frames. Each start needs new consent. `automaticReflowsNewWindowsAndRestoresFirstFrames` |
+| Pause and resume | Pause restores parked windows. Tiling resumes at launch. | Partial | U2 | Pause attempts restoration. Resume previews again and can reuse consent for the same included processes during this run. No automatic start at launch. `menuListsManagedWindowsAndResumesOnlyTheSameApps` |
 | Restore on quit | Tries for 15 seconds, then keeps unrestored entries | Supported | B3 | Swift tries once and keeps failed entries. [App](../Sources/Spacegaucho/App.swift), `restoreRetainsOnlyUnconfirmedEntriesAndSurvivesWriteFailure` |
 | Recover after a crash | The next launch restores or resumes from saved frames | Partial | R3, R4 | Swift waits for you to click Restore originals. `relaunchReadsPrivateJournalAndRefusesCorruption` |
 | Single running copy | `control.lock` | Supported | B3 | `recoveryIsExclusiveAndWaitsForConfirmation` |

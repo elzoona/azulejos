@@ -64,10 +64,25 @@ final class Delegate: NSObject, NSApplicationDelegate {
     NSApp.setActivationPolicy(.regular)
     NSApp.activate(ignoringOtherApps: true)
     NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.manager.updateMenuFront(ownsKeyWindow: NSApp.keyWindow != nil)
+      }
+    }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(menuOpened(_:)), name: NSMenu.didBeginTrackingNotification,
+      object: nil)
+    NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
     ) { [weak self] _ in
       MainActor.assumeIsolated { self?.manager.spaceChanged() }
     }
+  }
+
+  @objc private func menuOpened(_ notification: Notification) {
+    guard let menu = notification.object as? NSMenu, menu.supermenu == nil else { return }
+    manager.refreshMenuFocus(ownsKeyWindow: NSApp.keyWindow != nil)
   }
 
   /// The menu bar item stays, and a running session must not end by closing a window.
@@ -192,7 +207,11 @@ struct Panel: View {
       }
     }.padding(22).frame(minWidth: 640, minHeight: 690)
       .onDisappear { dismissWindow(id: "activity") }
-      .onAppear { if !model.blocked && model.pending.isEmpty { model.preview() } }
+      .onAppear {
+        if !model.blocked && model.pending.isEmpty && !model.paused && !model.hasPreview {
+          model.preview()
+        }
+      }
   }
 }
 

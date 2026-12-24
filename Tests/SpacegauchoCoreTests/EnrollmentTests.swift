@@ -716,3 +716,145 @@ func placesThatCannotBeSavedAreReportedOnceAndTilingGoesOn() async throws {
   await session.stop()
   #expect(session.manager.pending.isEmpty)
 }
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func menuListsManagedWindowsAndResumesOnlyTheSameApps() async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  #expect(
+    manager.menuWindows.map(\.label).sorted() == [
+      "Mail 1", "Mail 2", "Notes 1", "Notes 2", "Tool 1", "Tool 2",
+    ])
+  let first = try #require(manager.session.plan.first)
+  let title = String(repeating: "a", count: 45)
+  manager.menuTitles.replace(for: first.process, with: [first.window.id: title])
+  #expect(
+    manager.menuWindows.first { $0.id == first.slot }?.label == String(title.prefix(35)) + "…")
+  manager.menuTitles.replace(for: first.process, with: [first.window.id: "  /  "])
+  #expect(manager.menuWindows.first { $0.id == first.slot }?.label.contains("/") == false)
+  #expect(MenuTitles.short("  ") == nil)
+  #expect(MenuTitles.short("  A\nB  ") == "A B")
+  for tile in manager.session.plan {
+    #expect(manager.menuWindows.contains { $0.id == tile.slot && $0.display == tile.display })
+  }
+  manager.perform(.float)
+  await session.advance(.seconds(1))
+  #expect(manager.session.arrangement.floats.count == 1)
+  #expect(manager.menuWindows.count == 6)
+  manager.pause()
+  await session.idle()
+  #expect(manager.paused && manager.pending.isEmpty)
+  #expect(session.frames(mailApp) == session.homes(mailApp))
+  #expect(manager.menuWindows.isEmpty)
+  await manager.resume()?.value
+  try #require(manager.automatic)
+  _ = await session.time.idle()
+  manager.pause()
+  await session.idle()
+  session.running.removeLast()
+  await manager.resume()?.value
+  #expect(!manager.automatic && !manager.confirmed && manager.hasPreview)
+  #expect(manager.menuWindows.count == 4)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func menuFocusRaisesOnlyTheSelectedBindingIncludingFloats() async throws {
+  let session = try Session()
+  let manager = session.manager
+  await manager.preview()?.value
+  let preview = try #require(manager.menuWindows.first { $0.window == 21 })
+  manager.focus(preview)
+  await session.idle()
+  #expect(session.world.raised == [21])
+  #expect(session.activated == [notesApp.process])
+  #expect(session.world.writes.isEmpty)
+  session.world.apps[notesApp.process]?.hidden = true
+  manager.focus(preview)
+  await session.idle()
+  #expect(session.world.raised == [21])
+  session.world.apps[notesApp.process]?.hidden = false
+  session.running[1] = AppEntry(process: app(2, launch: 2), name: "Notes", bundle: notesApp.bundle)
+  manager.focus(preview)
+  await session.idle()
+  #expect(session.world.raised == [21])
+  session.running[1] = notesApp
+  await manager.preview()?.value
+  manager.focus(preview)
+  await session.idle()
+  #expect(session.world.raised == [21])
+
+  try await session.start()
+  let tile = try #require(manager.menuWindows.first { $0.window == 12 })
+  manager.focus(tile)
+  await session.advance(.milliseconds(100))
+  #expect(session.world.raised.last == 12)
+  manager.perform(.float)
+  await session.advance(.milliseconds(100))
+  try #require(manager.session.arrangement.floats[tile.id] != nil)
+  let floating = try #require(manager.menuWindows.first { $0.id == tile.id })
+  let other = try #require(manager.menuWindows.first { $0.window == 22 })
+  manager.focus(other)
+  await session.advance(.milliseconds(100))
+  #expect(session.world.raised.last == 22)
+  manager.focus(floating)
+  await session.advance(.milliseconds(100))
+  #expect(session.world.raised.last == 12)
+  #expect(session.activated.last == mailApp.process)
+
+  let before = session.world.raised
+  let previous = try #require(session.world.window(22))
+  session.world.close(22, in: notesApp.process)
+  session.world.open(23, in: notesApp.process, at: previous.frame, home: previous.home)
+  session.world.apps[notesApp.process]?.focused = 23
+  manager.focus(other)
+  await session.advance(.seconds(1))
+  #expect(session.world.raised == before)
+  #expect(manager.menuWindows.contains { $0.id == other.id && $0.window == 23 })
+  manager.focus(other)
+  await session.advance(.seconds(1))
+  #expect(session.world.raised == before)
+  await session.stop()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func menuChecksOnlyTheFrontAppsObservedWindowIncludingFloats() async throws {
+  let session = try Session()
+  let manager = session.manager
+  func checked() -> [UInt32] { manager.menuWindows.filter(\.isFocused).map(\.window) }
+  session.world.apps[notesApp.process]?.focused = 21
+  await manager.preview()?.value
+  #expect(checked() == [11])
+  session.frontmost = notesApp.process
+  await manager.refreshMenuFocus()?.value
+  #expect(checked() == [21])
+  session.world.apps[notesApp.process]?.focused = 22
+  session.frontmost = ProcessIdentity(pid: getpid(), launchedAt: 1)
+  await manager.refreshMenuFocus(ownsKeyWindow: false)?.value
+  #expect(checked() == [22])
+  await manager.refreshMenuFocus(ownsKeyWindow: true)?.value
+  #expect(checked().isEmpty)
+  session.frontmost = app(42)
+  await manager.refreshMenuFocus()?.value
+  #expect(checked().isEmpty)
+  session.frontmost = notesApp.process
+  session.world.apps[notesApp.process]?.focused = nil
+  await manager.refreshMenuFocus()?.value
+  #expect(checked().isEmpty)
+  session.frontmost = mailApp.process
+  try await session.start()
+  manager.perform(.float)
+  await session.advance(.seconds(1))
+  let row = try #require(manager.menuWindows.first { $0.window == 11 })
+  #expect(manager.session.arrangement.floats[row.id] != nil)
+  #expect(checked() == [11])
+  session.world.apps[mailApp.process]?.focused = 12
+  session.sources.receive?(.app(mailApp.process))
+  await session.advance(.seconds(1))
+  #expect(checked() == [12])
+  await session.stop()
+  #expect(checked().isEmpty)
+}

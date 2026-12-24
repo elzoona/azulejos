@@ -124,16 +124,36 @@ final class Accessibility: WindowConnection {
     return NSRunningApplication(processIdentifier: process.pid)?.isHidden ?? false
   }
 
+  // macOS has no public AX attribute for the corresponding CGWindowID.
+  private typealias Lookup = @convention(c) (AXUIElement, UnsafeMutablePointer<UInt32>) -> AXError
+  private static func windowLookup() throws -> Lookup {
+    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow")
+    else { throw AccessError.unsupported }
+    return unsafeBitCast(symbol, to: Lookup.self)
+  }
+
+  /// Menu tracking needs only the current binding, even when automatic tiling is off.
+  static func focusedWindow(of process: ProcessIdentity) -> UInt32? {
+    guard AXIsProcessTrusted(), let lookup = try? windowLookup(),
+      let running = NSRunningApplication(processIdentifier: process.pid),
+      ProcessIdentity(running) == process
+    else { return nil }
+    let app = AXUIElementCreateApplication(process.pid)
+    AXUIElementSetMessagingTimeout(app, 0.15)
+    guard let window: AXUIElement = try? read(app, kAXFocusedWindowAttribute) else { return nil }
+    var id: UInt32 = 0
+    guard lookup(window, &id) == .success, id != 0, ProcessIdentity(running) == process else {
+      return nil
+    }
+    return id
+  }
+
   init(_ process: ProcessIdentity, restoring: Bool = false) throws {
     self.process = process
     app = AXUIElementCreateApplication(process.pid)
     guard AXIsProcessTrusted() else { throw AccessError.denied }
     try validate()
-    // macOS has no public AX attribute for the corresponding CGWindowID.
-    typealias Lookup = @convention(c) (AXUIElement, UnsafeMutablePointer<UInt32>) -> AXError
-    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow")
-    else { throw AccessError.unsupported }
-    let lookup = unsafeBitCast(symbol, to: Lookup.self)
+    let lookup = try Self.windowLookup()
     AXUIElementSetMessagingTimeout(app, 0.5)
     if try isHidden() {
       evidence = .hidden
@@ -208,6 +228,19 @@ final class Accessibility: WindowConnection {
         focused: focused,
         allowsTabReplacement: true)
     try validate()
+  }
+
+  /// Optional UI metadata. A slow app costs at most one timeout before we stop asking.
+  func readMenuTitles(into cache: MenuTitles) {
+    var titles: [UInt32: String] = [:]
+    for sample in evidence.windows {
+      guard let window = handles[sample.id] else { continue }
+      var raw: CFTypeRef?
+      let status = AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &raw)
+      if status == .cannotComplete { break }
+      if status == .success { titles[sample.id] = raw as? String }
+    }
+    cache.replace(for: process, with: titles)
   }
 
   func exclusion(_ id: UInt32) throws -> Exclusion? {

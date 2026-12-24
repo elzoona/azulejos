@@ -170,6 +170,7 @@ extension Command {
   var name: String {
     switch self {
     case .focus(let direction): "Focus \(direction.name)"
+    case .focusWindow: "Focus selected window"
     case .focusNext: "Focus next window"
     case .focusPrevious: "Focus previous window"
     case .move(let direction): "Move \(direction.name)"
