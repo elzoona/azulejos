@@ -832,6 +832,12 @@ extension Manager {
         "Reflow · \(plan.count) windows · \(layouts.joined(separator: ", ")) · gap \(Int(update.settings.gap)) pt"
       )
     }
+    let screens = report.opened.isEmpty ? [:] : Desktop.displayNames()
+    for window in report.opened {
+      activity.record(
+        "New window · \(name(window.process)) · \(screens[window.display] ?? "a display") · "
+          + window.opening.reason)
+    }
     // A shortcut changes the display with focus, and only the pass knew which one that is.
     if update.wanted != arranged {
       arranged = update.wanted
@@ -921,6 +927,19 @@ extension TileLayout {
     case .dwindle: "Dwindle"
     case .columns: "Columns"
     case .rows: "Rows"
+    }
+  }
+}
+
+extension Opening {
+  /// For the log.
+  fileprivate var reason: String {
+    switch self {
+    case .followsFocus: "the display with focus"
+    case .background: "where it opened, because its app is in the background"
+    case .dragged: "where it was dropped"
+    case .severalAtLaunch: "where it opened, because its app opened several at launch"
+    case .unknownFocus: "where it opened, because no other window is on screen"
     }
   }
 }

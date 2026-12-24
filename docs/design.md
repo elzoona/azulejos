@@ -58,6 +58,8 @@ Each display has its own layout, as the owner asked on 2026-12-23. Its Spaces sh
 
 Each display has one fixed workspace. A window never changes display on its own. It moves only when the user moves it, or while its display is disconnected, and then it returns. Opening or closing a window rearranges only the display it is on.
 
+A new window opens on the display with focus. The owner asked for this on 2026-12-24, because iTerm2 often chose another display. It holds for every app, so that there is one rule. An app that remembers its display then opens where the user is. See [new windows](architecture.md#new-windows).
+
 Directional focus, tile moves and window cycling can cross displays.
 
 Shared workspaces that span all displays, like virtual desktops in GNOME, are macOS Spaces with "Displays have separate Spaces" turned off. The owner chose this on 2026-12-23 to keep the manager simple. Spacegaucho has no workspace mode of its own, hides nothing and needs no parking. The owner keeps separate Spaces on, because otherwise a fullscreen video turns the other displays black. That is the main setup to build and test for. The [Spaces implementation](architecture.md#spaces) tracks arrangements in both configurations. The automatic loop waits for detected transitions. P2 and T4 still need to verify that behavior on real displays.

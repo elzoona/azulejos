@@ -284,6 +284,8 @@ func missionControlCanTakeATileToAnotherDisplay(_ overview: Bool) throws {
 @Test func aWindowOfAnUnknownSpaceIsNotTiledBehindAFullscreenWindow() throws {
   let world = try world()
   world.show(11, 99)
+  // In the background, or it would go to the display with focus.
+  world.frontmost = two
   world.open(15, in: one, at: place(1500)) { $0.space = nil }
   for _ in 0..<3 {
     try world.pass()

@@ -45,9 +45,26 @@ A window outside every display that was never managed is ignored, because apps k
 
 `Arrangement` keeps one requested [Tiling](../Sources/SpacegauchoCore/Tiling.swift) for each `Home`, which is one desktop of one display. A Tiling is a [split tree](../Sources/SpacegauchoCore/LayoutTree.swift) of slot IDs with learned minimum sizes beside it. The tree works with slot IDs and geometry. [Snap](../Sources/SpacegauchoCore/Snap.swift) represents empty places with negative leaf IDs. They participate in sizing and gaps but produce no window writes. It normally retains tiled slots when windows are minimized, a different Space is shown or the display is disconnected. Floats and slots displaced by an [edit](#edits) stay outside the tree.
 
-What is on screen is derived from the requested trees and never written back. Slots that are set aside are left out. Slots whose home display is away follow the tiles of another display. So a window that returns finds its place, and a display that returns finds its tree. A slot's home is the display with the greatest overlap when the slot is new. macOS can give a reconnected display another ID, so the host maps display UUIDs to the first ID it saw.
+What is on screen is derived from the requested trees and never written back. Slots that are set aside are left out. Slots whose home display is away follow the tiles of another display. So a window that returns finds its place, and a display that returns finds its tree. A slot's home is the display with the greatest overlap when the slot is new, unless it is a [new window](#new-windows) that follows the focus. macOS can give a reconnected display another ID, so the host maps display UUIDs to the first ID it saw.
 
-A new window fills an [empty place](#snapping) if there is one. Otherwise it goes beside the tile that had focus last on its display. If the new window itself has the focus, the one before it counts. Dwindle is the default.
+On its display, a new window fills an [empty place](#snapping) if there is one. Otherwise it goes beside the tile that had focus last there. If the new window itself has the focus, the one before it counts. Dwindle is the default.
+
+### New windows
+
+A new window goes to the display that had the focus before it, whichever app that was in. [Opening](../Sources/SpacegauchoCore/Opening.swift) decides this once, when the window is first seen, and a discarded pass keeps the decision. The window behind the new one in the front to back order of the window server is the one that had the focus. This also works for apps that are not managed, and none of them is read. Windows of apps without a Dock icon and those under 100 points do not count.
+
+These stay on the display where they open:
+
+| Window | Reason |
+| --- | --- |
+| Of an app that does not have the keyboard | The user is doing something else |
+| There when tiling starts or when its app is included | It is not new |
+| Shown again after it was minimized, in fullscreen or on another Space | It is not new |
+| One of several in the first read of an app that was launched meanwhile | The app restores what it had |
+| Under the pointer less than 1 s after the button was down | A tab that was dragged out stays where it is dropped |
+| Opened with no other window on screen, or while the display with focus shows a fullscreen window | There is no display to follow, or it would be covered |
+
+A [remembered place](#remembered-places) comes before all of this. The Activity Log names the display and the reason for every new window.
 
 Each display has its own layout, which all its Spaces share, or follows the default. Changing it rebuilds the trees of that display in their current order and leaves the others alone. `LayoutSettings` keeps the choices by `Display.key`, the UUID that macOS gives a display, since its ID can change. A display that is away keeps its trees. If its layout changed meanwhile, they are rebuilt when it returns. Its guests elsewhere follow the layout of the display they are on. A layout shortcut is about the display with focus, which only a pass knows. The pass reports the display in `Report.resolved`, and the host then saves it. These rules come from the Rust app:
 

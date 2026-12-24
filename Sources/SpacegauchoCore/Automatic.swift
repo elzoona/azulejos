@@ -40,6 +40,10 @@ public struct Automatic: Sendable {
     public var overview: Bool
     /// By them an app is known when it is launched again. One without has no place to return to.
     public var bundles: [ProcessIdentity: String]
+    /// The windows on screen of all apps, front to back. The one behind a new window had the focus.
+    public var stack: [WindowSample]
+    /// When tiling started, as in `ProcessIdentity.launchedAt`.
+    public var startedAt: UInt64
 
     public init(
       displays: [Display], settings: LayoutSettings, apps: [ProcessIdentity],
@@ -47,7 +51,8 @@ public struct Automatic: Sendable {
       exited: Set<ProcessIdentity> = [], released: Set<ProcessIdentity> = [],
       frontmost: ProcessIdentity? = nil, commands: [CommandQueue.Entry] = [],
       heldAt: Duration? = nil, pointer: CGPoint? = nil, overview: Bool = false,
-      bundles: [ProcessIdentity: String] = [:]
+      bundles: [ProcessIdentity: String] = [:], stack: [WindowSample] = [],
+      startedAt: UInt64 = .max
     ) {
       self.displays = displays
       self.settings = settings
@@ -62,6 +67,8 @@ public struct Automatic: Sendable {
       self.pointer = pointer
       self.overview = overview
       self.bundles = bundles
+      self.stack = stack
+      self.startedAt = startedAt
     }
   }
 
@@ -69,6 +76,8 @@ public struct Automatic: Sendable {
   public struct Report: Sendable {
     /// Processes that were read completely.
     public var read: Set<ProcessIdentity> = []
+    /// Windows that opened since the last pass and got a tile.
+    public var opened: [Opened] = []
     public var wrote: Set<ProcessIdentity> = []
     /// Why a process could not be read or written this time.
     public var failures: [ProcessIdentity: any Error] = [:]
@@ -128,6 +137,12 @@ public struct Automatic: Sendable {
   private var exited: Set<ProcessIdentity> = []
   /// Every place as of the last pass, to be saved.
   public private(set) var places = SavedPlaces()
+
+  /// Windows that had no tile yet when they were found, by slot. See `Opening`.
+  private var openings: [Int: Opening] = [:]
+  /// Windows that each app had out of sight at its last complete read, such as minimized ones.
+  /// They are not new when they are shown.
+  private var unseen: [ProcessIdentity: Set<UInt32>] = [:]
 
   struct Pointer: Sendable {
     var gesture: Gesture?
@@ -190,12 +205,15 @@ public struct Automatic: Sendable {
     raised = stale.raised
     frames = stale.frames
     missed = stale.pointer
+    openings = stale.openings
+    unseen = stale.unseen
   }
 
   private mutating func arrange(_ request: Request, focused: Int? = nil) {
     arrangement.update(
       tracker.slots, displays: request.displays, settings: request.settings,
-      focused: focused, overview: request.overview, apps: bundles)
+      focused: focused, overview: request.overview, apps: bundles,
+      opened: openings.compactMapValues(\.display))
     plan = arrangement.plan(tracker.slots)
   }
 
@@ -227,6 +245,7 @@ public struct Automatic: Sendable {
     members.remove(process)
     vacated[process] = nil
     failedMoves[process] = nil
+    unseen[process] = nil
   }
 
   /// Leave out windows outside every display that are not managed yet. Apps keep helper windows
@@ -317,6 +336,10 @@ extension Automatic {
       throw MoveError.pending
     }
     pointer = Pointer()
+    // Those of a pass that was discarded still have no place.
+    openings = openings.filter {
+      arrangement.homes[$0.key] == nil && arrangement.floats[$0.key] == nil
+    }
     if !request.displays.isPlaced(like: displays) { answers.clear() }
     displays = request.displays
 
@@ -358,6 +381,12 @@ extension Automatic {
       if report.read != known { try write(&pass, &report) }
     }
     answers.keep(tracker.slots.map(\.id))
+    report.opened = tracker.slots.compactMap { slot in
+      guard let opening = openings[slot.id], arrangement.homes[slot.id] != nil,
+        let display = arrangement.shownDisplay(of: slot.id)
+      else { return nil }
+      return Opened(process: slot.process, display: display, opening: opening)
+    }
     if let raised, !tracker.slots.contains(where: { $0.id == raised.slot }) { self.raised = nil }
     let seen = tracker.slots.filter { pass.connections[$0.process] != nil && $0.binding != nil }
     frames = frames.filter { slot, _ in tracker.slots.contains { $0.id == slot } }
@@ -499,6 +528,7 @@ extension Automatic {
     let changes = try tracker.observe(
       cycle: tracker.revision + 1, applications: [(process, evidence)], during: read)
     let after = tracker.slots.filter { $0.process == process }
+    find(changes, of: process, evidence, &pass, at: read.upperBound)
     for slot in before where !after.contains(where: { $0.id == slot.id }) {
       vacated[process, default: [:]][slot.lastSeen.id] = slot.lastSeen.frame
       if let place = place(of: slot) { arrangement.close(place, of: process, at: read.upperBound) }
@@ -540,6 +570,43 @@ extension Automatic {
         _ = arrangement.learn(slot.id, asked: target, got: window.frame)
       }
     }
+  }
+
+  /// Decide where the windows go that this read found.
+  private mutating func find(
+    _ changes: [Change], of process: ProcessIdentity, _ evidence: Evidence, _ pass: inout Pass,
+    at now: Duration
+  ) {
+    guard case .complete(_, let excluded, _, let spaces, _, _) = evidence else { return }
+    let inserted = changes.compactMap { change -> Int? in
+      if case .inserted(let slot, _) = change { slot } else { nil }
+    }
+    let slots = tracker.slots.filter { inserted.contains($0.id) }
+    // macOS moves windows itself when the displays change.
+    if !slots.isEmpty, arrangement.isCurrent(pass.request.displays) {
+      let found = Self.openings(
+        of: slots.map(\.lastSeen), in: process, unseen: unseen[process], request: pass.request,
+        now: now, focus: { focusedDisplay(in: pass.request.stack, behind: $0) })
+      for slot in slots { openings[slot.id] = found[slot.lastSeen.id] }
+    }
+    unseen[process] = Set(excluded.filter(\.value.freesTile).keys)
+      .union(spaces.filter { !$0.value.isShown }.keys)
+  }
+
+  /// The display of the window that is in front of all but these. It can belong to an app that is
+  /// not managed. A tile counts for the display it is on, also if it reaches beyond that.
+  private func focusedDisplay(in stack: [WindowSample], behind new: [UInt32]) -> UInt32? {
+    // Some apps keep tiny helper windows.
+    let front = stack.first { window in
+      !new.contains(window.id) && min(window.frame.width, window.frame.height) >= 100
+    }
+    guard let front else { return nil }
+    if let slot = tracker.slots.first(where: { $0.binding?.id == front.id }),
+      let display = arrangement.shownDisplay(of: slot.id)
+    {
+      return display
+    }
+    return arrangement.display(at: CGPoint(x: front.frame.midX, y: front.frame.midY))?.id
   }
 
   /// Follow identity changes in the saved originals. A window that first appears exactly in a tile,

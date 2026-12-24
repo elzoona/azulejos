@@ -93,6 +93,8 @@ final class ObservationLoop {
     let error: (any Error)?
   }
 
+  /// As in `ProcessIdentity.launchedAt`.
+  private let startedAt = UInt64(Date().timeIntervalSince1970 * 1000)
   private let journal: FileJournal
   private let connect: Manager.Connect
   private let worker: SerialWorker
@@ -297,7 +299,8 @@ final class ObservationLoop {
         displays: displays, settings: settings, apps: apps,
         reads: pass.reads, resting: pass.resting, exited: exited, released: released,
         frontmost: request.frontmost, commands: commands.entries, heldAt: heldAt,
-        pointer: heldPointer, overview: overview, bundles: request.bundles),
+        pointer: heldPointer, overview: overview, bundles: request.bundles,
+        stack: windows(), startedAt: startedAt),
       lease: lease, connect: connect, journal: journal, time: time)
     let worker = worker
     Task {

@@ -80,13 +80,22 @@ enum Desktop {
     }
   }
 
-  /// The normal windows on screen, front to back, in the same coordinates. The window server keeps
+  /// The normal windows on screen of regular apps, front to back, in the same coordinates. Others,
+  /// such as Dock tools, show windows that never have the focus. The window server keeps
   /// these frames up to date during a drag, and no app is asked for them. Needs no permission.
   static func windows() -> [WindowSample] {
     let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
     let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[CFString: Any]] ?? []
+    var regular: [pid_t: Bool] = [:]
+    func isRegular(_ pid: pid_t) -> Bool {
+      if let known = regular[pid] { return known }
+      let answer = NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular
+      regular[pid] = answer
+      return answer
+    }
     return list.compactMap { window in
       guard (window[kCGWindowLayer] as? NSNumber)?.intValue == 0,
+        let pid = (window[kCGWindowOwnerPID] as? NSNumber)?.int32Value, isRegular(pid),
         let id = (window[kCGWindowNumber] as? NSNumber)?.uint32Value,
         let bounds = window[kCGWindowBounds] as? NSDictionary,
         let frame = CGRect(dictionaryRepresentation: bounds)

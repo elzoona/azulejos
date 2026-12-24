@@ -123,10 +123,11 @@ public struct Arrangement: Sendable {
   /// Take over the slots of the latest read. New ones go beside the tile that had focus last on
   /// their desktop. `focused` may itself be new, and then the one before it counts. After
   /// `overview`, which is Mission Control, a window on another display was taken there by the user.
-  /// `apps` has the bundle identifiers by which apps get their places back.
+  /// `apps` has the bundle identifiers by which apps get their places back. `opened` has the
+  /// displays for windows that go to another one than they are on. See `Opening`.
   public mutating func update(
     _ slots: [Slot], displays: [Display], settings: LayoutSettings, focused: Int? = nil,
-    overview: Bool = false, apps: [ProcessIdentity: String] = [:]
+    overview: Bool = false, apps: [ProcessIdentity: String] = [:], opened: [Int: UInt32] = [:]
   ) {
     let changed = !isCurrent(displays)
     if changed {
@@ -166,7 +167,9 @@ public struct Arrangement: Sendable {
     let seen = Dictionary(
       uniqueKeysWithValues: self.displays.map { (home(on: $0.id), view($0.id).tree) })
     for slot in tiled where homes[slot.id] == nil {
-      homes[slot.id] = self.home(for: slot)
+      // A fullscreen window would cover it.
+      let wanted = self.displays.first { $0.id == opened[slot.id] && $0.showsDesktop }
+      homes[slot.id] = wanted.map { self.home(on: $0.id) } ?? self.home(for: slot)
     }
     for id in Set(homes.values).union(tilings.keys).union(waiting.map(\.home)) {
       guard let room = rooms[id.display] else { continue }

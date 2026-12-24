@@ -60,6 +60,19 @@ final class World: Journal, @unchecked Sendable {
   /// When a mouse button was last seen down.
   var heldAt: Duration?
   var pointer: CGPoint?
+  /// When tiling started. Apps are launched at 1 unless a test says otherwise.
+  var startedAt: UInt64 = 2
+  /// Windows by when they were last in front, the latest last. Also those of apps that no test
+  /// lets the session read.
+  var raises: [UInt32] = []
+  /// On screen, front to back.
+  var stack: [WindowSample] {
+    let front = frontmost.flatMap { apps[$0]?.focused }
+    let order = raises.filter { $0 != front } + [front].compactMap { $0 }
+    return order.reversed().compactMap { id in
+      window(id).flatMap { $0.listed && isShown($0) ? WindowSample(id: id, frame: $0.frame) : nil }
+    }
+  }
   /// The same for every launch of an app.
   var bundles: [ProcessIdentity: String] {
     Dictionary(
@@ -93,6 +106,7 @@ final class World: Journal, @unchecked Sendable {
     change(&window)
     apps[process, default: App()].windows[id] = window
     apps[process]?.order.append(id)
+    raises.append(id)
   }
 
   func close(_ id: UInt32, in process: ProcessIdentity) {
@@ -142,6 +156,10 @@ final class World: Journal, @unchecked Sendable {
     isDiscarded: Bool = false
   ) throws -> Automatic.Report {
     now += ms(500)
+    if let front = frontmost.flatMap({ apps[$0]?.focused }) {
+      raises.removeAll { $0 == front }
+      raises.append(front)
+    }
     let managed = managed ?? all
     allowed = Set(managed).union(released)
     (writes, reads, raised) = ([], [], [])
@@ -177,7 +195,7 @@ final class World: Journal, @unchecked Sendable {
         displays: displays, settings: settings, apps: managed, reads: due, resting: resting,
         exited: exited, released: released, frontmost: frontmost,
         commands: queue.entries, heldAt: heldAt, pointer: pointer, overview: overview,
-        bundles: bundles),
+        bundles: bundles, stack: stack, startedAt: startedAt),
       journal: self, lease: lease, time: { self.now }, report: &report,
       open: { process, restoring in try self.connect(process) })
   }
@@ -235,6 +253,8 @@ final class World: Journal, @unchecked Sendable {
     func raise(_ id: UInt32) throws {
       _ = try reach(id)
       world.raised.append(id)
+      world.raises.removeAll { $0 == id }
+      world.raises.append(id)
       world.frontmost = process
       world.apps[process]?.focused = id
     }
