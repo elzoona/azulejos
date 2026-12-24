@@ -10,7 +10,8 @@ let package = Package(
   ],
   targets: [
     .target(name: "SpacegauchoCore"),
-    .executableTarget(name: "Spacegaucho", dependencies: ["SpacegauchoCore"]),
+    .executableTarget(
+      name: "Spacegaucho", dependencies: ["SpacegauchoCore"], resources: [.copy("Gaucho.svg")]),
     .testTarget(name: "SpacegauchoCoreTests", dependencies: ["SpacegauchoCore", "Spacegaucho"]),
   ]
 )

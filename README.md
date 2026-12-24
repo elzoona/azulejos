@@ -1,4 +1,4 @@
-# Spacegaucho
+# <img src="Sources/Spacegaucho/Gaucho.svg" width="38" height="38" alt=""> Spacegaucho
 
 Spacegaucho Preview is a Swift 6 window manager for macOS 14 and later. It tiles the windows of the apps you include on every display and attempts to restore their original frames when you stop or quit. Automatic tiling starts only after you confirm the app selection. Each display keeps a separate arrangement for each macOS Space. Spacegaucho never parks windows offscreen.
 

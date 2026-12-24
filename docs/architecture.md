@@ -4,6 +4,8 @@ New to the code? [Follow a window through the Swift implementation](swift-walkth
 
 The root Swift package has two products. SpacegauchoCore provides the deterministic tracker, layouts, the automatic session and move batches with an injectable recovery journal. Spacegaucho hosts the AppKit lifecycle and SwiftUI controls. The disposable Test Windows app is built separately by `scripts/build-preview`. Neither app depends on the Rust reference.
 
+The [Boina silhouette](../Sources/Spacegaucho/Gaucho.svg) supplies the 18-point menu template and the app icon. The beret, face and scarf form one solid, left-facing shape. Only the exterior is transparent. SwiftPM copies the vector as a package resource. The signed preview carries it in `Contents/Resources` alongside the icon rendered by [BuildIcon.swift](../Tools/BuildIcon.swift). The build also exports a 1024-pixel PNG in `.build/preview`.
+
 ## Snapshot and layout
 
 Previews read every included app, one after another, on a background worker. The preview skips AX snapshots of excluded apps. The system window list can still contain their metadata. Releasing an app or restoring saved originals can require another AX connection. The host takes its display snapshot on the main actor and converts visible frames to Accessibility coordinates using the primary screen's upper edge. AX objects stay within one synchronous worker operation. [Excluded windows](#excluded-windows) lists which windows are eligible. The adapter dynamically resolves the private `_AXUIElementGetWindow` symbol and fails closed when unavailable.

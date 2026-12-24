@@ -121,6 +121,9 @@ A clean `scripts/test` run at `8cf678f` produced the Spacegaucho executable befo
 
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
+| `codesign --verify --strict` can report `CSSMERR_TP_NOT_TRUSTED` in a restricted sandbox | The same locally signed bundle verified on disk and met its designated requirement outside the sandbox | Verify with access to the user’s normal trust settings. Keep the pinned identity and signature checks | `scripts/build-preview` |
+| A menu template uses the shape’s opacity, so gaps between paths show through | Inspected AppKit renders at 18, 36 and 256 pixels | Draw the beret, face and scarf as one filled path with a transparent exterior | `boinaIsSolidFromCrownToScarf` |
+| `iconutil` reported “Invalid Iconset” for a valid set of ten PNGs inside the build sandbox | The same files converted successfully with normal system access | Build the icon with the macOS tools before signing. A failed conversion stops the preview build before bundle replacement | `Tools/BuildIcon.swift`, `scripts/build-preview` |
 | Accessibility access follows the signature. With a stable certificate it survived a rebuild with another code hash. An ad hoc build can lose it | Measured with `scripts/check-accessibility` for the certificate | Uses a pinned identity when configured, otherwise selects Apple Development or falls back to ad hoc signing unless overridden | B8 in the [roadmap](roadmap.md) |
 | After the bundle of a running app is replaced, Accessibility calls that involve it can fail with `kAXErrorAPIDisabled` (-25211), even though access is granted | Seen | The build stops while a preview app runs | `scripts/build-preview` |
 | A program without an app bundle runs as a background process and cannot be chosen as an app | Seen | The build leaves only app bundles in its output | B11 in the [roadmap](roadmap.md) |

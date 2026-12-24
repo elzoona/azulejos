@@ -3,9 +3,19 @@ import SpacegauchoCore
 import SwiftUI
 
 struct MenuBarIcon: View {
-  @ObservedObject var model: Manager
+  // The signed app carries the vector in Contents/Resources. SwiftPM uses a resource bundle.
+  static let mark: NSImage = {
+    let url =
+      Bundle.main.url(forResource: "Gaucho", withExtension: "svg")
+      ?? Bundle.module.url(forResource: "Gaucho", withExtension: "svg")
+    let image = url.flatMap(NSImage.init(contentsOf:)) ?? NSImage()
+    image.size = NSSize(width: 18, height: 18)
+    image.isTemplate = true
+    return image
+  }()
+
   var body: some View {
-    Image(systemName: model.automatic ? "rectangle.split.3x1.fill" : "rectangle.split.3x1")
+    Image(nsImage: Self.mark)
       .accessibilityLabel("Spacegaucho")
   }
 }

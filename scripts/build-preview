@@ -52,6 +52,16 @@ bundle() {
   local name="$1" id="$2" binary="$3" path="$stage/$1.app"
   mkdir -p "$path/Contents/MacOS"
   install -m 755 "$binary" "$path/Contents/MacOS/${binary##*/}"
+  local icon=""
+  if [[ "$id" == preview ]]; then
+    local resources="$path/Contents/Resources" icons="$stage/Spacegaucho.iconset"
+    mkdir -p "$resources" "$icons"
+    cp Sources/Spacegaucho/Gaucho.svg "$resources/"
+    swift -swift-version 6 Tools/BuildIcon.swift "$resources/Gaucho.svg" "$icons"
+    iconutil -c icns -o "$resources/Spacegaucho.icns" "$icons"
+    cp "$icons/icon_512x512@2x.png" "$out/Spacegaucho.png"
+    icon='<key>CFBundleIconFile</key><string>Spacegaucho.icns</string>'
+  fi
   cat > "$path/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -59,6 +69,7 @@ bundle() {
 <key>CFBundleIdentifier</key><string>elzoona.spacegaucho.$id</string>
 <key>CFBundleExecutable</key><string>${binary##*/}</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+$icon
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>

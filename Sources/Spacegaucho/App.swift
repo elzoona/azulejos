@@ -40,7 +40,7 @@ struct SpacegauchoApp: App {
     MenuBarExtra {
       MenuBar(model: delegate.manager)
     } label: {
-      MenuBarIcon(model: delegate.manager)
+      MenuBarIcon()
     }
   }
 }
