@@ -200,4 +200,4 @@ The Rust fork is no longer part of this repository. On 2026-12-24 it was also re
 
 ## License
 
-[MIT](LICENSE). It keeps the copyright notice of Spaceman's author, Kit Langton.
+[MIT](LICENSE). The copyright notice of Kit Langton, Spaceman's author, is kept for the test cases and fixtures that come from Spaceman: the regression cases translated into Swift tests and the files in [Tests/Fixtures](Tests/Fixtures).
