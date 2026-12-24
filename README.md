@@ -2,7 +2,7 @@
 
 Spacegaucho Preview is a Swift 6 window manager for macOS 14 and later. It tiles the windows of the apps you include on every display and attempts to restore their original frames when you stop or quit. Automatic tiling starts only after you confirm the app selection. Each display keeps a separate arrangement for each macOS Space. Spacegaucho never parks windows offscreen.
 
-It started as a fork of [Spaceman](https://github.com/anomalyco/spaceman) and became an app written from scratch, inspired by some of Spaceman's features. See the [history](#history).
+It is written from scratch and inspired by some features of [Spaceman](https://github.com/anomalyco/spaceman). See the [history](#history).
 
 [Learn Swift by following a window](docs/swift-walkthrough.md) walks through a drag, a layout change and recovery using real code and a fake desktop.
 
@@ -196,7 +196,7 @@ The rest follows a few choices made along the way:
 
 The Swift code is written with AI agents, OpenAI's Codex and Anthropic's Claude Code, both run through T3 Code. Codex built the tracker and the first preview. Claude Code has done most of the work since. The owner sets the direction, makes the product decisions and tests with real windows. What those tests teach is recorded in [macOS behavior](docs/macos-behavior.md), and the reasons for each choice in [design](docs/design.md).
 
-The Rust fork is no longer part of this repository. It remains [in the Git history](https://github.com/elzoona/spacegaucho/tree/98c77a558fb62172330d0ce73124ad7a25197fc7/reference/rust), with its build and recovery instructions. Its settings, recovery state and installation are separate from those of the Swift preview.
+The Rust fork is no longer part of this repository. On 2026-12-24 it was also removed from the Git history, which now begins with the Swift app. Its settings, recovery state and installation are separate from those of the Swift preview.
 
 ## License
 

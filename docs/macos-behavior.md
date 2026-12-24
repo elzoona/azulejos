@@ -8,7 +8,7 @@ Add an entry whenever macOS or an app behaves in a way that the code must allow 
 | --- | --- |
 | Measured | Reproduced with a disposable window or program. The macOS version is given |
 | Seen | Happened in use. The cause fits but was not isolated |
-| Rust app | Taken from the [reference app](https://github.com/elzoona/spacegaucho/tree/98c77a558fb62172330d0ce73124ad7a25197fc7/reference/rust) and its reported cases. Not repeated with the Swift app |
+| Rust app | Taken from the reference app, a fork of [Spaceman](https://github.com/anomalyco/spaceman/tree/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc), and its reported cases. Not repeated with the Swift app |
 | Apple | Documented by Apple |
 | Assumed | The code allows for it, but no live test or source has confirmed it |
 

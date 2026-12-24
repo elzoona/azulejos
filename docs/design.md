@@ -6,7 +6,7 @@ These are the reasons behind the preview’s design. See [architecture](architec
 
 **What matters most.** It has to work, stay simple and be good with several displays. When a feature needs complicated code or a hack, leave it to macOS and document the limit until there is a better way.
 
-The Rust app is the source for macOS behavior. It is kept outside this repository in `~/git/spaceman`. Read the code and its [reported cases](https://github.com/elzoona/spacegaucho/tree/98c77a558fb62172330d0ce73124ad7a25197fc7/reference/rust/src/app/tests/reported) before writing the Swift version of a rule. Issue numbers such as #410 refer to its comments. Carry over the reason for a rule, not its code.
+The Rust app is the source for macOS behavior. It is kept outside this repository in `~/git/spaceman`. Read the code and its [reported cases](https://github.com/anomalyco/spaceman/tree/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/src/app/tests/reported) before writing the Swift version of a rule. Issue numbers such as #410 refer to its comments. Carry over the reason for a rule, not its code.
 
 ## Order of work
 

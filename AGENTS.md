@@ -24,7 +24,7 @@ Build the macOS window manager in Swift 6 at the repository root. Target macOS 1
 | `Tests/SpacegauchoCoreTests/`, `Tests/Fixtures/` | Swift Testing scenarios, fakes and synthetic replays |
 | `Tools/TestWindows.swift`, `scripts/build-preview` | Disposable test app and local preview bundles |
 
-The Rust fork of Spaceman is kept as a reference outside this repository, in `~/git/spaceman` on the owner's Mac and [on GitHub](https://github.com/elzoona/spacegaucho/tree/98c77a558fb62172330d0ce73124ad7a25197fc7/reference/rust) at a commit that still has it. Use its reported regressions in `src/app/tests/reported/` to understand edge cases. Translate inputs and expected outcomes into independent Swift tests. Do not change the reference unless asked. For Rust changes, read `~/git/spaceman/AGENTS.md` and run `scripts/check` there. Builds here must never install or restart that app.
+The Rust fork of Spaceman is kept as a reference outside this repository, in `~/git/spaceman` on the owner's Mac. It is not on GitHub. Links in the docs go to [Spaceman at the commit it was forked from](https://github.com/anomalyco/spaceman/tree/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc), which lacks the changes of the fork. Use its reported regressions in `src/app/tests/reported/` to understand edge cases. Translate inputs and expected outcomes into independent Swift tests. Do not change the reference unless asked. For Rust changes, read `~/git/spaceman/AGENTS.md` and run `scripts/check` there. Builds here must never install or restart that app.
 
 ## Window safety
 
