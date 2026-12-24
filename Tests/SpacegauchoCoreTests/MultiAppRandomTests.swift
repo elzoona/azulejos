@@ -261,7 +261,8 @@ private struct Simulation {
       // Often at an edge.
       let bounds = world.displays.randomElement(using: &dice)?.bounds ?? .zero
       world.pointer = CGPoint(
-        x: [bounds.minX, bounds.midX, bounds.maxX - 1].randomElement(using: &dice)!,
+        x: [bounds.minX, bounds.minX + bounds.width / 4, bounds.midX, bounds.maxX - 1]
+          .randomElement(using: &dice)!,
         y: [bounds.minY, bounds.midY, bounds.maxY - 1].randomElement(using: &dice)!)
       log.append("drag \(id) to \(frame)")
     case 15:

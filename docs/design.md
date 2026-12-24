@@ -43,6 +43,12 @@ A float is a window that is excluded from the layout. There is one such state. P
 
 Floats snap to edges like windows do in macOS and Rectangle. This is our own snapping. The one of macOS has a single switch for all windows, so with it on, macOS would also move the tiles.
 
+## Empty places
+
+On 2026-12-24 the owner asked for halves and quarters also when nothing else is on the display. The tree then keeps the rest empty and the next window goes there. The alternative was to turn such a tile into a float, but then the next window would cover it.
+
+The top edge gives the upper half, like every other edge gives its half. The owner suggested the middle as the anchor. It is the middle third of the top edge that fills the display, because the middle of the display itself already means swapping with the tile there.
+
 ## Layouts
 
 Each display has its own layout, as the owner asked on 2026-12-23. Its Spaces share it, so there is one choice per display and nothing to set up for a new Space. A display without a choice follows the default. The shortcut changes only the display with focus, like all other shortcuts do.

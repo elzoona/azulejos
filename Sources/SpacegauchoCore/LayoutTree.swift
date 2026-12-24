@@ -17,7 +17,8 @@ public struct TileFrame: Equatable, Sendable {
   }
 }
 
-/// The tiles of one area as nested, weighted splits. Leaves are slot IDs. The tree knows nothing of
+/// The tiles of one area as nested, weighted splits. Leaves are slot IDs, or empty places (see
+/// `Snap`). The tree knows nothing of
 /// windows, processes or displays.
 public struct LayoutTree: Equatable, Sendable {
   /// Always a split, so an empty tree and a lone tile still have a direction.
@@ -34,7 +35,7 @@ public struct LayoutTree: Equatable, Sendable {
     root = Split(axis: axis, isAutomatic: false, children: children)
   }
 
-  public var slots: [Int] { root.slots }
+  public var slots: [Int] { root.slots.filter { $0 >= 0 } }
   public var isEmpty: Bool { root.children.isEmpty }
 
   /// The outermost direction on screen.
@@ -44,16 +45,14 @@ public struct LayoutTree: Equatable, Sendable {
     return split.axis
   }
 
-  /// One frame per slot, in tree order. Tiles and gaps fill the area exactly.
-  public func frames(in room: Room) -> [TileFrame] {
-    let room = room.tightened(for: root)
-    return root.cells(in: room).map { TileFrame(slot: $0.slot, frame: room.frame(of: $0.cell)) }
-  }
+  /// One frame per slot, in tree order. Tiles, empty places and gaps fill the area exactly.
+  public func frames(in room: Room) -> [TileFrame] { places(in: room).filter { $0.slot >= 0 } }
 
   // MARK: Slots
 
   /// Hold exactly these slots. Those that left give up their space. New ones enter in order, the
-  /// first beside the focused tile and each next beside the one before it.
+  /// first beside the focused tile and each next beside the one before it. Empty places are filled
+  /// before that. They go with the last tile, or with the last one of their split.
   ///
   /// `shown` is the tree on screen when a minimum size made it differ from this one. Dwindle splits
   /// the frame the user sees (#410), unless a tile left in this same change. Then that frame is
@@ -68,10 +67,15 @@ public struct LayoutTree: Equatable, Sendable {
     guard kept != existing else { return false }
     var shown = existing.isSubset(of: kept) ? shown : nil
     var anchor = focused
-    root = root.retaining(kept, in: room.tightened(for: root), turning: layout == .dwindle)
+    root = root.retaining(
+      kept.isDisjoint(with: existing) ? kept : kept.union(vacancies),
+      in: room.tightened(for: root), turning: layout == .dwindle)
     var present = existing
     for slot in slots where present.insert(slot).inserted {
-      if layout == .dwindle {
+      if let vacancy = largestVacancy(in: room) {
+        root.replace(vacancy, with: .leaf(slot))
+        shown = nil
+      } else if layout == .dwindle {
         split(for: slot, beside: anchor, in: room, shown: shown)
         shown = nil
       } else {
@@ -137,20 +141,17 @@ public struct LayoutTree: Equatable, Sendable {
   public mutating func swap(_ first: Int, _ second: Int) -> Bool {
     guard first != second, root.contains(first), root.contains(second) else { return false }
     root.rename { $0 == first ? second : $0 == second ? first : $0 }
+    root.mergeVacancies()
     return true
   }
 
   // MARK: Structure
 
-  /// Put a tile on one side of all the others, across the whole area.
+  /// Put a tile on one side of all the others, across the whole area. Alone it has no other side.
   @discardableResult
   public mutating func dock(_ slot: Int, toward direction: Direction) -> Bool {
-    var rest = root
-    guard rest.take(slot), !rest.children.isEmpty else { return false }
-    rest.unwrap()
-    let others = rest.children.count == 1 ? rest.children[0].node : .split(rest)
-    root = Split(.leaf(slot), beside: others, toward: direction)
-    return true
+    guard root.slots.count > 1 else { return false }
+    return snap(slot, to: .half(direction))
   }
 
   /// Put a tile on one side of another, in its split when the direction matches, else in a new one.
@@ -322,7 +323,8 @@ extension Split {
     return true
   }
 
-  /// Remove a leaf the user is moving, and splits left with one child by that.
+  /// Remove a leaf the user is moving, and splits left with one child by that. An empty place goes
+  /// with the last tile beside it.
   mutating func take(_ slot: Int) -> Bool {
     if let index = index(ofLeaf: slot) {
       children.remove(at: index)
@@ -332,6 +334,7 @@ extension Split {
       guard case .split(var split) = children[index].node, split.take(slot) else { continue }
       switch split.children.count {
       case 0: children.remove(at: index)
+      case 1 where split.isVacant(0): children.remove(at: index)
       case 1: children[index].node = split.children[0].node
       default: children[index].node = .split(split)
       }
@@ -371,6 +374,7 @@ extension Split {
     -> Node?
   {
     let next = pruned(kept, in: cell, unit: unit, turning: turning)
+    guard next.slots.contains(where: { $0 >= 0 }) else { return nil }
     guard next.children.count < 2 else { return .split(next) }
     guard let last = next.children.first?.node else { return nil }
     // Dwindle keeps a direction the user chose for the next tile (#611).
@@ -429,6 +433,7 @@ extension LayoutTree: Codable {
     if root.isAutomatic, root.onlySplit != nil { throw reject("Automatic root around one split") }
     let slots = root.slots
     guard Set(slots).count == slots.count else { throw reject("Duplicate slot") }
+    if !slots.isEmpty, self.slots.isEmpty { throw reject("Only empty places") }
   }
 
   public func encode(to encoder: any Encoder) throws { try root.encode(to: encoder) }

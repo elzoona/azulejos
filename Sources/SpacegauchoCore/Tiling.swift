@@ -39,6 +39,11 @@ public struct Tiling: Equatable, Sendable {
       : shown(in: room).frames(in: room)
   }
 
+  /// The frames of tiles and of the empty places that a tile can be dropped on.
+  func places(in room: Room) -> [TileFrame] {
+    isFullscreen ? frames(in: room) : shown(in: room).places(in: room)
+  }
+
   /// See `LayoutTree.sync`. New tiles keep Fullscreen Layout on. It ends when no tile is left.
   ///
   /// `seen` is the tree the user looks at, if it is not this one, because tiles are set aside or
@@ -83,6 +88,7 @@ public struct Tiling: Equatable, Sendable {
   // MARK: Structure
 
   public enum Move: Equatable, Sendable {
+    /// The other one may be an empty place.
     case swapped(with: Int)
     /// The tile now spans the area on that side of the others.
     case docked
@@ -96,7 +102,7 @@ public struct Tiling: Equatable, Sendable {
   public mutating func move(_ slot: Int, toward direction: Direction, in room: Room) -> Move {
     guard !isFullscreen, tree.slots.contains(slot) else { return .unavailable }
     let shown = shown(in: room)
-    let tiles = shown.frames(in: room).map {
+    let tiles = shown.places(in: room).map {
       Navigation.Tile(slot: $0.slot, display: 0, frame: $0.frame)
     }
     if case .tile(let neighbor, _) = Navigation(displays: [], tiles: tiles)
@@ -127,6 +133,20 @@ public struct Tiling: Equatable, Sendable {
   @discardableResult
   public mutating func dock(_ slot: Int, toward direction: Direction) -> Bool {
     !isFullscreen && tree.dock(slot, toward: direction)
+  }
+
+  /// See `LayoutTree.snap`. All of the display is Fullscreen Layout.
+  @discardableResult
+  public mutating func snap(_ slot: Int, to part: Snap) -> Bool {
+    guard tree.slots.contains(slot) else { return false }
+    isFullscreen = part == .whole
+    return isFullscreen || tree.snap(slot, to: part)
+  }
+
+  mutating func fill() -> Bool {
+    isFullscreen = false
+    tree.removeVacancies()
+    return true
   }
 
   /// Give a slot's place to another one, whose window may accept other sizes.

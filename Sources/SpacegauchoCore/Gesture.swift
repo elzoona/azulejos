@@ -52,23 +52,6 @@ struct Gesture: Equatable, Sendable {
       height: max(0, tile.maxY + after.maxY - before.maxY - y))
   }
 
-  /// How close to an edge of a display the pointer has to be.
-  private static let reach: CGFloat = 6
-
-  /// The edge of a display that the pointer was taken to, or nil. In a corner the sides go first. At
-  /// the top the whole menu bar counts. Without one it has to be the very edge, since title bars of
-  /// the upper tiles are close to it.
-  static func edge(at point: CGPoint, of display: Display) -> Direction? {
-    let bounds = display.bounds
-    if point.x < bounds.minX + reach { return .left }
-    if point.x >= bounds.maxX - reach { return .right }
-    if point.y < max(display.area.minY, bounds.minY + 1) { return .up }
-    return point.y >= bounds.maxY - reach ? .down : nil
-  }
-
-  /// How far a corner reaches along the sides.
-  static let corner: CGFloat = 40
-
   /// The side of a tile that a point is close to, or nil in its middle.
   static func side(of point: CGPoint, in tile: CGRect) -> Direction? {
     let distances: [(Direction, CGFloat)] = [
@@ -76,32 +59,5 @@ struct Gesture: Equatable, Sendable {
       (.up, (point.y - tile.minY) / tile.height), (.down, (tile.maxY - point.y) / tile.height),
     ]
     return distances.filter { $0.1 < 0.25 }.min { $0.1 < $1.1 }?.0
-  }
-}
-
-extension Room {
-  /// What a float gets when the pointer is taken to an edge: a quarter in a corner, all of the display
-  /// at the top, and otherwise that half. Nil away from the edges. It has the gaps of the tiles.
-  func snapped(at pointer: CGPoint, of display: Display) -> CGRect? {
-    guard let edge = Gesture.edge(at: pointer, of: display) else { return nil }
-    let bounds = display.bounds
-    func half(_ cell: Cell, _ axis: Axis, isFirst: Bool) -> Cell {
-      let first = cell.extent(axis) / 2
-      return isFirst
-        ? cell.part(axis, from: 0, length: first)
-        : cell.part(axis, from: first, length: cell.extent(axis) - first)
-    }
-    let isTop = pointer.y < max(display.area.minY, bounds.minY + Gesture.corner)
-    let isBottom = pointer.y >= bounds.maxY - Gesture.corner
-    let isLeft = pointer.x < bounds.minX + Gesture.corner
-    let isRight = pointer.x >= bounds.maxX - Gesture.corner
-    var cell = canvas
-    if edge == .left || edge == .right || isLeft || isRight {
-      cell = half(cell, .columns, isFirst: isLeft)
-      if isTop || isBottom { cell = half(cell, .rows, isFirst: isTop) }
-    } else if edge == .down {
-      cell = half(cell, .rows, isFirst: false)
-    }
-    return frame(of: cell)
   }
 }

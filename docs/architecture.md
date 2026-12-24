@@ -43,7 +43,7 @@ A window outside every display that was never managed is ignored, because apps k
 
 What is on screen is derived from the requested trees and never written back. Slots that are set aside are left out. Slots whose home display is away follow the tiles of another display. So a window that returns finds its place, and a display that returns finds its tree. A slot's home is the display with the greatest overlap when the slot is new. macOS can give a reconnected display another ID, so the host maps display UUIDs to the first ID it saw.
 
-A new window goes beside the tile that had focus last on its display. If the new window itself has the focus, the one before it counts. Dwindle is the default.
+A new window fills an [empty place](#snapping) if there is one. Otherwise it goes beside the tile that had focus last on its display. If the new window itself has the focus, the one before it counts. Dwindle is the default.
 
 Each display has its own layout, which all its Spaces share, or follows the default. Changing it rebuilds the trees of that display in their current order and leaves the others alone. `LayoutSettings` keeps the choices by `Display.key`, the UUID that macOS gives a display, since its ID can change. A display that is away keeps its trees. If its layout changed meanwhile, they are rebuilt when it returns. Its guests elsewhere follow the layout of the display they are on. A layout shortcut is about the display with focus, which only a pass knows. The pass reports the display in `Report.resolved`, and the host then saves it. These rules come from the Rust app:
 
@@ -88,6 +88,24 @@ After each readback the session learns sizes larger than asked, arranges again a
 | A window from another display arrives smaller than asked | macOS may have limited it to the old display's height (#428). It is asked again after 400 ms |
 | A window leaves its frame again after three writes in quick succession | It is left alone until five seconds pass without a write |
 
+### Snapping
+
+[Snap](../Sources/SpacegauchoCore/Snap.swift) is a half, a quarter or the whole display. The pointer picks it: a side or the bottom gives that half, 40 points from a corner its quarter, the middle third of the top the whole display and the rest of the top the upper half.
+
+A tile can get a part with nothing to fill the rest. Then the tree keeps an **empty place**, which is a leaf with a negative ID. It takes part in sizes and gaps like a tile, but has no window. Rules:
+
+| Rule | Reason |
+| --- | --- |
+| A new window fills the largest empty place, in every layout | The user made room for it |
+| Without empty places a snapped tile leaves its place to the others, and they share what it does not take. At a corner it shares its half with the outermost tile there | The display stays full as long as there are tiles for it |
+| With empty places the others stay where they are if the part is free | The user is placing windows one by one |
+| If the part is not free, the empty places go and the others share the rest | Nothing overlaps |
+| An empty place goes with the last tile of its split, and all go when the layout is chosen again | No hole is left behind that nobody asked for |
+| It gives way to a window that is too large for its part | The window would reach past the display |
+| A minimized window whose place would change the result loses that place. It is placed like a new one when it returns, which fills the empty place | The tile looks alone, so it has to be snapped like that |
+
+Moving a tile by key and dropping it in an empty place treat that place like a neighbor.
+
 ### Edits
 
 Commands and gestures change the arrangement in [Editing](../Sources/SpacegauchoCore/Editing.swift), always starting from what is on screen.
@@ -111,7 +129,7 @@ Fullscreen Layout is a flag beside the tree, so turning it off returns the same 
 
 A [float](../Sources/SpacegauchoCore/Floating.swift) is a slot without a tile. The session reads it like any other window and follows where the user puts it. Its display is the one its center is on, also when the center is behind the menu bar or the Dock (#393). It is written in four cases only: a command sends it to another display, the user drags it to an edge or away from one, its display goes away, or its display returns (#405). Each time it is written until it arrives once, and then left alone. While its display is away its place there is kept, even if the user moves it meanwhile. When the displays change macOS moves windows itself, so frames seen then are not taken for a wish of the user.
 
-A float that is dragged to an edge of a display is snapped there: a half at the sides and the bottom, a quarter within 40 points of a corner, and all of the display at the top. It has the gaps of the tiles and stays outside the tree. It remembers the size it had and gets it back when it is dragged away, unless the user resized it meanwhile. An app that keeps a larger size is moved back inside the display once.
+A float that is dragged to an edge of a display is snapped to the same [parts](#snapping) as a tile. It has the gaps of the tiles and stays outside the tree. It remembers the size it had and gets it back when it is dragged away, unless the user resized it meanwhile. An app that keeps a larger size is moved back inside the display once.
 
 Floats last for the session. A float keeps its first original, and stopping restores it.
 
@@ -125,7 +143,7 @@ Floats last for the session. A float keeps its first original, and stopping rest
 | The size changed by 6 points | A resize. The moved edges are applied to the tile, so what the app rounded away does not count |
 | Less | The window snaps back |
 
-After a move the center of the window decides. In the outer quarter of another tile the tile docks to that side, and in the middle the two swap. On another display it moves there. If the pointer was at an edge of a display when the button was last seen down, that decides instead: a side or the bottom docks the tile there across the whole display, and the top turns Fullscreen Layout on. The edges are those of the whole display, and the menu bar counts as the top. The gesture keeps the pointer, so a snap survives a discarded pass. The host samples it with the button, so a tile thrown at an edge and released within about 20 ms can miss it. In Fullscreen Layout only an edge or another display counts (#392). If several windows changed, the focused one was dragged.
+After a move the center of the window decides. In the outer quarter of another tile the tile docks to that side, and in the middle the two swap. On another display it moves there. If the pointer was at an edge of a display when the button was last seen down, that decides instead, and the tile is [snapped](#snapping) there. The edges are those of the whole display, and the menu bar counts as the top. The gesture keeps the pointer, so a snap survives a discarded pass. The host samples it with the button, so a tile thrown at an edge and released within about 20 ms can miss it. In Fullscreen Layout only an edge or another display counts (#392). If several windows changed, the focused one was dragged.
 
 While a window is dragged, an [outline](../Sources/Spacegaucho/LandingOutline.swift) shows where it will go. It fades in and out, and glides between places on the same display unless Reduce Motion is on. `Automatic.landing` carries out the drop on a copy of the session, with the code of a real one, so the two cannot differ. It takes the frames from the window server, because apps are not read during a drag. The moved window that is furthest in front counts. There is no outline for a resize, for a float that stays where it is dropped, during a Space change, in Mission Control, or after a display showed another Space, until the next pass. An app that refuses the size can still end up larger than the outline.
 

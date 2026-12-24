@@ -115,7 +115,8 @@ extension Arrangement {
       let display = displays.first(where: { $0.bounds.contains(pointer) }), display.showsDesktop
     else { return false }
     let isHome = self.display(float.home) != nil
-    if let target = rooms[display.id]?.snapped(at: pointer, of: display) {
+    if let part = Gesture.snap(at: pointer, of: display), let room = rooms[display.id] {
+      let target = room.frame(of: part)
       if isHome {
         float.snap(to: target, on: display)
       } else {

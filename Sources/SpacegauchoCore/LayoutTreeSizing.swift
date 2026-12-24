@@ -114,9 +114,15 @@ extension LayoutTree {
   /// side, two neighbors are stacked. A split that still cannot fit stays as requested.
   public func fitted(to minimums: [Int: CGSize], in room: Room) -> LayoutTree {
     guard !minimums.isEmpty else { return self }
-    let tight = room.tightened(for: root)
-    let least = tight.least(minimums)
     var tree = self
+    var tight = room.tightened(for: root)
+    // A window that needs an empty place gets it.
+    let needed = { axis in tree.root.extent(along: axis) { tight.least(minimums)($0, axis) } }
+    if !vacancies.isEmpty, Axis.allCases.contains(where: { needed($0) > tight.canvas.extent($0) }) {
+      tree.removeVacancies()
+      tight = room.tightened(for: tree.root)
+    }
+    let least = tight.least(minimums)
     tree.root.stackIfNeeded(in: tight.canvas, least: least)
     tree.root.fit(in: tight.canvas, unit: tight.unit, least: least)
     return tree

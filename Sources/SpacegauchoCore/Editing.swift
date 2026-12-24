@@ -21,6 +21,28 @@ extension Arrangement {
     return true
   }
 
+  /// Change where a tile is. If that leaves an empty place, it has to stay empty although a minimized
+  /// window belongs into the tree. So those that would take part in it lose their places. They are
+  /// placed like new windows when they return, which fills the empty place.
+  private mutating func rearrange(
+    _ slot: Int, on display: UInt32, _ change: (inout Tiling) -> Bool
+  ) -> Bool {
+    guard let room = rooms[display] else { return false }
+    var seen = view(display)
+    guard change(&seen) else { return false }
+    let isDone = reshape(display, change)
+    guard !seen.tree.vacancies.isEmpty else { return isDone }
+    func frame(in tiling: Tiling) -> CGRect? {
+      tiling.frames(in: room).first { $0.slot == slot }?.frame
+    }
+    guard !isDone || frame(in: view(display)) != frame(in: seen) else { return true }
+    let home = self.home(on: display)
+    let visible = Set(seen.tree.slots)
+    unplaced.formUnion(tilings[home]?.tree.slots.filter { !visible.contains($0) } ?? [])
+    tilings[home] = seen
+    return true
+  }
+
   /// Change sizes, which the user judges by the tiles on screen. Without those of minimized windows
   /// they differ from the ones in the tree.
   mutating func resize(_ display: UInt32, _ change: (inout Tiling, Room) -> Bool) -> Bool {
@@ -47,7 +69,7 @@ extension Arrangement {
 
   mutating func turn(_ display: UInt32) -> Bool {
     let visible = Set(view(display).tree.slots)
-    guard visible.count > 1 else { return false }
+    guard visible.count > 1 || !view(display).tree.vacancies.isEmpty else { return false }
     return reshape(display) { tiling in
       tiling.toggleAxis(among: visible)
       return true
@@ -71,9 +93,9 @@ extension Arrangement {
     let move = seen.move(slot, toward: direction, in: room)
     switch move {
     case .swapped(let other):
-      return reshape(display) { $0.swap(slot, other) } ? move : .edge
+      return rearrange(slot, on: display) { $0.swap(slot, other) } ? move : .edge
     case .docked:
-      return reshape(display) { $0.dock(slot, toward: direction) } ? move : .edge
+      return rearrange(slot, on: display) { $0.dock(slot, toward: direction) } ? move : .edge
     case .edge, .unavailable: return move
     }
   }
@@ -116,26 +138,25 @@ extension Arrangement {
     edited[home] = seen
   }
 
-  /// The user took a tile to the edge of a display. At a side or the bottom it gets that half, and the
-  /// others share the rest. At the top it fills the display, in Fullscreen Layout. Returns false if
-  /// the pointer was at no edge.
+  /// The user took a tile to the edge of a display and gets that part of it, also if nothing else is
+  /// there. Returns false if the pointer was at no edge.
   mutating func snap(_ slot: Int, at pointer: CGPoint) -> Bool {
     guard homes[slot] != nil, let source = shownDisplay(of: slot),
       let display = displays.first(where: { $0.bounds.contains(pointer) }), display.showsDesktop,
-      let edge = Gesture.edge(at: pointer, of: display)
+      let part = Gesture.snap(at: pointer, of: display)
     else { return false }
     if display.id != source { place(slot, on: display.id, beside: nil) }
-    // Alone it fills the display already.
-    guard view(display.id).tree.slots.count > 1 else { return true }
-    _ = reshape(display.id) { tiling in
-      tiling.isFullscreen = edge == .up
-      return edge == .up || tiling.dock(slot, toward: edge)
+    if part == .whole, view(display.id).tree.slots.count == 1 {
+      // Alone it only has to lose the empty places. Fullscreen Layout would cover later windows.
+      _ = reshape(display.id) { $0.fill() }
+    } else {
+      _ = rearrange(slot, on: display.id) { $0.snap(slot, to: part) }
     }
     return true
   }
 
   /// The user dropped a tile with this frame. Its center says where. Near the side of another tile it
-  /// goes to that side, and in the middle the two change places.
+  /// goes to that side, and in the middle the two change places. It takes an empty place as a whole.
   mutating func drop(_ slot: Int, at frame: CGRect) -> Bool {
     let center = CGPoint(x: frame.midX, y: frame.midY)
     guard let source = shownDisplay(of: slot), homes[slot] != nil,
@@ -145,7 +166,12 @@ extension Arrangement {
     let seen = view(display)
     let target =
       seen.isFullscreen
-      ? nil : seen.frames(in: room).first { $0.slot != slot && $0.frame.contains(center) }
+      ? nil : seen.places(in: room).first { $0.slot != slot && $0.frame.contains(center) }
+    if let target, target.slot < 0 {
+      if display != source { place(slot, on: display, beside: nil) }
+      // It may have got that one already.
+      return rearrange(slot, on: display) { $0.swap(slot, target.slot) } || display != source
+    }
     let side = target.flatMap { Gesture.side(of: center, in: $0.frame) }
     if display != source {
       place(slot, on: display, beside: target?.slot)

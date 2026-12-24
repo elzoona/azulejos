@@ -112,7 +112,7 @@ Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so
 
 A float leaves the layout and stays where you put it, at any size. It belongs to the display its center is on. If that display is disconnected, the float moves to another one and returns later. Otherwise only sending it to another display moves it. macOS has no public way to keep another app's window above all others, so a float can be covered. Floats last until you stop.
 
-Drag a float to an edge of any display to snap it there. The sides and the bottom give it that half, the corners a quarter and the top the whole display. It stays a float and the tiles do not change. Drag it away and it gets its size back. An outline shows the result while you drag, and there is none where the float stays as you drop it.
+Drag a float to an edge of any display to snap it there. It gets the same parts as a tile, see below. It stays a float and the tiles do not change. Drag it away and it gets its size back. An outline shows the result while you drag, and there is none where the float stays as you drop it.
 
 ### Pointer
 
@@ -122,11 +122,15 @@ You can also take a tile to an edge of any display, and there the pointer decide
 
 | Release the pointer at | The tile gets |
 | --- | --- |
-| The left or right edge | That half. The other tiles share the rest |
+| The left or right edge | That half |
 | The bottom edge | The lower half |
-| The top edge or the menu bar | The whole display, in Fullscreen Layout. Take it to another edge or press ⌃⌥↩ to leave that |
+| The top edge or the menu bar | The upper half |
+| The middle third of the top | The whole display, in Fullscreen Layout. Take it to another edge or press ⌃⌥↩ to leave that |
+| A corner | That quarter |
 
-A window that is alone on its display always fills it.
+The other tiles share the rest. If there are not enough of them, the rest stays empty and the next window goes there. You can also drop a tile on an empty place or move it there with ⌃⌥ and an arrow. When all tiles beside an empty place close, it closes too. To let a lone tile fill the display again, take it to the middle of the top. Choosing another layout also removes empty places.
+
+A window that is alone on its display fills it, unless you take it to an edge or a corner.
 
 Minimized, hidden and fullscreen windows are not moved when you stop. Their original frames stay saved. Show them and click **Restore originals**. Some apps keep a window after you close it. Its frame stays saved too, so show it again, or quit the app and use **Clear exited apps**. Automatic tiling does not resume at launch.
 

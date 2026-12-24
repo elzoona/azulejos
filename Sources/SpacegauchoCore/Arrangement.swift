@@ -90,6 +90,8 @@ public struct Arrangement: Sendable {
   public private(set) var recency: [Int] = []
   /// Slots whose window left the desktop. Their siblings fill the space.
   private var aside: Set<Int> = []
+  /// Slots that are set aside and lost their place in the tree. See `rearrange`.
+  public internal(set) var unplaced: Set<Int> = []
   /// How the tiles of each display are arranged. One that is away keeps what it had.
   private var layouts: [UInt32: TileLayout] = [:]
   /// Those given, and those of them that have room for tiles.
@@ -147,6 +149,7 @@ public struct Arrangement: Sendable {
 
     let tiled = slots.filter { floats[$0.id] == nil }
     aside = Set(tiled.filter { !$0.keepsTile }.map(\.id))
+    unplaced.formIntersection(aside)
     followSpaces(tiled, afterOverview: overview && !changed)
     let seen = Dictionary(
       uniqueKeysWithValues: self.displays.map { (home(on: $0.id), view($0.id).tree) })
@@ -156,7 +159,7 @@ public struct Arrangement: Sendable {
     for id in Set(homes.values).union(tilings.keys) {
       guard let room = rooms[id.display] else { continue }
       var tiling = tilings[id] ?? Tiling()
-      let members = tiled.map(\.id).filter { homes[$0] == id }
+      let members = tiled.map(\.id).filter { homes[$0] == id && !unplaced.contains($0) }
       let visible = tiling.tree.slots.filter { !aside.contains($0) && present.contains($0) }
       tiling.sync(
         members, beside: recency.first(where: visible.contains) ?? visible.last,

@@ -277,8 +277,14 @@ final class World: Journal, @unchecked Sendable {
       Set(slots.map { identity($0.process, $0.lastSeen.id) }).count == slots.count,
       "A window has two slots", sourceLocation: sourceLocation)
     #expect(Set(slots.map(\.process)).isSubset(of: engine.members), label)
+    let unplaced = engine.arrangement.unplaced
     #expect(
-      engine.order.sorted() == slots.map(\.id).sorted(), label, sourceLocation: sourceLocation)
+      (engine.order + unplaced).sorted() == slots.map(\.id).sorted(), label,
+      sourceLocation: sourceLocation)
+    #expect(slots.allSatisfy { !unplaced.contains($0.id) || !$0.keepsTile }, label)
+    for tiling in engine.arrangement.tilings.values {
+      #expect(!tiling.tree.slots.isEmpty, "Only empty places", sourceLocation: sourceLocation)
+    }
     #expect(Set(plan.map(\.slot)).count == plan.count, label, sourceLocation: sourceLocation)
     let arrangement = engine.arrangement
     #expect(

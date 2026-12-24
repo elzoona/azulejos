@@ -576,12 +576,17 @@ private func drag(
   try take(to: CGPoint(x: area.maxX - 1, y: 400))
   #expect(world.frame(11) == CGRect(x: 600, y: 0, width: 600, height: 800))
   #expect(world.frame(12)?.maxX ?? 0 <= 600 && world.frame(21)?.maxX ?? 0 <= 600)
-  try take(to: CGPoint(x: 0, y: 0))
+  try take(to: CGPoint(x: 0, y: 300))
   #expect(world.frame(11) == CGRect(x: 0, y: 0, width: 600, height: 800))
+  // Beside the middle of the top.
+  try take(to: CGPoint(x: 200, y: 0))
+  #expect(world.frame(11) == CGRect(x: 0, y: 0, width: 1200, height: 400))
+  try take(to: CGPoint(x: 0, y: 0))
+  #expect(world.frame(11) == CGRect(x: 0, y: 0, width: 600, height: 400))
   try take(to: CGPoint(x: 600, y: 799))
   #expect(world.frame(11) == CGRect(x: 0, y: 400, width: 1200, height: 400))
   world.check()
-  // At the top it fills the display, and a side takes it out of that again.
+  // In the middle of the top it fills the display, and a side takes it out of that again.
   try take(to: CGPoint(x: 600, y: 0))
   #expect(world.frame(11) == area && world.frame(12) == area)
   try take(to: CGPoint(x: 600, y: 0))
@@ -603,14 +608,16 @@ private func drag(
   #expect(world.frame(11)?.maxX == other.maxX)
   #expect(world.frame(11)?.width == other.width / 2)
   world.check()
-  // Without other tiles there it fills the display.
+  // Without other tiles there it still gets only that half.
   try world.pass(commands: [])
   try focus(22, world)
   try world.pass(commands: [.sendPrevious])
   try drag(
-    11, world, to: CGRect(x: 1400, y: 100, width: 400, height: 800),
+    11, world, to: CGRect(x: 1400, y: 100, width: 1000, height: 900),
     pointer: CGPoint(x: other.maxX - 1, y: 300))
-  #expect(world.frame(11) == other)
+  #expect(world.frame(11)?.maxX == other.maxX)
+  #expect(world.frame(11)?.width == other.width / 2)
+  world.check()
 }
 
 /// A laptop below two displays. Its menu bar is the edge between them.
@@ -619,17 +626,22 @@ private func drag(
     id: 1, area: CGRect(x: 0, y: 34, width: 1512, height: 900),
     bounds: CGRect(x: 0, y: 0, width: 1512, height: 982))
   let above = Display(id: 2, area: CGRect(x: -500, y: -1440, width: 2560, height: 1440))
-  func edge(_ x: CGFloat, _ y: CGFloat, _ display: Display) -> Direction? {
-    Gesture.edge(at: CGPoint(x: x, y: y), of: display)
+  func part(_ x: CGFloat, _ y: CGFloat, _ display: Display) -> Snap? {
+    Gesture.snap(at: CGPoint(x: x, y: y), of: display)
   }
-  #expect(edge(700, 10, laptop) == .up)
-  #expect(edge(700, 40, laptop) == nil, "The title bar of an upper tile")
-  #expect(edge(700, 950, laptop) == nil, "Over the Dock")
-  #expect(edge(700, 981, laptop) == .down)
-  #expect(edge(0, 0, laptop) == .left)
-  #expect(edge(1511, 500, laptop) == .right)
-  #expect(edge(700, -1440, above) == .up)
-  #expect(edge(700, -1436, above) == nil, "It has no menu bar")
+  #expect(part(700, 10, laptop) == .whole)
+  #expect(part(504, 10, laptop) == .whole && part(503, 10, laptop) == .half(.up))
+  #expect(part(1008, 10, laptop) == .whole && part(1009, 10, laptop) == .half(.up))
+  #expect(part(700, 40, laptop) == nil, "The title bar of an upper tile")
+  #expect(part(700, 950, laptop) == nil, "Over the Dock")
+  #expect(part(700, 981, laptop) == .half(.down))
+  #expect(part(0, 0, laptop) == .quarter(.left, .up))
+  #expect(part(39, 10, laptop) == .quarter(.left, .up))
+  #expect(part(0, 41, laptop) == .half(.left))
+  #expect(part(1511, 500, laptop) == .half(.right))
+  #expect(part(1511, 945, laptop) == .quarter(.right, .down))
+  #expect(part(700, -1440, above) == .whole && part(-300, -1440, above) == .half(.up))
+  #expect(part(700, -1436, above) == nil, "It has no menu bar")
 }
 
 @Test func whatIsNoDropSnapsBack() throws {
@@ -708,6 +720,7 @@ private func floating() throws -> World {
   (CGPoint(x: 1198, y: 400), CGRect(x: 605, y: 10, width: 585, height: 780)),
   (CGPoint(x: 600, y: 798), CGRect(x: 10, y: 405, width: 1180, height: 385)),
   (CGPoint(x: 600, y: 0), CGRect(x: 10, y: 10, width: 1180, height: 780)),
+  (CGPoint(x: 200, y: 0), CGRect(x: 10, y: 10, width: 1180, height: 385)),
   (CGPoint(x: 2, y: 20), CGRect(x: 10, y: 10, width: 585, height: 385)),
   (CGPoint(x: 1180, y: 0), CGRect(x: 605, y: 10, width: 585, height: 385)),
   (CGPoint(x: 20, y: 798), CGRect(x: 10, y: 405, width: 585, height: 385)),
