@@ -179,7 +179,7 @@ All eight are off by default in Rust.
 | --- | --- | --- | --- | --- |
 | macOS version | 14 or later, not checked on clean machines | Supported | Q1 | [Package](../Package.swift) sets the minimum. Q1 tests the versions. |
 | Processor | Release downloads are Apple silicon only | Planned | Q3 | The preview builds for the Mac it runs on. See [decisions](#decisions). |
-| Private window ID symbol | Needed to match windows. No SIP change. | Supported | Q1 | [Accessibility](../Sources/Azulejos/Accessibility.swift) fails the connection if it is missing. This does not itself end the session. Q1 adds a test. |
+| Private window ID symbol | Needed to match windows. No SIP change. | Supported | Q1 | [Accessibility](../Sources/Azulejos/Accessibility.swift) fails the connection if it is missing. This does not itself end the session. See `withoutTheWindowCallAnAppCannotBeRead`. |
 | Mac App Store | Not possible with private symbols | Proposed drop | None | Swift has the same limit |
 | Self-moving windows | Windows that keep leaving the parking spot become `parking_exempt` | Deferred | None | See [decisions](#decisions) |
 

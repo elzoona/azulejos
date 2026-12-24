@@ -8,18 +8,29 @@ import AzulejosCore
 /// one Space, and windows on others are treated as before: kept while no window of their app is
 /// listed.
 enum Spaces {
-  private typealias Connection = @convention(c) () -> Int32
-  private typealias Managed = @convention(c) (Int32) -> Unmanaged<CFArray>?
-  private typealias OfWindows = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
-  private typealias Animating = @convention(c) (Int32, CFString) -> Bool
+  struct Calls: Sendable {
+    typealias Connection = @convention(c) () -> Int32
+    typealias Managed = @convention(c) (Int32) -> Unmanaged<CFArray>?
+    typealias OfWindows = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
+    typealias Animating = @convention(c) (Int32, CFString) -> Bool
 
-  private static func symbol<T>(_ name: String, _ type: T.Type) -> T? {
-    dlsym(UnsafeMutableRawPointer(bitPattern: -2), name).map { unsafeBitCast($0, to: type) }
+    let connection: Int32?
+    let managed: Managed?
+    let ofWindows: OfWindows?
+    let animating: Animating?
+
+    init(_ find: PrivateCalls.Find) {
+      func symbol<T>(_ name: String, _ type: T.Type) -> T? {
+        find(name).map { unsafeBitCast($0, to: type) }
+      }
+      connection = symbol("CGSMainConnectionID", Connection.self)?()
+      managed = symbol("CGSCopyManagedDisplaySpaces", Managed.self)
+      ofWindows = symbol("CGSCopySpacesForWindows", OfWindows.self)
+      animating = symbol("SLSManagedDisplayIsAnimating", Animating.self)
+    }
+
+    static let system = Calls(PrivateCalls.find)
   }
-  private static let connection = symbol("CGSMainConnectionID", Connection.self)?()
-  private static let managed = symbol("CGSCopyManagedDisplaySpaces", Managed.self)
-  private static let ofWindows = symbol("CGSCopySpacesForWindows", OfWindows.self)
-  private static let animating = symbol("SLSManagedDisplayIsAnimating", Animating.self)
 
   /// The Spaces of one display, or of all if they do not have separate ones.
   struct Shown: Equatable, Sendable {
@@ -34,8 +45,8 @@ enum Spaces {
     var fullscreen: [UInt64] = []
   }
 
-  static func shown() -> [Shown] {
-    guard let connection, let managed, ofWindows != nil,
+  static func shown(_ calls: Calls = .system) -> [Shown] {
+    guard let connection = calls.connection, let managed = calls.managed, calls.ofWindows != nil,
       let list = managed(connection)?.takeRetainedValue() as? [[String: Any]]
     else { return [] }
     return parse(list)
@@ -71,10 +82,11 @@ enum Spaces {
 
   /// Windows on every Space, and the only Space of all others. Windows on none are left out.
   static func locate(
-    _ windows: some Sequence<UInt32>
+    _ windows: some Sequence<UInt32>, _ calls: Calls = .system
   ) -> (single: [UInt32: WindowSpace], everywhere: Set<UInt32>) {
-    let shown = shown()
-    guard !shown.isEmpty, let connection, let ofWindows else { return ([:], []) }
+    let shown = shown(calls)
+    guard !shown.isEmpty, let connection = calls.connection, let ofWindows = calls.ofWindows
+    else { return ([:], []) }
     // One call per window, because the answer for several does not say which is where.
     let spaces = windows.map { window in
       let answer = ofWindows(connection, 7, [NSNumber(value: window)] as CFArray)
@@ -106,9 +118,9 @@ enum Spaces {
   // MARK: Transitions
 
   /// Whether a display slides from one Space to another now.
-  private static var isSliding: Bool {
-    guard let connection, let animating else { return false }
-    return shown().contains { animating(connection, $0.display as CFString) }
+  static func isSliding(_ calls: Calls = .system) -> Bool {
+    guard let connection = calls.connection, let animating = calls.animating else { return false }
+    return shown(calls).contains { animating(connection, $0.display as CFString) }
   }
 
   /// Mission Control, App Exposé or Show Desktop. They cover a display with a surface of the Dock at
@@ -143,6 +155,6 @@ enum Spaces {
 
   @MainActor static func transition(_ displays: [Display]) -> Transition? {
     if isOverviewOpen(displays.map(\.bounds)) { return .overview }
-    return isSliding ? .slide : nil
+    return isSliding() ? .slide : nil
   }
 }
