@@ -6,14 +6,14 @@ choose_identity() {
   local pinned="${3:-}" all="${4:-}"
   if [[ -z "$requested" && -n "$pinned" ]]; then
     if [[ "$pinned" =~ ^[0-9A-F]{40}$ ]] && awk -v pin="$pinned" '
-      $2 == pin && $3 == "\"Spacegaucho" && $4 == "Preview" && $5 == "Local\"" &&
+      $2 == pin && ($3 == "\"Azulejos" || $3 == "\"Spacegaucho") && $4 == "Preview" && $5 == "Local\"" &&
       (NF == 5 || (NF == 6 && $6 == "(CSSMERR_TP_NOT_TRUSTED)")) { ok = 1 }
       END { exit !ok }
     ' <<< "$all"; then
       echo "$pinned"
       return
     fi
-    echo "Pinned Spacegaucho Preview Local identity is unavailable. Check your login keychain." >&2
+    echo "Pinned Azulejos Preview Local identity is unavailable. Check your login keychain." >&2
     return 1
   fi
   hashes=$(awk '$1 ~ /^[0-9]+\)$/ && length($2) == 40 && $2 ~ /^[0-9A-Fa-f]+$/ && $3 == "\"Apple" && $4 == "Development:" { print $2 }' | sort -u)
@@ -24,7 +24,7 @@ choose_identity() {
     fi
     echo "$requested"
   elif [[ "$hashes" == *$'\n'* ]]; then
-    echo "Multiple Apple Development identities. Set SPACEGAUCHO_PREVIEW_IDENTITY to one fingerprint from security find-identity -v -p codesigning." >&2
+    echo "Multiple Apple Development identities. Set AZULEJOS_PREVIEW_IDENTITY to one fingerprint from security find-identity -v -p codesigning." >&2
     return 1
   elif [[ -n "$hashes" ]]; then
     echo "$hashes"

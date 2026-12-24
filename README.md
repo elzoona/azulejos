@@ -1,6 +1,6 @@
-# <img src="Sources/Spacegaucho/Gaucho.svg" width="38" height="38" alt=""> Spacegaucho
+# <img src="Sources/Azulejos/Gaucho.svg" width="38" height="38" alt=""> Azulejos
 
-Spacegaucho Preview is a Swift 6 window manager for macOS 14 and later. It tiles the windows of the apps you include on every display and attempts to restore their original frames when you stop or quit. Automatic tiling starts only after you confirm the app selection. Each display keeps a separate arrangement for each macOS Space. Spacegaucho never parks windows offscreen.
+Azulejos Preview is a Swift 6 window manager for macOS 14 and later. It tiles the windows of the apps you include on every display and attempts to restore their original frames when you stop or quit. Automatic tiling starts only after you confirm the app selection. Each display keeps a separate arrangement for each macOS Space. Azulejos never parks windows offscreen.
 
 It is written from scratch and inspired by some features of [Spaceman](https://github.com/anomalyco/spaceman). See the [history](#history).
 
@@ -12,14 +12,14 @@ Use the macOS Command Line Tools with Swift 6. From the repository root, run
 
 ```sh
 scripts/build-preview
-open ".build/preview/Spacegaucho Preview.app"
+open ".build/preview/Azulejos Preview.app"
 ```
 
 It needs [Accessibility access](#test-real-windows) to see windows. The diagram then shows each display with its name and which app goes where. Choose **Dwindle**, **Columns** or **Rows** for each display or adjust the gap to see it change. Nothing moves until you start tiling. Both locally signed apps stay in `.build/preview`. Quit both before rebuilding. The build script stops if either is running. Use `scripts/rebuild-and-open` to rebuild and open both. Leave its terminal open and press Ctrl-C to request a normal quit. If the recovery file remains, the script leaves Test Windows open so you can reopen the preview and retry restoration. Nothing is installed or restarted.
 
 ## Settings
 
-The layouts and the gap are saved in `~/Library/Application Support/Spacegaucho Swift Preview/settings.json`, created on first launch. It holds:
+The layouts and the gap are saved in `~/Library/Application Support/Azulejos Swift Preview/settings.json`, created on first launch. Files of the app under its earlier name are moved there from `Spacegaucho Swift Preview`. It holds:
 
 | Key | Value |
 | --- | --- |
@@ -45,11 +45,11 @@ The Activity Log keeps the latest 200 events in memory, newest first. Use **Erro
 
 ### Local certificate without full Xcode
 
-For a local trial, use a self-signed code-signing identity named `Spacegaucho Preview Local` in your login Keychain. Save only its uppercase 40-character certificate fingerprint in `~/.config/spacegaucho-preview/signing-identity`. The build looks up this exact identity with `security find-identity -p codesigning` and checks the signed bundle against the fingerprint and preview identifier. A missing or mismatched pin stops the build. An explicit `SPACEGAUCHO_PREVIEW_IDENTITY` override takes precedence. Remove the fingerprint file to resume automatic Apple Development selection.
+For a local trial, use a self-signed code-signing identity named `Azulejos Preview Local` in your login Keychain. Save only its uppercase 40-character certificate fingerprint in `~/.config/azulejos-preview/signing-identity`. The build looks up this exact identity with `security find-identity -p codesigning` and checks the signed bundle against the fingerprint and preview identifier. A missing or mismatched pin stops the build. An explicit `AZULEJOS_PREVIEW_IDENTITY` override takes precedence. A certificate and a fingerprint file with the earlier name, `Spacegaucho Preview Local` and `~/.config/spacegaucho-preview/signing-identity`, still work. Remove the fingerprint file to resume automatic Apple Development selection.
 
 Run `scripts/build-preview`. If macOS prompts, authorize codesign to use the new key in Keychain. No system-wide certificate trust change is required by the build script. This is for local experiments only. The certificate may be listed as untrusted and omitted from the valid-only identity list. Signatures alone do not establish that macOS will retain Accessibility access.
 
-After restoring any active session, grant the newly signed preview Accessibility access. Run `scripts/check-accessibility` before and after rebuilding with a code change. This launches a separate instance through macOS Launch Services, checks its own authorization without prompting, and exits without opening windows or starting a session. Exit status 0 means granted and 1 means denied. Only two granted results across distinct builds confirm retention. Compare the designated requirement from `codesign -dr - ".build/preview/Spacegaucho Preview.app"` across builds. A stable requirement should identify the app and certificate independently of the build hash.
+After restoring any active session, grant the newly signed preview Accessibility access. Run `scripts/check-accessibility` before and after rebuilding with a code change. This launches a separate instance through macOS Launch Services, checks its own authorization without prompting, and exits without opening windows or starting a session. Exit status 0 means granted and 1 means denied. Only two granted results across distinct builds confirm retention. Compare the designated requirement from `codesign -dr - ".build/preview/Azulejos Preview.app"` across builds. A stable requirement should identify the app and certificate independently of the build hash.
 
 ### Apple Development
 
@@ -57,14 +57,14 @@ Install [Xcode](https://apps.apple.com/app/xcode/id497799835) and open **Xcode �
 
 Run `security find-identity -v -p codesigning` to verify that Apple Development appears. Quit the preview after restoring windows, then run `scripts/build-preview` again. The script selects a single valid Apple Development identity automatically. If prompted by Keychain, allow codesign to use your key. Grant Accessibility to the newly signed preview once. Using the same identity and bundle ID should let macOS recognize subsequent builds. Test Windows remains ad hoc signed.
 
-With multiple identities, set `SPACEGAUCHO_PREVIEW_IDENTITY` to the 40-character fingerprint printed for the intended identity before running the script. Without an identity the script warns and uses ad hoc signing for an unsigned or ad hoc preview. It refuses to downgrade an existing certificate-signed preview automatically. Set the variable to `-` to explicitly request ad hoc signing, which may require granting Accessibility again after changes.
+With multiple identities, set `AZULEJOS_PREVIEW_IDENTITY` to the 40-character fingerprint printed for the intended identity before running the script. Without an identity the script warns and uses ad hoc signing for an unsigned or ad hoc preview. It refuses to downgrade an existing certificate-signed preview automatically. Set the variable to `-` to explicitly request ad hoc signing, which may require granting Accessibility again after changes.
 
 ## Test real windows
 
 Use an isolated desktop with disposable windows. For the sample app, run `open ".build/preview/Test Windows.app"`. It opens three windows, and ⌘N adds one. Keep them open until you verify restoration.
 
-1. Pause or quit every other window manager, including the installed Spacegaucho. Confirm parked windows have been restored. Quit Rectangle in particular. The default shortcuts use the same keys, and macOS can give both apps a key without telling either.
-2. Click **Accessibility…** and allow **Spacegaucho Preview** in System Settings. Add the built app if needed. Reopen it if macOS requires it. For repeated builds, see [preview signing](#keep-accessibility-permission-across-rebuilds).
+1. Pause or quit every other window manager, including the installed Rust app, Spacegaucho. Confirm parked windows have been restored. Quit Rectangle in particular. The default shortcuts use the same keys, and macOS can give both apps a key without telling either.
+2. Click **Accessibility…** and allow **Azulejos Preview** in System Settings. Add the built app if needed. Reopen it if macOS requires it. For repeated builds, see [preview signing](#keep-accessibility-permission-across-rebuilds).
 3. Click **Include none**, then turn on two or three apps. The list shows how many windows of each will be tiled. The preview skips Accessibility reads for excluded apps. **Include none** also turns off **Also tile apps that are opened later**.
 4. Click **Preview** if windows changed since. The diagram shows where they will go. Open the gaucho menu, choose a window and verify it comes forward without moving or resizing.
 5. Confirm **Other window managers are off** and click **Start automatic tiling**. The windows of the listed apps are moved and resized now. If the set of included processes changed meanwhile, the list is shown again and needs another confirmation.
@@ -86,17 +86,17 @@ If you turn off Accessibility access, tiling stops and the original frames stay 
 
 ### Menu bar
 
-Click the [gaucho in a beret](Sources/Spacegaucho/Gaucho.svg) to see each display’s layout and managed windows, including floats. Click a window to bring it forward. This also works in the preview before you start tiling. A checkmark shows which listed window has focus. If none has focus, no row is checked.
+Click the [gaucho in a beret](Sources/Azulejos/Gaucho.svg) to see each display’s layout and managed windows, including floats. Click a window to bring it forward. This also works in the preview before you start tiling. A checkmark shows which listed window has focus. If none has focus, no row is checked.
 
 Rows show app icons and window titles shortened to 36 characters. A missing, blank or path-like title falls back to the app name and a number when needed. If the selected window closes or changes tabs, the click is ignored. Refresh the preview if needed and choose the new window.
 
-Closing the main window keeps tiling running. Use **Open Spacegaucho** to reopen it, **Layout** to change a display’s layout, **Settings…** for preferences or **Review Recovery…** to resolve pending originals. **Quit Spacegaucho** attempts to restore the windows before the app exits.
+Closing the main window keeps tiling running. Use **Open Azulejos** to reopen it, **Layout** to change a display’s layout, **Settings…** for preferences or **Review Recovery…** to resolve pending originals. **Quit Azulejos** attempts to restore the windows before the app exits.
 
 **Pause Tiling** stops tiling, releases shortcuts and attempts restoration. **Resume Tiling** takes a fresh preview. It starts a new session without another confirmation only if the same included processes are still running. Changing the selection or requesting a new preview clears that consent. Pause does not preserve manual splits or floats across sessions.
 
 ### After a restart
 
-When you quit an app and open it again, its windows return to their display, tile and size, or float where they did. The same happens when Spacegaucho or the Mac restarts, once you start tiling again.
+When you quit an app and open it again, its windows return to their display, tile and size, or float where they did. The same happens when Azulejos or the Mac restarts, once you start tiling again.
 
 - Windows are told apart by size and position, because titles are not saved. Two windows of one app can swap places.
 - A window that you close while its app goes on running is forgotten.
@@ -159,7 +159,7 @@ Minimized, hidden and fullscreen windows are not moved when you stop. Their orig
 
 ## Workspaces and displays
 
-Workspaces are macOS Spaces. Spacegaucho adds none of its own.
+Workspaces are macOS Spaces. Azulejos adds none of its own.
 
 | In System Settings, Desktop & Dock, Mission Control | Result |
 | --- | --- |
@@ -177,7 +177,7 @@ Run `scripts/test` to build the Swift package and run its tests. CI runs `script
 
 ## History
 
-Spacegaucho began in December 2026 as a fork of [Spaceman](https://github.com/anomalyco/spaceman), the tiling window manager by Kit Langton and Anomaly, written in Rust with the Rune UI framework. The fork was first called Spacecowboy. It added a mode with one workspace per display and commands to move a window between displays, because it was meant for a desk with several monitors.
+Azulejos began in December 2026 as a fork of [Spaceman](https://github.com/anomalyco/spaceman), the tiling window manager by Kit Langton and Anomaly, written in Rust with the Rune UI framework. The fork was first called Spacecowboy, then Spacegaucho. The Swift app kept that name until it became Azulejos on 2026-12-24. It added a mode with one workspace per display and commands to move a window between displays, because it was meant for a desk with several monitors.
 
 Those changes raised the question of whether to keep the fork or start over. Rune's main strength is running on many platforms, which an app only for macOS does not need, and the goal was a window manager with its own direction. So on 2026-12-22 the project started again in Swift with AppKit and SwiftUI. The first piece was a small window tracker that had to pass one of Spaceman's own test cases: a Ghostty tab that changes its window ID and must keep its place.
 

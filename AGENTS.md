@@ -1,4 +1,4 @@
-# Working on Spacegaucho
+# Working on Azulejos
 
 Build the macOS window manager in Swift 6 at the repository root. Target macOS 14 or later. The Swift preview and the installed Rust/Rune app have separate builds, identities and recovery state. Keep the Swift package independent of Cargo, Rune and the Rust app.
 
@@ -14,14 +14,14 @@ Build the macOS window manager in Swift 6 at the repository root. Target macOS 1
 
 | Location | Responsibility |
 | --- | --- |
-| `Sources/SpacegauchoCore/WindowTracker.swift` | Atomic observations, process identity, logical slots and tab replacement |
-| `Sources/SpacegauchoCore/{LayoutTree,Tiling,Arrangement,Opening}.swift` | Split trees, display geometry, placement and focus intent |
-| `Sources/SpacegauchoCore/{Automatic,ObservationSchedule}.swift` | One pass over all apps, their failures and when to read them |
-| `Sources/SpacegauchoCore/{Command,CarryOut,Editing,Floating,Gesture,Shortcut}.swift` | What the user asks for by key, menu or pointer, floats and the shortcut model |
-| `Sources/SpacegauchoCore/{Departed,SavedPlaces}.swift` | Places that wait for an app to return, and their file |
-| `Sources/SpacegauchoCore/{Recovery,FileJournal}.swift` | Move coordination, backend and journal interfaces, durable file adapter |
-| `Sources/Spacegaucho/` | AppKit lifecycle, SwiftUI, manager, Accessibility (AX) and global shortcuts |
-| `Tests/SpacegauchoCoreTests/`, `Tests/Fixtures/` | Swift Testing scenarios, fakes and synthetic replays |
+| `Sources/AzulejosCore/WindowTracker.swift` | Atomic observations, process identity, logical slots and tab replacement |
+| `Sources/AzulejosCore/{LayoutTree,Tiling,Arrangement,Opening}.swift` | Split trees, display geometry, placement and focus intent |
+| `Sources/AzulejosCore/{Automatic,ObservationSchedule}.swift` | One pass over all apps, their failures and when to read them |
+| `Sources/AzulejosCore/{Command,CarryOut,Editing,Floating,Gesture,Shortcut}.swift` | What the user asks for by key, menu or pointer, floats and the shortcut model |
+| `Sources/AzulejosCore/{Departed,SavedPlaces}.swift` | Places that wait for an app to return, and their file |
+| `Sources/AzulejosCore/{Recovery,FileJournal,EarlierFolder}.swift` | Move coordination, backend and journal interfaces, durable file adapter, files of the app under its earlier name |
+| `Sources/Azulejos/` | AppKit lifecycle, SwiftUI, manager, Accessibility (AX) and global shortcuts |
+| `Tests/AzulejosCoreTests/`, `Tests/Fixtures/` | Swift Testing scenarios, fakes and synthetic replays |
 | `Tools/TestWindows.swift`, `scripts/build-preview` | Disposable test app and local preview bundles |
 
 The Rust fork of Spaceman is kept as a reference outside this repository, in `~/git/spaceman` on the owner's Mac. It is not on GitHub. Links in the docs go to [Spaceman at the commit it was forked from](https://github.com/anomalyco/spaceman/tree/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc), which lacks the changes of the fork. Use its reported regressions in `src/app/tests/reported/` to understand edge cases. Translate inputs and expected outcomes into independent Swift tests. Do not change the reference unless asked. For Rust changes, read `~/git/spaceman/AGENTS.md` and run `scripts/check` there. Builds here must never install or restart that app.

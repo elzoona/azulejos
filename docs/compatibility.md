@@ -23,7 +23,7 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 | Cycle windows | Option-backtick and Shift go through tiles, then floats, on the workspace | Supported | T2 | Cycles the tiles of all displays, then the floats. No default shortcut. `focusCyclesAcrossAppsAndDisplays`, `aFloatLeavesTheTreeAndIsNotWrittenAnyMore` |
 | Focus by direction | Option+H/J/K/L, including across displays | Supported | T2 | `directionalFocusFollowsFramesAcrossDisplays`. An empty display cannot take focus. Directions reach tiles, not floats |
 | Last used window | `focus recent`, unbound, on the current workspace | Unassigned | None | The session keeps the order of focus. No command uses it for this yet |
-| Focus one window only | Sibling windows of the app stay behind on other displays | Partial | T2 | [Accessibility](../Sources/Spacegaucho/Accessibility.swift) raises one window, then [Manager](../Sources/Spacegaucho/Manager.swift) activates the app. Sibling order is untested. |
+| Focus one window only | Sibling windows of the app stay behind on other displays | Partial | T2 | [Accessibility](../Sources/Azulejos/Accessibility.swift) raises one window, then [Manager](../Sources/Azulejos/Manager.swift) activates the app. Sibling order is untested. |
 | Move or nest a tile | Option+Shift+H/J/K/L, including across displays | Supported | T2 | `aTileMovesPastItsNeighborThenDocksThenLeavesForTheNextDisplay` |
 | Toggle split axis | Option+/ flips the workspace's root split | Supported | T2 | ⌃⌥⌘T, for one display. `sizesBalanceTurnAndFullscreenLayout` |
 | Resize a tile | Option+- and Option+= change it by 50 points. The CLI also sets an exact width or height. | Partial | T2 | By 50 points. An exact size needs a CLI. `sizesBalanceTurnAndFullscreenLayout` |
@@ -62,8 +62,8 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
 | Automatic tiling | Tiles eligible windows of all apps | Supported | T1 | All regular apps that the user includes. `everyAppIsTiledOnItsOwnDisplay`, `longRandomSessionsKeepEveryInvariant` |
-| Dwindle layout | Default. New windows split the focused tile along its longer side. | Supported | T2 | Also the default. [LayoutTree](../Sources/SpacegauchoCore/LayoutTree.swift), `aNewWindowGoesBesideTheFocusedTileOfItsDisplay` |
-| Columns layout | New windows join the focused tile's split as equal siblings | Supported | T2 | [LayoutTree](../Sources/SpacegauchoCore/LayoutTree.swift), `aNewWindowGoesBesideTheFocusedTileOfItsDisplay`. Swift also has rows. |
+| Dwindle layout | Default. New windows split the focused tile along its longer side. | Supported | T2 | Also the default. [LayoutTree](../Sources/AzulejosCore/LayoutTree.swift), `aNewWindowGoesBesideTheFocusedTileOfItsDisplay` |
+| Columns layout | New windows join the focused tile's split as equal siblings | Supported | T2 | [LayoutTree](../Sources/AzulejosCore/LayoutTree.swift), `aNewWindowGoesBesideTheFocusedTileOfItsDisplay`. Swift also has rows. |
 | Inner gap | 0 to 48 points, default 0 | Partial | U1 | Same range, but one value sets both gaps, and defaults to 8. `settingsStartWithDefaultsAndSurviveRelaunch`, `automaticRequiresConsentAndStopsBeforeFirstTick` |
 | Screen-edge gaps | `outer` plus a value per edge, 0 to 128 points | Partial | U1 | The edges use the inner gap. `displaysReconnectAndTabKeepsWeightedSlot` |
 | Lone-window size limit | `single_window_max_width` and `single_window_max_height` center one tile on wide displays | Unassigned | None | T2 covers minimum sizes, not this limit |
@@ -72,10 +72,10 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 | Native fullscreen | The slot retires after 2 seconds and the window returns to its old position | Supported | R2 | Siblings fill the space and the window returns to its place. Live check in P2. `excludedSlotLastsAsLongAsItsWindow` |
 | App refuses a size | The tile grows to its minimum and siblings shrink | Supported | T2 | `refusedSizesSettleWithinOnePass`, `terminalsThatRoundTheirSizeSettle`, `aLateAnswerIsLearnedAndNotFought` |
 | Native tabs | A tab change keeps the slot, order and weight. Unclear changes wait. | Supported | B2, R2 | `ghosttyReplayPreservesSlot`, `ambiguityCanResolveBeforeExpiry`, `reportedCaseReplay`, `tabSwitchAfterADiscardedPassKeepsSlotAndFirstOriginal` |
-| Standard windows | Tiled by default | Supported | B4 | [Accessibility](../Sources/Spacegaucho/Accessibility.swift) requires a movable, resizable standard window |
+| Standard windows | Tiled by default | Supported | B4 | [Accessibility](../Sources/Azulejos/Accessibility.swift) requires a movable, resizable standard window |
 | Dialogs and fixed-size windows | Float on their workspace | Partial | T2 | Swift leaves them alone, so they stay where the app puts them. `reportedCaseReplay` |
 | Built-in floating utilities | A list of 20 bundle IDs floats by default | Planned | U1 | T2 has floats |
-| Overlays, sheets and popovers | Never managed | Partial | R2, U1 | [Exclusion](../Sources/SpacegauchoCore/Exclusion.swift) skips other subroles and raised window levels. Popups that present as standard windows are tiled until U1 adds rules. |
+| Overlays, sheets and popovers | Never managed | Partial | R2, U1 | [Exclusion](../Sources/AzulejosCore/Exclusion.swift) skips other subroles and raised window levels. Popups that present as standard windows are tiled until U1 adds rules. |
 
 ## Workspaces
 
@@ -130,11 +130,11 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
 | Menu-bar item | Shows layouts, workspaces and errors. `menu_bar_icon` is `full`, `compact` or `off`. | Partial | U2 | Gaucho icon, layouts by display, checked focus, clickable windows, commands, pause, resume and a link to recovery. No numbered workspaces or selectable icon styles |
-| Settings window | General, Layout, Rules, Workspaces, Shortcuts, Activity and Labs panes | Partial | U2 | [Preferences](../Sources/Spacegaucho/App.swift) sets and saves the layout and gap, and there is a pane for shortcuts |
+| Settings window | General, Layout, Rules, Workspaces, Shortcuts, Activity and Labs panes | Partial | U2 | [Preferences](../Sources/Azulejos/App.swift) sets and saves the layout and gap, and there is a pane for shortcuts |
 | Setup tour | Guides permission, suggests an arrangement and offers practice | Planned | U2 | U2 covers onboarding, not the suggested arrangement |
 | Launch at login | Off or on, with approval status | Planned | U2 | |
 | Pause and resume | Pause restores parked windows. Tiling resumes at launch. | Partial | U2 | Pause attempts restoration. Resume previews again and can reuse consent for the same included processes during this run. No automatic start at launch. `menuListsManagedWindowsAndResumesOnlyTheSameApps` |
-| Restore on quit | Tries for 15 seconds, then keeps unrestored entries | Supported | B3 | Swift tries once and keeps failed entries. [App](../Sources/Spacegaucho/App.swift), `restoreRetainsOnlyUnconfirmedEntriesAndSurvivesWriteFailure` |
+| Restore on quit | Tries for 15 seconds, then keeps unrestored entries | Supported | B3 | Swift tries once and keeps failed entries. [App](../Sources/Azulejos/App.swift), `restoreRetainsOnlyUnconfirmedEntriesAndSurvivesWriteFailure` |
 | Recover after a crash | The next launch restores or resumes from saved frames | Partial | R3, R4 | Swift waits for you to click Restore originals. `relaunchReadsPrivateJournalAndRefusesCorruption` |
 | Single running copy | `control.lock` | Supported | B3 | `recoveryIsExclusiveAndWaitsForConfirmation` |
 | Activity diagnostics | `journal.jsonl`, `agent.log`, `doctor`, `ctl wrong` and anomaly kinds | Partial | B9 | The Activity Log holds 200 events in memory. `activityIsBoundedAndDoesNotCopyErrorPayloads`. No item covers a saved journal or `doctor`. |
@@ -179,7 +179,7 @@ All eight are off by default in Rust.
 | --- | --- | --- | --- | --- |
 | macOS version | 14 or later, not checked on clean machines | Supported | Q1 | [Package](../Package.swift) sets the minimum. Q1 tests the versions. |
 | Processor | Release downloads are Apple silicon only | Planned | Q3 | The preview builds for the Mac it runs on. See [decisions](#decisions). |
-| Private window ID symbol | Needed to match windows. No SIP change. | Supported | Q1 | [Accessibility](../Sources/Spacegaucho/Accessibility.swift) fails the connection if it is missing. This does not itself end the session. Q1 adds a test. |
+| Private window ID symbol | Needed to match windows. No SIP change. | Supported | Q1 | [Accessibility](../Sources/Azulejos/Accessibility.swift) fails the connection if it is missing. This does not itself end the session. Q1 adds a test. |
 | Mac App Store | Not possible with private symbols | Proposed drop | None | Swift has the same limit |
 | Self-moving windows | Windows that keep leaving the parking spot become `parking_exempt` | Deferred | None | See [decisions](#decisions) |
 

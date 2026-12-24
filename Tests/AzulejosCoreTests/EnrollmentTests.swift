@@ -1,0 +1,860 @@
+import AppKit
+import CoreGraphics
+import Testing
+
+@testable import Azulejos
+@testable import AzulejosCore
+
+private let mailApp = AppEntry(process: app(1), name: "Mail", bundle: "test.Mail")
+private let notesApp = AppEntry(process: app(2), name: "Notes", bundle: "test.notes")
+/// A bare executable.
+private let toolApp = AppEntry(process: app(3), name: "Tool", bundle: nil)
+
+/// A manager for the apps of a `World`, driven through its normal consent path.
+@MainActor
+private final class Session {
+  let world = World()
+  let keys = FakeKeys()
+  let time = ManualTime()
+  let sources = FakeSources()
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  var running = [mailApp, notesApp, toolApp]
+  var frontmost: ProcessIdentity? = mailApp.process
+  var activated: [ProcessIdentity] = []
+  var displays: [Display]
+  var locked = false
+  var held = false
+  var pointer = CGPoint(x: 600, y: 400)
+  var interrupted = false
+  var transition: Spaces.Transition?
+  /// What the outline was told to show, in order.
+  var landings: [CGRect?] = []
+
+  init() throws {
+    displays = world.displays
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    world.file = FileJournal(directory: folder)
+    for (process, first) in [(1, 11), (2, 21), (3, 31)] as [(Int, UInt32)] {
+      for index in 0..<2 as Range<UInt32> {
+        let x = CGFloat(first + index) * 20
+        world.open(
+          first + index, in: app(process), at: CGRect(x: x, y: 50, width: 400, height: 300))
+      }
+    }
+    world.apps[mailApp.process]?.focused = 11
+    world.allowed = [mailApp.process, notesApp.process, toolApp.process]
+  }
+  deinit { try? FileManager.default.removeItem(at: folder) }
+
+  private var current: Manager?
+  var manager: Manager {
+    if current == nil { current = makeManager() }
+    return current!
+  }
+
+  /// Quit, and open the app again.
+  func relaunch() {
+    current = nil
+  }
+
+  private func makeManager() -> Manager {
+    Manager(
+      folder: folder, shortcuts: keys, keyboard: FakeKeyboard(), secureInput: { false },
+      snapshot: { [world] in try world.connect($0).evidence },
+      connect: { [world] process, _ in try world.connect(process) },
+      running: { [unowned self] in running }, frontmost: { [unowned self] in frontmost },
+      activate: { [unowned self] in activated.append($0) },
+      screens: { [unowned self] in displays }, time: time, sources: sources,
+      held: { [unowned self] in held }, pointer: { [unowned self] in pointer },
+      windows: { [world] in
+        world.all.flatMap { process in
+          world.apps[process]!.windows.map { WindowSample(id: $0.key, frame: $0.value.frame) }
+        }
+      }, showLanding: { [unowned self] in landings.append($0) },
+      locked: { [unowned self] in locked }, transition: { [unowned self] _ in transition },
+      presence: { [unowned self] process in
+        running.contains { $0.process == process } ? .running : .exited
+      })
+  }
+
+  func start() async throws {
+    if !manager.hasPreview { await manager.preview()?.value }
+    manager.confirmed = true
+    try #require(manager.canStart)
+    manager.startAutomatic()
+    try #require(manager.automatic)
+    _ = await time.idle()
+  }
+
+  /// Let every pass run that is due in this time.
+  func advance(_ duration: Duration) async {
+    let end = time.now + duration
+    while true {
+      let due = await time.idle()
+      guard due <= end else { break }
+      time.advance(by: due - time.now)
+    }
+    time.advance(by: end - time.now)
+  }
+
+  func idle() async { while manager.busy { await Task.yield() } }
+  func stop() async {
+    keys.action?(.stop)
+    await idle()
+  }
+  func frames(_ app: AppEntry) -> [CGRect] {
+    world.apps[app.process]!.windows.sorted { $0.key < $1.key }.map(\.value.frame)
+  }
+  func homes(_ app: AppEntry) -> [CGRect] {
+    world.apps[app.process]!.windows.sorted { $0.key < $1.key }.map(\.value.home)
+  }
+  var plan: Set<UInt32> { Set(manager.plan.map(\.window.id)) }
+}
+
+// MARK: Before the start
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func thePreviewShowsTheExactSetAndExcludedAppsAreNeverRead() async throws {
+  let session = try Session()
+  let manager = session.manager
+  manager.includeAll(false)
+  await manager.preview()?.value
+  #expect(session.world.reads.isEmpty)
+  #expect(manager.apps == [mailApp, notesApp, toolApp])
+  #expect(manager.apps.allSatisfy { manager.windowCount($0.process) == nil })
+  manager.confirmed = true
+  #expect(!manager.canStart, "Nothing is included")
+
+  // `World` fails on a read or write of any other app from here on.
+  session.world.allowed = [mailApp.process]
+  manager.include(mailApp, true)
+  await session.idle()
+  #expect(manager.windowCount(mailApp.process) == 2)
+  #expect(session.plan == [11, 12])
+  #expect(!manager.confirmed, "A change needs another confirmation")
+  #expect(!manager.canStart)
+  try await session.start()
+  await session.advance(.seconds(30))
+  #expect(Set(session.world.reads) == [mailApp.process])
+  #expect(session.sources.watched == [mailApp.process])
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+  #expect(session.frames(mailApp) != session.homes(mailApp))
+  await session.stop()
+  #expect(session.frames(mailApp) == session.homes(mailApp))
+  #expect(session.world.record.isEmpty)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func excludingInThePreviewNeedsNoOtherReadAndResetsTheConfirmation() async throws {
+  let session = try Session()
+  let manager = session.manager
+  await manager.preview()?.value
+  #expect(session.plan == [11, 12, 21, 22, 31, 32])
+  let reads = session.world.reads.count
+  manager.confirmed = true
+  manager.include(notesApp, false)
+  #expect(!manager.confirmed)
+  #expect(!manager.busy)
+  #expect(session.plan == [11, 12, 31, 32])
+  #expect(session.world.reads.count == reads)
+  #expect(session.world.writes.isEmpty)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func anAppThatStartsAfterThePreviewNeedsAnotherConfirmation() async throws {
+  let session = try Session()
+  let manager = session.manager
+  session.running = [mailApp]
+  await manager.preview()?.value
+  manager.confirmed = true
+  session.running = [mailApp, notesApp]
+  manager.startAutomatic()
+  #expect(!manager.automatic)
+  #expect(session.keys.action == nil)
+  await session.idle()
+  #expect(!manager.canStart)
+  #expect(session.world.writes.isEmpty)
+  #expect(session.plan == [11, 12, 21, 22])
+  try await session.start()
+  await session.stop()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func anUnreadableAppIsShownAndDoesNotStopTheOthers() async throws {
+  let session = try Session()
+  session.world.apps[notesApp.process]?.hangs = true
+  let manager = session.manager
+  await manager.preview()?.value
+  #expect(manager.unreadable == [notesApp.process])
+  #expect(manager.windowCount(notesApp.process) == nil)
+  #expect(manager.message.contains("1 app(s) could not be read"))
+  try await session.start()
+  #expect(session.plan == [11, 12, 31, 32])
+  #expect(manager.message.contains("1 not responding"))
+  session.world.apps[notesApp.process]?.hangs = false
+  await session.advance(.seconds(2))
+  #expect(session.plan.count == 6)
+  #expect(manager.unreadable.isEmpty)
+  await session.stop()
+}
+
+// MARK: While it runs
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func excludingARunningAppRestoresItAndSavesTheChoice() async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  #expect(session.frames(notesApp) != session.homes(notesApp))
+  manager.include(notesApp, false)
+  await session.advance(.seconds(1))
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+  #expect(session.world.record.sessions.map(\.process) == [mailApp.process, toolApp.process])
+  #expect(manager.automatic)
+  #expect(manager.activity.transcript.contains("Notes is no longer tiled"))
+  #expect(session.sources.watched == [mailApp.process, toolApp.process])
+  let saved = try SettingsFile(directory: session.folder).load()
+  #expect(saved?.choice.excluded == ["test.notes"])
+
+  session.world.allowed.remove(notesApp.process)
+  for event in [ObservationEvent.changed, .app(notesApp.process), .apps] {
+    session.sources.receive?(event)
+    await session.advance(.seconds(10))
+  }
+  session.world.allowed.insert(notesApp.process)
+  manager.include(notesApp, true)
+  await session.advance(.seconds(1))
+  #expect(session.plan.count == 6)
+  await session.stop()
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)), arguments: [true, false])
+func anAppOpenedLaterFollowsTheSetting(isIncluded: Bool) async throws {
+  let session = try Session()
+  let manager = session.manager
+  session.running = [mailApp]
+  await manager.preview()?.value
+  manager.includeNewApps(isIncluded)
+  #expect(manager.isIncluded(mailApp), "Apps in the list keep their state")
+  try await session.start()
+  session.world.allowed = isIncluded ? [mailApp.process, notesApp.process] : [mailApp.process]
+  session.running = [mailApp, notesApp]
+  session.sources.receive?(.apps)
+  await session.advance(.seconds(1))
+  #expect(session.plan == (isIncluded ? [11, 12, 21, 22] : [11, 12]))
+
+  // It quits and starts again.
+  let again = AppEntry(process: app(2, launch: 2), name: "Notes", bundle: "test.notes")
+  session.world.apps[again.process] = session.world.apps.removeValue(forKey: notesApp.process)
+  if isIncluded { session.world.allowed = [mailApp.process, again.process] }
+  for (id, window) in session.world.apps[again.process]!.windows {
+    session.world.apps[again.process]?.windows[id]?.frame = window.home
+  }
+  session.running = [mailApp, again]
+  session.sources.receive?(.apps)
+  await session.advance(.seconds(1))
+  #expect(session.plan == (isIncluded ? [11, 12, 21, 22] : [11, 12]))
+  #expect(session.world.record[notesApp.process].isEmpty)
+  await session.stop()
+  #expect(session.frames(again) == session.homes(again))
+  #expect(session.world.record.isEmpty)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func anAppWithoutABundleIsExcludedOnlyUntilItExits() async throws {
+  let session = try Session()
+  let manager = session.manager
+  await manager.preview()?.value
+  manager.include(toolApp, false)
+  #expect(!manager.isIncluded(toolApp))
+  let saved = try SettingsFile(directory: session.folder).load()
+  #expect(saved?.choice == AppChoice())
+  let again = AppEntry(process: app(3, launch: 2), name: "Tool", bundle: nil)
+  session.running = [mailApp, notesApp, again]
+  manager.refreshApps()
+  #expect(manager.isIncluded(again))
+}
+
+/// The note from R1 in T3.
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aFocusCommandSurvivesADiscardedPass() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  let next = session.manager.plan[1].window.id
+  // The display changes without an event while the pass runs, before anything is raised.
+  session.keys.action?(.focusNext)
+  session.sources.receive?(.displays)
+  _ = await session.time.idle()
+  #expect(session.world.raised.isEmpty)
+  await session.advance(.seconds(1))
+  #expect(session.activated.count == 1)
+  #expect(session.world.apps.values.contains { $0.focused == next })
+  await session.stop()
+}
+
+/// The tree of a discarded pass is gone, so the command is carried out again, and only once.
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aTileCommandIsCarriedOutOnceAfterADiscardedPass() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  let before = session.manager.plan.first { $0.window.id == 11 }?.target
+  session.world.beforeMove = { [unowned session, world = session.world] _, _ in
+    world.beforeMove = nil
+    DispatchQueue.main.sync {
+      MainActor.assumeIsolated { session.sources.receive?(.displays) }
+    }
+  }
+  session.keys.action?(.sendNext)
+  await session.advance(.seconds(3))
+  let tile = try #require(session.manager.plan.first { $0.window.id == 11 })
+  #expect(tile.display == 2, "A second time would bring it back")
+  #expect(tile.target != before)
+  #expect(session.world.frame(11) == tile.target)
+  await session.stop()
+  #expect(session.frames(mailApp) == session.homes(mailApp))
+}
+
+/// A click on our own window makes this app the frontmost one.
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func buttonsActOnTheWindowThatHadFocusBefore() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  session.frontmost = ProcessIdentity(pid: getpid(), launchedAt: 1)
+  session.manager.perform(.float)
+  await session.advance(.seconds(1))
+  #expect(session.plan == [12, 21, 22, 31, 32])
+  #expect(session.manager.session.arrangement.floats.count == 1)
+  session.frontmost = app(9)
+  session.manager.perform(.float)
+  await session.advance(.seconds(1))
+  #expect(session.manager.session.arrangement.floats.count == 1)
+  #expect(
+    session.manager.activity.entries.contains { $0.line.contains("no managed window has focus") })
+  await session.stop()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aDragIsReadOnceTheButtonIsReleased() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  let start = try #require(session.world.frame(11))
+  session.held = true
+  for step in 1...20 {
+    session.world.apps[mailApp.process]?.windows[11]?.frame.size.width =
+      start.width - CGFloat(step) * 5
+    session.sources.receive?(.app(mailApp.process))
+    session.time.advance(by: ms(20))
+  }
+  #expect(session.manager.plan.first { $0.window.id == 11 }?.target == start)
+  session.held = false
+  await session.advance(.seconds(1))
+  #expect(session.world.frame(11)?.width == start.width - 100)
+  #expect(session.manager.plan.allSatisfy { session.world.frame($0.window.id) == $0.target })
+  // The same change without the button is undone.
+  session.world.apps[mailApp.process]?.windows[11]?.frame.size.width = start.width + 40
+  session.sources.receive?(.app(mailApp.process))
+  await session.advance(.seconds(2))
+  #expect(session.world.frame(11)?.width == start.width - 100)
+  await session.stop()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)), arguments: [ObservationEvent.locked, .sleep, .displays])
+func anInterruptionBetweenTheWritesOfTwoAppsKeepsBothRecoverable(
+  _ event: ObservationEvent
+) async throws {
+  let session = try Session()
+  await session.manager.preview()?.value
+  session.world.beforeMove = { [unowned session, world = session.world] _, id in
+    guard id == 22 else { return }
+    world.beforeMove = nil
+    DispatchQueue.main.sync {
+      MainActor.assumeIsolated {
+        session.sources.receive?(event)
+        session.interrupted = true
+      }
+    }
+  }
+  session.manager.confirmed = true
+  session.manager.startAutomatic()
+  while !session.interrupted { await Task.yield() }
+  if event == .sleep { session.sources.receive?(.wake) }
+  if event == .locked { session.sources.receive?(.unlocked) }
+  _ = await session.time.idle()
+  #expect(session.frames(toolApp) == session.homes(toolApp), "The pass did not go on")
+  await session.advance(.seconds(3))
+  #expect(session.plan.count == 6)
+  #expect(session.manager.plan.allSatisfy { session.world.frame($0.window.id) == $0.target })
+  await session.stop()
+  for app in [mailApp, notesApp, toolApp] {
+    #expect(session.frames(app) == session.homes(app))
+  }
+  #expect(session.world.record.isEmpty)
+}
+
+// MARK: Choice, identity and settings
+
+@Test func appChoicesNameBundlesInAnyCase() {
+  var choice = AppChoice(included: ["a.b", "Both"], excluded: ["C.D", "both"])
+  #expect(choice["A.B"] && !choice["c.d"] && choice["other"])
+  #expect(!choice["both"], "An app in both lists is left alone")
+  choice.newApps = false
+  #expect(choice["a.b"] && !choice["other"])
+  choice["C.D"] = true
+  #expect(choice.included == ["a.b", "c.d"])
+  #expect(choice.excluded == ["both"])
+}
+
+@MainActor
+@Test func thisAppIsNeverManaged() {
+  func manageable(_ bundle: String?, regular: Bool = true) -> Bool {
+    Desktop.isManageable(bundle: bundle, regular: regular, own: "test.Own")
+  }
+  #expect(!manageable("test.own"))
+  #expect(manageable("test.other"))
+  #expect(manageable(nil))
+  #expect(!manageable("test.other", regular: false))
+  #expect(!Desktop.apps().contains { $0.process.pid == getpid() })
+}
+
+@Test func aDisplayKeepsItsIdentityWhenItReturnsWithAnotherID() {
+  var identities = DisplayIdentities()
+  #expect(identities.stable([(1, "A"), (5, "B")]) == [1, 5])
+  #expect(identities.stable([(1, "A")]) == [1])
+  #expect(identities.stable([(1, "A"), (9, "B")]) == [1, 5])
+  // Another display now has the old ID, or no UUID can be read.
+  #expect(identities.stable([(5, "C"), (9, "B")]) == [6, 5])
+  #expect(identities.stable([(5, nil), (1, "A")]) == [7, 1])
+  #expect(identities.stable([(3, "D"), (4, "D")]).count == 2)
+}
+
+@Test(arguments: [
+  (
+    #"{"version":1,"layout":"rows","gap":12}"#,
+    SavedSettings(LayoutSettings(layout: .rows, gap: 12))
+  ),
+  (
+    #"{"version":1,"layout":"columns","gap":0}"#,
+    SavedSettings(LayoutSettings(layout: .columns, gap: 0))
+  ),
+  (
+    #"{"version":1,"layout":"dwindle","gap":8,"newApps":false,"included":["a"],"excluded":["B"]}"#,
+    SavedSettings(choice: AppChoice(newApps: false, included: ["a"], excluded: ["b"]))
+  ),
+])
+func settingsOfEarlierPreviewsStillLoad(_ text: String, _ expected: SavedSettings) throws {
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+  let file = SettingsFile(directory: folder)
+  try Data(text.utf8).write(to: folder.appendingPathComponent("settings.json"))
+  #expect(try file.load() == expected)
+  try file.save(expected)
+  #expect(try file.load() == expected)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func theLastPointerWithTheButtonDownDecidesASnap() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  let area = session.displays[0].area
+  session.held = true
+  session.world.apps[mailApp.process]?.windows[11]?.frame.origin.x += 80
+  session.pointer = CGPoint(x: area.maxX - 1, y: area.midY)
+  session.sources.receive?(.app(mailApp.process))
+  await session.advance(ms(300))
+  session.held = false
+  session.pointer = CGPoint(x: area.midX, y: area.midY)
+  await session.advance(.seconds(1))
+  let frame = try #require(session.world.frame(11))
+  #expect(frame.minX >= area.midX && frame.height > area.height * 0.9)
+  await session.stop()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func theOutlineFollowsADragAndShowsWhatTheReleaseDoes() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  let area = session.displays[0].area
+  let tile = try #require(session.world.frame(11))
+  session.held = true
+  // A click alone shows nothing.
+  session.sources.receive?(.app(mailApp.process))
+  session.time.advance(by: ms(100))
+  #expect(session.landings.isEmpty)
+  session.world.apps[mailApp.process]?.windows[11]?.frame.origin.x += 30
+  session.time.advance(by: ms(20))
+  #expect(session.landings == [tile])
+  // Only the pointer moves, so no event arrives. The window is still in the way of the menu bar.
+  session.pointer = CGPoint(x: area.maxX - 1, y: area.midY)
+  let reads = session.world.reads.count
+  session.time.advance(by: .seconds(3))
+  #expect(session.landings.count == 2, "The same place is shown once")
+  #expect(session.world.reads.count == reads, "No app is asked during a drag")
+  let landing = try #require(session.landings.last ?? nil)
+  session.held = false
+  session.time.advance(by: ms(20))
+  #expect(session.landings == [tile, landing, nil])
+  await session.advance(.seconds(1))
+  #expect(session.world.frame(11) == landing)
+  #expect(session.landings.count == 3)
+  await session.stop()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func theOutlineIsGoneInMissionControlAndAfterAStop() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  session.held = true
+  session.world.apps[mailApp.process]?.windows[11]?.frame.origin.x += 30
+  session.sources.receive?(.app(mailApp.process))
+  session.time.advance(by: ms(20))
+  session.transition = .overview
+  session.time.advance(by: ms(20))
+  #expect(session.landings.count == 2 && session.landings.last == .some(nil))
+  session.transition = nil
+  session.time.advance(by: ms(20))
+  #expect(session.landings.count == 3 && session.landings.last != .some(nil))
+  await session.stop()
+  #expect(session.landings.count == 4 && session.landings.last == .some(nil))
+  session.time.advance(by: .seconds(1))
+  #expect(session.landings.count == 4)
+}
+
+@MainActor
+@Test func theOutlineTakesNoClicksOrFocus() {
+  let panel = LandingOutline().panel
+  #expect(panel.ignoresMouseEvents && !panel.canBecomeKey && !panel.canBecomeMain)
+  #expect(!panel.hidesOnDeactivate && !panel.canHide)
+  #expect(panel.level > .normal && !panel.isOpaque)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aShortcutSavesTheLayoutOfTheDisplayWithFocus() async throws {
+  let session = try Session()
+  let (left, right) = (session.displays[0], session.displays[1])
+  try await session.start()
+  await session.advance(.seconds(3))
+  let manager = session.manager
+  session.keys.action?(.nextLayout)
+  #expect(manager.ownLayout(of: left) == nil, "Only a pass knows which display that is")
+  // A choice in the window shows at once, also while the shortcut waits.
+  manager.perform(.displayLayout(right.key, .rows))
+  #expect(manager.ownLayout(of: right) == .rows)
+  await session.advance(.seconds(1))
+  #expect(manager.ownLayout(of: left) == .columns && manager.ownLayout(of: right) == .rows)
+  #expect(manager.layout == .dwindle)
+  let saved = try #require(try SettingsFile(directory: session.folder).load())
+  #expect(saved.arranged.layouts == [left.key: .columns, right.key: .rows])
+  // Of two for the same display the later one counts.
+  session.keys.action?(.nextLayout)
+  manager.perform(.displayLayout(left.key, nil))
+  await session.advance(.seconds(1))
+  #expect(manager.ownLayout(of: left) == nil)
+  await session.stop()
+  #expect(manager.connected == session.displays)
+}
+
+/// The pass under way knows nothing of it, and its result must not turn the control back.
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aChoiceMadeDuringAPassStaysVisible() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  session.sources.receive?(.app(mailApp.process))
+  session.time.advance(by: .seconds(1))
+  #expect(!session.time.armed, "A pass is running")
+  session.manager.gap = 20
+  while !session.time.armed {
+    await Task.yield()
+    #expect(session.manager.gap == 20)
+  }
+  await session.advance(.seconds(1))
+  #expect(session.manager.gap == 20)
+  await session.stop()
+}
+
+@MainActor
+@Test func theDiagramNamesDisplaysAndAppsOnly() async throws {
+  let session = try Session()
+  await session.manager.preview()?.value
+  let tiles = session.manager.tiles
+  #expect(tiles.map(\.app).sorted() == ["Mail", "Mail", "Notes", "Notes", "Tool", "Tool"])
+  #expect(tiles.map(\.frame) == session.manager.session.plan.map(\.target))
+  let diagram = Diagram(
+    displays: [Display(id: 1, area: .zero), Display(id: 2, area: .zero)], names: [1: "Built-in"],
+    tiles: [.init(display: 1, frame: .zero, app: "Mail")])
+  #expect(diagram.summary == "Built-in: Mail. Display: no windows")
+}
+
+// MARK: Places
+
+extension Session {
+  fileprivate var file: URL { folder.appendingPathComponent("places.json") }
+  fileprivate var changed: Date? {
+    try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
+  }
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)), arguments: [true, false])
+func placesAreSavedOnChangesAndUsedByTheNextStart(_ relaunches: Bool) async throws {
+  let session = try Session()
+  session.manager.includeAll(true)
+  try await session.start()
+  await session.advance(.seconds(2))
+  session.keys.action?(.larger)
+  session.keys.action?(.sendNext)
+  await session.advance(.seconds(2))
+  let frames = [mailApp, notesApp, toolApp].map(session.frames)
+  let saved = try PlacesFile(directory: session.folder).load()
+  #expect(saved == session.manager.session.places)
+  #expect(saved.windows.map(\.app) == ["test.mail", "test.mail", "test.notes", "test.notes"])
+  let before = session.changed
+  await session.advance(.seconds(30))
+  #expect(session.changed == before, "Nothing changed, so nothing is written")
+
+  await session.stop()
+  #expect(session.changed == before)
+  #expect(session.frames(mailApp) == session.homes(mailApp))
+  if relaunches { session.relaunch() }
+  #expect(!session.manager.blocked)
+  await session.manager.preview()?.value
+  // The preview shows where the windows will go.
+  let plan = session.manager.plan.map(\.target)
+  try await session.start()
+  await session.advance(.seconds(2))
+  #expect(session.manager.plan.map(\.target) == plan)
+  #expect([mailApp, notesApp].map(session.frames) == Array(frames[..<2]))
+  await session.stop()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aRelaunchedAppGetsItsPlaceBackInTheHost() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(2))
+  let frames = session.frames(notesApp)
+  session.running = [mailApp, toolApp]
+  session.world.apps[notesApp.process] = nil
+  session.sources.receive?(.apps)
+  await session.advance(.seconds(5))
+  #expect(session.plan == [11, 12, 31, 32])
+
+  let again = AppEntry(process: app(2, launch: 2), name: "Notes", bundle: "Test.Notes")
+  for (id, frame) in zip([41, 42] as [UInt32], frames) {
+    session.world.open(id, in: again.process, at: frame)
+  }
+  session.world.allowed.insert(again.process)
+  session.running = [mailApp, again, toolApp]
+  session.sources.receive?(.apps)
+  await session.advance(.seconds(5))
+  #expect(session.plan == [11, 12, 31, 32, 41, 42])
+  #expect(session.frames(again) == frames)
+  await session.stop()
+}
+
+@MainActor
+@Test(
+  .timeLimit(.minutes(1)),
+  arguments: ["bad", #"{"version":2,"displays":[],"windows":[]}"#, #"{"version":1}"#])
+func unusablePlacesStayUntouchedAndStopNothing(_ text: String) async throws {
+  let session = try Session()
+  try Data(text.utf8).write(to: session.file)
+  #expect(!session.manager.blocked)
+  #expect(session.manager.activity.latestError?.contains("places.json") == true)
+  try await session.start()
+  await session.advance(.seconds(2))
+  #expect(session.plan.count == 6)
+  await session.stop()
+  #expect(session.manager.pending.isEmpty)
+  #expect(try String(contentsOf: session.file, encoding: .utf8) == text)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func placesThatCannotBeSavedAreReportedOnceAndTilingGoesOn() async throws {
+  let session = try Session()
+  _ = session.manager
+  // Nothing can replace a folder that is not empty.
+  try FileManager.default.createDirectory(
+    at: session.file.appendingPathComponent("full"), withIntermediateDirectories: true)
+  try await session.start()
+  for _ in 0..<3 {
+    session.keys.action?(.larger)
+    await session.advance(.seconds(2))
+  }
+  #expect(session.manager.automatic)
+  #expect(session.plan.count == 6)
+  let errors = session.manager.activity.entries.filter { $0.line.contains("Save places") }
+  #expect(errors.count == 1)
+  await session.stop()
+  #expect(session.manager.pending.isEmpty)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func menuListsManagedWindowsAndResumesOnlyTheSameApps() async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  #expect(
+    manager.menuWindows.map(\.label).sorted() == [
+      "Mail 1", "Mail 2", "Notes 1", "Notes 2", "Tool 1", "Tool 2",
+    ])
+  let first = try #require(manager.session.plan.first)
+  let title = String(repeating: "a", count: 45)
+  manager.menuTitles.replace(for: first.process, with: [first.window.id: title])
+  #expect(
+    manager.menuWindows.first { $0.id == first.slot }?.label == String(title.prefix(35)) + "…")
+  manager.menuTitles.replace(for: first.process, with: [first.window.id: "  /  "])
+  #expect(manager.menuWindows.first { $0.id == first.slot }?.label.contains("/") == false)
+  #expect(MenuTitles.short("  ") == nil)
+  #expect(MenuTitles.short("  A\nB  ") == "A B")
+  for tile in manager.session.plan {
+    #expect(manager.menuWindows.contains { $0.id == tile.slot && $0.display == tile.display })
+  }
+  manager.perform(.float)
+  await session.advance(.seconds(1))
+  #expect(manager.session.arrangement.floats.count == 1)
+  #expect(manager.menuWindows.count == 6)
+  manager.pause()
+  await session.idle()
+  #expect(manager.paused && manager.pending.isEmpty)
+  #expect(session.frames(mailApp) == session.homes(mailApp))
+  #expect(manager.menuWindows.isEmpty)
+  await manager.resume()?.value
+  try #require(manager.automatic)
+  _ = await session.time.idle()
+  manager.pause()
+  await session.idle()
+  session.running.removeLast()
+  await manager.resume()?.value
+  #expect(!manager.automatic && !manager.confirmed && manager.hasPreview)
+  #expect(manager.menuWindows.count == 4)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func menuFocusRaisesOnlyTheSelectedBindingIncludingFloats() async throws {
+  let session = try Session()
+  let manager = session.manager
+  await manager.preview()?.value
+  let preview = try #require(manager.menuWindows.first { $0.window == 21 })
+  manager.focus(preview)
+  await session.idle()
+  #expect(session.world.raised == [21])
+  #expect(session.activated == [notesApp.process])
+  #expect(session.world.writes.isEmpty)
+  session.world.apps[notesApp.process]?.hidden = true
+  manager.focus(preview)
+  await session.idle()
+  #expect(session.world.raised == [21])
+  session.world.apps[notesApp.process]?.hidden = false
+  session.running[1] = AppEntry(process: app(2, launch: 2), name: "Notes", bundle: notesApp.bundle)
+  manager.focus(preview)
+  await session.idle()
+  #expect(session.world.raised == [21])
+  session.running[1] = notesApp
+  await manager.preview()?.value
+  manager.focus(preview)
+  await session.idle()
+  #expect(session.world.raised == [21])
+
+  try await session.start()
+  let tile = try #require(manager.menuWindows.first { $0.window == 12 })
+  manager.focus(tile)
+  await session.advance(.milliseconds(100))
+  #expect(session.world.raised.last == 12)
+  manager.perform(.float)
+  await session.advance(.milliseconds(100))
+  try #require(manager.session.arrangement.floats[tile.id] != nil)
+  let floating = try #require(manager.menuWindows.first { $0.id == tile.id })
+  let other = try #require(manager.menuWindows.first { $0.window == 22 })
+  manager.focus(other)
+  await session.advance(.milliseconds(100))
+  #expect(session.world.raised.last == 22)
+  manager.focus(floating)
+  await session.advance(.milliseconds(100))
+  #expect(session.world.raised.last == 12)
+  #expect(session.activated.last == mailApp.process)
+
+  let before = session.world.raised
+  let previous = try #require(session.world.window(22))
+  session.world.close(22, in: notesApp.process)
+  session.world.open(23, in: notesApp.process, at: previous.frame, home: previous.home)
+  session.world.apps[notesApp.process]?.focused = 23
+  manager.focus(other)
+  await session.advance(.seconds(1))
+  #expect(session.world.raised == before)
+  #expect(manager.menuWindows.contains { $0.id == other.id && $0.window == 23 })
+  manager.focus(other)
+  await session.advance(.seconds(1))
+  #expect(session.world.raised == before)
+  await session.stop()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func menuChecksOnlyTheFrontAppsObservedWindowIncludingFloats() async throws {
+  let session = try Session()
+  let manager = session.manager
+  func checked() -> [UInt32] { manager.menuWindows.filter(\.isFocused).map(\.window) }
+  session.world.apps[notesApp.process]?.focused = 21
+  await manager.preview()?.value
+  #expect(checked() == [11])
+  session.frontmost = notesApp.process
+  await manager.refreshMenuFocus()?.value
+  #expect(checked() == [21])
+  session.world.apps[notesApp.process]?.focused = 22
+  session.frontmost = ProcessIdentity(pid: getpid(), launchedAt: 1)
+  await manager.refreshMenuFocus(ownsKeyWindow: false)?.value
+  #expect(checked() == [22])
+  await manager.refreshMenuFocus(ownsKeyWindow: true)?.value
+  #expect(checked().isEmpty)
+  session.frontmost = app(42)
+  await manager.refreshMenuFocus()?.value
+  #expect(checked().isEmpty)
+  session.frontmost = notesApp.process
+  session.world.apps[notesApp.process]?.focused = nil
+  await manager.refreshMenuFocus()?.value
+  #expect(checked().isEmpty)
+  session.frontmost = mailApp.process
+  try await session.start()
+  manager.perform(.float)
+  await session.advance(.seconds(1))
+  let row = try #require(manager.menuWindows.first { $0.window == 11 })
+  #expect(manager.session.arrangement.floats[row.id] != nil)
+  #expect(checked() == [11])
+  session.world.apps[mailApp.process]?.focused = 12
+  session.sources.receive?(.app(mailApp.process))
+  await session.advance(.seconds(1))
+  #expect(checked() == [12])
+  await session.stop()
+  #expect(checked().isEmpty)
+}
