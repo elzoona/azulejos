@@ -102,7 +102,7 @@ A tile can get a part with nothing to fill the rest. Then the tree keeps an **em
 | If the part is not free, the empty places go and the others share the rest | Nothing overlaps |
 | An empty place goes with the last tile of its split, and all go when the layout is chosen again | No hole is left behind that nobody asked for |
 | It gives way to a window that is too large for its part | The window would reach past the display |
-| A minimized window whose place would change the result loses that place. It is placed like a new one when it returns, which fills the empty place | The tile looks alone, so it has to be snapped like that |
+| A minimized window, or a [place that waits](#remembered-places) for its app, that would change the result loses its place in the tree. It is placed like a new one when it returns, which fills the empty place. It is not saved meanwhile | The tile looks alone, so it has to be snapped like that |
 
 Moving a tile by key and dropping it in an empty place treat that place like a neighbor.
 
@@ -131,7 +131,37 @@ A [float](../Sources/SpacegauchoCore/Floating.swift) is a slot without a tile. T
 
 A float that is dragged to an edge of a display is snapped to the same [parts](#snapping) as a tile. It has the gaps of the tiles and stays outside the tree. It remembers the size it had and gets it back when it is dragged away, unless the user resized it meanwhile. An app that keeps a larger size is moved back inside the display once.
 
-Floats last for the session. A float keeps its first original, and stopping restores it.
+A float keeps its first original, and stopping restores it. The next start puts it back as a float, see [remembered places](#remembered-places).
+
+### Remembered places
+
+When an app exits, the places of its windows [wait](../Sources/SpacegauchoCore/Departed.swift) for its next launch. The app is known by its bundle identifier. A tile stays in the requested tree like that of a minimized window, so the others fill the space on screen and its split and size are still there. A float keeps its frame. Restarting Spacegaucho or the Mac uses the same thing: every saved place waits, and running windows take theirs.
+
+| Rule | Reason |
+| --- | --- |
+| Each new window takes at most one place of its app: first at the same frame, then of the same size, then in the order the windows were opened | There is no title to tell windows apart. Frames differ by up to 8 points, as in the Rust app |
+| The frame before tiling counts too | After a stop the windows are back there |
+| Among equal places those on the display the window is on go first | A window should not change display by a guess |
+| A place on a desktop that is not shown is not given away | No window can be moved there |
+| A place on a display that is away can be taken. The window stays where it is, like others from that display, and goes there when the display returns | The rules for displays that are away |
+| Once the app has windows it has 60 s to take a place on a desktop that is shown. What is left is dropped | Windows can appear one by one, but one opened much later is new |
+| A window closed less than 10 s before its app exited is remembered. One closed earlier is not | Apps can close their windows one by one before they exit |
+| At most 50 places wait. The oldest go first | Apps that never return. Each place can be nested in the one before it, and a debug build crashed when it saved 150 such levels, because a worker thread has a stack of only 512 KB |
+| Excluding an app drops its places | It is not managed any more |
+
+If the tiles of a desktop changed between such a late close and the exit, the window returns to that desktop and display but gets a new tile. A window that is still minimized when the 60 s end counts as new when it is shown. If an app starts again before its old process has exited, its windows are new. An app without a bundle identifier is not remembered.
+
+`Automatic.places` holds the places of all windows, also of those that are here. It changes only with a pass that counts, and waits while a window has just closed. The host saves it when it differs from the last one, on the serial worker. The [file](../Sources/SpacegauchoCore/SavedPlaces.swift) is `places.json` beside the settings:
+
+```json
+{"version":1,
+ "displays":[{"uuid":"…","area":[[0,25],[1440,815]],"layout":"dwindle","desktops":[{"uuid":"…","tiles":{},"floats":[7]}]}],
+ "windows":[{"slot":7,"app":"com.example.app","frames":[[[80,90],[600,400]]],"float":{"offset":[80,65],"size":[600,400]}}]}
+```
+
+`tiles` is the tree with its weights and the Fullscreen Layout flag. `slot` is a number of our own, not a window ID. New slots are numbered after the saved ones. The file has no titles, document paths or process IDs. Display and Space IDs can change after a restart, so both are named by their UUIDs. Without UUIDs for desktops their order is used. A display that is not connected keeps its places.
+
+Nothing depends on this file. If it is damaged, unreadable or from a newer version, the log says so, the file stays as it is and tiling works without it. A failed save is logged once and tried again with the next change. It is separate from the [recovery record](#recovery-record), which alone decides what is restored. A remembered place never causes a write by itself. It only gives a new window of an included app a tile or a float, which is written like any other.
 
 ### Pointer
 
@@ -191,9 +221,9 @@ Every regular app can be included, except this app and other copies of it. `AppC
 | Change | Effect |
 | --- | --- |
 | Included app launches | It is read at once and its windows join the layout |
-| Managed app exits | Its slots and saved originals are dropped at once. Only a confirmed exit counts |
+| Managed app exits | Its slots and saved originals are dropped at once, and its [places](#remembered-places) wait. Only a confirmed exit counts |
 | Managed app is excluded | Its windows are restored and it is never read or written again. Windows that cannot be restored keep their originals until the session ends |
-| App relaunches | A new process identity with new slots |
+| App relaunches | A new process identity with new slots, which take the places that wait |
 
 ### One pass
 
@@ -244,7 +274,7 @@ An event reads only its app. This is safe because no app is written without a re
 
 A pass does not start while a Space changes or Mission Control is open, and one that is running then goes stale. Shortcuts and settings changes skip the quiet period and both rests, but not display or Space settling. They do not bring forward the retry of an app that failed.
 
-Each pass has a generation and a lease. Stop, a display change, sleep and wake make the pass stale and revoke its lease. The worker checks the lease before it saves the journal and before every move, so at most the move under way completes. A stale result is never committed. Frames it already changed keep their journal entries. The next pass starts from the last committed layout, plus the window identities, written frames and released apps that the stale pass left behind. Without these, a tab change before the next pass would look like a new window whose original is our own tile. Commands and gestures are kept for the next pass. Missing windows get a new settle period. The host also compares displays when a pass returns, in case the change event is late. No pass runs during sleep. After wake the first pass waits for displays to settle, reads everything again and gives missing windows a new settle period.
+Each pass has a generation and a lease. Stop, a display change, sleep and wake make the pass stale and revoke its lease. The worker checks the lease before it saves the journal and before every move, so at most the move under way completes. A stale result is never committed. Frames it already changed keep their journal entries. The next pass starts from the last committed layout, plus the window identities, written frames, exits and released apps that the stale pass left behind. Without these, a tab change before the next pass would look like a new window whose original is our own tile. Commands and gestures are kept for the next pass. Missing windows get a new settle period. The host also compares displays when a pass returns, in case the change event is late. No pass runs during sleep. After wake the first pass waits for displays to settle, reads everything again and gives missing windows a new settle period.
 
 No pass runs while the session is locked either, because reads then complete and list nothing. The host checks before and after every pass, and every 2 s while locked, so it also covers a session that starts or a Mac that wakes while locked, and a dark wake. After unlocking it waits like after a wake. `SessionState` treats any of these as locked:
 
@@ -287,7 +317,7 @@ The preview holds an exclusive session lock in `~/Library/Application Support/Sp
 
 A record without a version is the earlier format with one process at the top level. It is still read, and only the next ordinary save rewrites it. An earlier preview refuses the new format.
 
-The preview keeps `settings.json` beside the recovery record. Only the copy holding the session lock writes it, and an invalid file is never overwritten. The keys added for app choices are optional, so files of earlier previews still load.
+The preview keeps `settings.json` beside the recovery record. `places.json` has the [remembered places](#remembered-places). Only the copy holding the session lock writes them, and an invalid file is never overwritten. The keys added for app choices are optional, so files of earlier previews still load.
 
 The preview does not move windows if it cannot use the record. It leaves the file unchanged, and even a save refuses to replace it. `RecoveryError` keeps the reasons apart, and the panel names each one:
 
@@ -307,4 +337,4 @@ A normal quit attempts restoration of moves initiated in this run. After an inte
 
 ## Verification and next steps
 
-Run `scripts/test` for deterministic scenarios including display reconnects, tab replacement, stale frames, partial rollback, failed saves and private journal replay. `BatchTests.swift` numbers every connection, read, save and move of a batch and a restore, then fails each one before and after its effect, and in pairs. `everyFailurePointOfATwoAppPassIsRecoverable` does the same for a whole pass. `longRandomSessionsKeepEveryInvariant` runs 300 seeded sessions with apps and displays that come and go. A failure names its seed. Follow the [manual test](../README.md#test-real-windows) for isolated live qualification. The tests use fake windows and shortcut registration. Validate native key delivery, app focus and frame changes on an isolated test desktop.
+Run `scripts/test` for deterministic scenarios including display reconnects, tab replacement, stale frames, partial rollback, failed saves and private journal replay. `BatchTests.swift` numbers every connection, read, save and move of a batch and a restore, then fails each one before and after its effect, and in pairs. `everyFailurePointOfATwoAppPassIsRecoverable` does the same for a whole pass. `longRandomSessionsKeepEveryInvariant` runs 300 seeded sessions with apps and displays that come and go. In both random tests apps are relaunched, and with Spaces the session itself restarts from its saved places. A failure names its seed. Follow the [manual test](../README.md#test-real-windows) for isolated live qualification. The tests use fake windows and shortcut registration. Validate native key delivery, app focus and frame changes on an isolated test desktop.

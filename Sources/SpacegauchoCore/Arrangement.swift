@@ -12,10 +12,12 @@ public struct Display: Equatable, Sendable {
   public let space: UInt64
   /// Its desktops. Without "Displays have separate Spaces" all displays have the same ones.
   public let desktops: [UInt64]
+  /// Names them in the file with the places. Unlike their IDs they are the same after a restart.
+  public let desktopKeys: [String]
 
   public init(
     id: UInt32, area: CGRect, bounds: CGRect? = nil, space: UInt64 = 0, desktops: [UInt64]? = nil,
-    key: String? = nil
+    key: String? = nil, desktopKeys: [String]? = nil
   ) {
     self.id = id
     self.key = key ?? "\(id)"
@@ -23,6 +25,7 @@ public struct Display: Equatable, Sendable {
     self.bounds = bounds ?? area
     self.space = space
     self.desktops = desktops ?? [space]
+    self.desktopKeys = desktopKeys ?? self.desktops.map { "\($0)" }
   }
 
   /// False while it shows a fullscreen window. No tile can be there then.
@@ -84,21 +87,26 @@ public struct Arrangement: Sendable {
   var hosts: [Int: Home] = [:]
   /// Desktops with guests that the user edited. See `reshape`.
   var edited: [Home: Tiling] = [:]
+  /// Places of windows that are gone with their apps, in the order in which they left.
+  var departed: [Departed] = []
+  var closed: [Closed] = []
+  /// Every display as it was when it was connected last.
+  var known: [UInt32: Display] = [:]
   /// The Space of each window as of the latest update.
   private var spaces: [Int: UInt64] = [:]
   /// Slots by last focus, the most recent first.
   public private(set) var recency: [Int] = []
-  /// Slots whose window left the desktop. Their siblings fill the space.
+  /// Slots whose window left the desktop, and places without a window. Their siblings fill the space.
   private var aside: Set<Int> = []
   /// Slots that are set aside and lost their place in the tree. See `rearrange`.
   public internal(set) var unplaced: Set<Int> = []
   /// How the tiles of each display are arranged. One that is away keeps what it had.
-  private var layouts: [UInt32: TileLayout] = [:]
+  var layouts: [UInt32: TileLayout] = [:]
   /// Those given, and those of them that have room for tiles.
   private var given: [Display] = []
   private(set) var displays: [Display] = []
   /// Also those of displays that are away, whose tiles can still close.
-  private(set) var rooms: [UInt32: Room] = [:]
+  var rooms: [UInt32: Room] = [:]
 
   public init() {}
 
@@ -115,9 +123,10 @@ public struct Arrangement: Sendable {
   /// Take over the slots of the latest read. New ones go beside the tile that had focus last on
   /// their desktop. `focused` may itself be new, and then the one before it counts. After
   /// `overview`, which is Mission Control, a window on another display was taken there by the user.
+  /// `apps` has the bundle identifiers by which apps get their places back.
   public mutating func update(
     _ slots: [Slot], displays: [Display], settings: LayoutSettings, focused: Int? = nil,
-    overview: Bool = false
+    overview: Bool = false, apps: [ProcessIdentity: String] = [:]
   ) {
     let changed = !isCurrent(displays)
     if changed {
@@ -126,6 +135,7 @@ public struct Arrangement: Sendable {
       for id in tilings.keys { tilings[id]?.minimums = [:] }
     }
     given = displays
+    recognize(displays)
     let gap = settings.gap
     self.displays = displays.filter { display in
       let room = Room(area: display.area, gaps: Gaps(inner: gap, edges: gap))
@@ -147,19 +157,23 @@ public struct Arrangement: Sendable {
     let known = Set(homes.keys).union(floats.keys)
     if let focused, known.contains(focused) { focus(on: focused) }
 
+    followSpaces(slots.filter { floats[$0.id] == nil }, afterOverview: overview && !changed)
+    claim(slots, apps: apps)
     let tiled = slots.filter { floats[$0.id] == nil }
-    aside = Set(tiled.filter { !$0.keepsTile }.map(\.id))
+    let waiting = departed.filter { $0.float == nil }
+    aside = Set(tiled.filter { !$0.keepsTile }.map(\.id) + waiting.map(\.id))
     unplaced.formIntersection(aside)
-    followSpaces(tiled, afterOverview: overview && !changed)
     let seen = Dictionary(
       uniqueKeysWithValues: self.displays.map { (home(on: $0.id), view($0.id).tree) })
     for slot in tiled where homes[slot.id] == nil {
       homes[slot.id] = self.home(for: slot)
     }
-    for id in Set(homes.values).union(tilings.keys) {
+    for id in Set(homes.values).union(tilings.keys).union(waiting.map(\.home)) {
       guard let room = rooms[id.display] else { continue }
       var tiling = tilings[id] ?? Tiling()
-      let members = tiled.map(\.id).filter { homes[$0] == id && !unplaced.contains($0) }
+      let members =
+        (tiled.map(\.id).filter { homes[$0] == id }
+        + waiting.filter { $0.home == id }.map(\.id)).filter { !unplaced.contains($0) }
       let visible = tiling.tree.slots.filter { !aside.contains($0) && present.contains($0) }
       tiling.sync(
         members, beside: recency.first(where: visible.contains) ?? visible.last,
@@ -254,8 +268,7 @@ public struct Arrangement: Sendable {
         // Otherwise its app may have moved it, and it is put back.
       } else if !display.desktops.contains(home.space) {
         // The Space is gone. macOS moves its windows to another one.
-        let space = display.showsDesktop ? display.space : display.desktops.first
-        to = Home(display: display.id, space: space ?? display.space)
+        to = refuge(on: display)
       }
       if to != home { moves.append((slot.id, home, to)) }
     }
@@ -263,12 +276,31 @@ public struct Arrangement: Sendable {
       // A Space can get another ID. Its tiles then keep their arrangement.
       if let to = group.first?.to, group.allSatisfy({ $0.to == to }), tilings[to] == nil,
         to.display == from.display,
-        Set(tilings[from]?.tree.slots ?? []).isSubset(of: group.map(\.slot))
+        Set(tilings[from]?.tree.slots ?? []).subtracting(departed.map(\.id))
+          .isSubset(of: group.map(\.slot))
       {
-        tilings[to] = tilings.removeValue(forKey: from)
+        // Each then drops the tiles that are not there.
+        tilings[to] = tilings[from]
       }
       for move in group { homes[move.slot] = move.to }
     }
+    // Places without a window go along when their Space is gone.
+    for index in departed.indices {
+      let home = departed[index].home
+      guard let display = display(home.display), !display.desktops.contains(home.space) else {
+        continue
+      }
+      let moved = moves.first { $0.from == home && $0.to.display == home.display }
+      let to = moved?.to ?? refuge(on: display)
+      if tilings[to] == nil { tilings[to] = tilings[home] }
+      departed[index].home = to
+    }
+  }
+
+  /// Where the tiles of a Space that is gone go.
+  private func refuge(on display: Display) -> Home {
+    let space = display.showsDesktop ? display.space : display.desktops.first
+    return Home(display: display.id, space: space ?? display.space)
   }
 
   /// Where a window without a home here should be: on its Space if macOS says which one that is.

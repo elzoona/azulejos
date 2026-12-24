@@ -120,7 +120,7 @@ public enum Change: Equatable, Sendable {
 public struct WindowTracker: Sendable {
   public private(set) var slots: [Slot] = []
   public private(set) var revision: UInt64 = 0
-  private var nextID = 1
+  private var nextID: Int
   /// New windows found exactly on a managed one, and when. During a tab change an app can list both
   /// tabs for a moment, so these wait one interval to see whether the managed one leaves.
   private var arrivals: [ProcessIdentity: [UInt32: Duration]] = [:]
@@ -129,9 +129,11 @@ public struct WindowTracker: Sendable {
   /// Misses closer together than this count once, so frequent reads cannot shorten the settle period.
   public static let settleSpacing = Duration.milliseconds(400)
 
-  public init(frameTolerance: CGFloat = 2) {
+  /// Slots get numbers after `last`, which saved places may have used.
+  public init(frameTolerance: CGFloat = 2, after last: Int = 0) {
     precondition(frameTolerance.isFinite && frameTolerance >= 0)
     tolerance = frameTolerance
+    nextID = last + 1
   }
 
   /// Whether another read of an app soon can decide something.

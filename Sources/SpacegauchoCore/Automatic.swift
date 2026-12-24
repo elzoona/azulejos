@@ -38,13 +38,16 @@ public struct Automatic: Sendable {
     public var pointer: CGPoint?
     /// Mission Control was open since the last pass that counts.
     public var overview: Bool
+    /// By them an app is known when it is launched again. One without has no place to return to.
+    public var bundles: [ProcessIdentity: String]
 
     public init(
       displays: [Display], settings: LayoutSettings, apps: [ProcessIdentity],
       reads: Set<ProcessIdentity>? = nil, resting: Set<ProcessIdentity> = [],
       exited: Set<ProcessIdentity> = [], released: Set<ProcessIdentity> = [],
       frontmost: ProcessIdentity? = nil, commands: [CommandQueue.Entry] = [],
-      heldAt: Duration? = nil, pointer: CGPoint? = nil, overview: Bool = false
+      heldAt: Duration? = nil, pointer: CGPoint? = nil, overview: Bool = false,
+      bundles: [ProcessIdentity: String] = [:]
     ) {
       self.displays = displays
       self.settings = settings
@@ -58,6 +61,7 @@ public struct Automatic: Sendable {
       self.heldAt = heldAt
       self.pointer = pointer
       self.overview = overview
+      self.bundles = bundles
     }
   }
 
@@ -112,11 +116,18 @@ public struct Automatic: Sendable {
   private var vacated: [ProcessIdentity: [UInt32: CGRect]] = [:]
   /// Where each window was at the end of a pass, or where one of ours put it. A window that is
   /// elsewhere now was changed by someone else.
-  private var places: [Int: CGRect] = [:]
+  private var frames: [Int: CGRect] = [:]
   /// What the user did with the pointer, as far as the latest pass knows.
   private var pointer = Pointer()
   /// The same from a pass that was discarded, which took the only look at it.
   private var missed = Pointer()
+  /// Bundle identifiers of managed processes, in lowercase.
+  private var bundles: [ProcessIdentity: String] = [:]
+  /// The record as of the last pass, and the processes that had exited then.
+  private var originals = RecoveryRecord()
+  private var exited: Set<ProcessIdentity> = []
+  /// Every place as of the last pass, to be saved.
+  public private(set) var places = SavedPlaces()
 
   struct Pointer: Sendable {
     var gesture: Gesture?
@@ -126,19 +137,27 @@ public struct Automatic: Sendable {
   /// The window that was raised last, until Accessibility has had time to say so.
   private(set) var raised: (slot: Int, at: Duration)?
 
-  public init() {}
+  /// Windows get back the places they had when these were saved.
+  public init(remembering places: SavedPlaces = SavedPlaces()) {
+    self.places = places
+    tracker = WindowTracker(after: places.last)
+    arrangement = Arrangement(places)
+  }
 
   /// The arrangement of windows that were only read, for a preview. The session can start from it.
   public init(
     previewing evidence: [(ProcessIdentity, Evidence)], displays: [Display],
-    settings: LayoutSettings
+    settings: LayoutSettings, remembering places: SavedPlaces = SavedPlaces(),
+    bundles: [ProcessIdentity: String] = [:]
   ) throws {
+    self.init(remembering: places)
     let visible = evidence.map { process, evidence in
       (process, Self.reachable(evidence, displays) { _ in false })
     }
     _ = try tracker.observe(cycle: 1, applications: visible)
     members = Set(evidence.map(\.0))
     self.displays = displays
+    self.bundles = bundles.mapValues { $0.lowercased() }
     arrange(Request(displays: displays, settings: settings, apps: evidence.map(\.0)))
   }
 
@@ -154,6 +173,9 @@ public struct Automatic: Sendable {
   /// processes it released. Without this a tab change before the next pass would look like a new
   /// window in our own tile. The arrangement stays that of the last complete pass.
   public mutating func carry(_ stale: Automatic, at now: Duration) {
+    for process in stale.exited where !stale.members.contains(process) {
+      depart(process, at: now)
+    }
     tracker.carry(stale.tracker, at: now)
     for process in Set(tracker.slots.map(\.process)).subtracting(stale.members) {
       tracker.forget(process)
@@ -166,14 +188,14 @@ public struct Automatic: Sendable {
     failedMoves = stale.failedMoves
     vacated = stale.vacated
     raised = stale.raised
-    places = stale.places
+    frames = stale.frames
     missed = stale.pointer
   }
 
   private mutating func arrange(_ request: Request, focused: Int? = nil) {
     arrangement.update(
       tracker.slots, displays: request.displays, settings: request.settings,
-      focused: focused, overview: request.overview)
+      focused: focused, overview: request.overview, apps: bundles)
     plan = arrangement.plan(tracker.slots)
   }
 
@@ -186,6 +208,18 @@ public struct Automatic: Sendable {
     let result = change(&arrangement)
     plan = arrangement.plan(tracker.slots)
     return result
+  }
+
+  /// The place of a window, if its app can be known again.
+  private func place(of slot: Slot) -> Departed? {
+    guard let app = bundles[slot.process] else { return nil }
+    let original = originals[slot.process].first { $0.id == slot.lastSeen.id }?.frame
+    return arrangement.place(of: slot, app: app, original: original)
+  }
+
+  private mutating func depart(_ process: ProcessIdentity, at now: Duration) {
+    arrangement.depart(
+      tracker.slots.filter { $0.process == process }.compactMap(place), of: process, at: now)
   }
 
   private mutating func forget(_ process: ProcessIdentity) {
@@ -284,7 +318,10 @@ extension Automatic {
     if !request.displays.isPlaced(like: displays) { answers.clear() }
     displays = request.displays
 
+    bundles.merge(request.bundles.mapValues { $0.lowercased() }) { _, new in new }
+    exited = request.exited
     for process in request.exited {
+      depart(process, at: time())
       forget(process)
       setAside.remove(process)
       unrestored.remove(process)
@@ -307,6 +344,8 @@ extension Automatic {
     pass.floats.merge(missed.floats) { new, _ in new }
     if pass.gestures.isEmpty, let gesture = missed.gesture { pass.gestures = [gesture] }
     missed = Pointer()
+    arrangement.expire(
+      at: time(), displays: displays, apps: Set(tracker.slots.compactMap { bundles[$0.process] }))
     follow(&pass)
     try carryOut(&pass, &report)
     try write(&pass, &report)
@@ -319,8 +358,14 @@ extension Automatic {
     answers.keep(tracker.slots.map(\.id))
     if let raised, !tracker.slots.contains(where: { $0.id == raised.slot }) { self.raised = nil }
     let seen = tracker.slots.filter { pass.connections[$0.process] != nil && $0.binding != nil }
-    places = places.filter { slot, _ in tracker.slots.contains { $0.id == slot } }
-    for slot in seen { places[slot.id] = slot.lastSeen.frame }
+    frames = frames.filter { slot, _ in tracker.slots.contains { $0.id == slot } }
+    for slot in seen { frames[slot.id] = slot.lastSeen.frame }
+    originals = pass.record
+    bundles = bundles.filter { members.contains($0.key) }
+    // While a window has just closed its app may be about to exit, and then its place counts.
+    if arrangement.closed.isEmpty {
+      places = arrangement.saved(with: tracker.slots.compactMap(place))
+    }
   }
 
   // MARK: Pointer
@@ -387,7 +432,7 @@ extension Automatic {
     // A window is in front while it is dragged. Others that moved did so on their own.
     let gesture = windows.lazy.compactMap { window -> Gesture? in
       guard let slot = tracker.slots.first(where: { $0.binding?.id == window.id }),
-        let place = places[slot.id]
+        let place = frames[slot.id]
       else { return nil }
       return Gesture(slot: slot.id, from: place, to: window.frame, pointer: pointer)
     }.first
@@ -454,6 +499,7 @@ extension Automatic {
     let after = tracker.slots.filter { $0.process == process }
     for slot in before where !after.contains(where: { $0.id == slot.id }) {
       vacated[process, default: [:]][slot.lastSeen.id] = slot.lastSeen.frame
+      if let place = place(of: slot) { arrangement.close(place, of: process, at: read.upperBound) }
     }
     var record = pass.record
     record[process] = originals(record[process], after: changes, from: before, now: after)
@@ -474,7 +520,7 @@ extension Automatic {
       if process == pass.request.frontmost, window.id == evidence.focused {
         pass.focused = slot.id
       }
-      if let place = places[slot.id], place != window.frame {
+      if let place = frames[slot.id], place != window.frame {
         if arrangement.floats[slot.id] != nil {
           pass.floats[slot.id] = window.frame
         }
@@ -592,7 +638,7 @@ extension Automatic {
     for (window, frame) in backend.frames {
       tracker.moved(window, of: process, to: frame)
       for slot in tracker.slots where slot.process == process && slot.lastSeen.id == window {
-        places[slot.id] = frame
+        frames[slot.id] = frame
       }
     }
     pass.record = try pass.journal.load()

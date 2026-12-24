@@ -217,6 +217,57 @@ func emptyPlacesGoWithTheLastTile(_ layout: TileLayout) throws {
   #expect(try world.stop().isEmpty)
 }
 
+@Test func emptyPlacesReturnAfterARestart() throws {
+  let quarter = CGRect(x: 0, y: 0, width: 600, height: 400)
+  let world = try desk(1)
+  try take(1, to: 0, 0, world)
+  // Of the app.
+  world.apps[one] = nil
+  try world.pass(exited: [one])
+  world.check()
+  let again = ProcessIdentity(pid: 1, launchedAt: 2)
+  world.open(11, in: again, at: quarter)
+  try world.settle()
+  #expect(world.frame(11) == quarter)
+  // Of Spacegaucho.
+  #expect(try world.restart())
+  try world.settle()
+  #expect(world.frame(11) == quarter)
+  world.check()
+  world.open(12, in: again, at: home(12))
+  try world.settle()
+  #expect(world.frame(12) == right && world.frame(11) == quarter)
+}
+
+/// The same as for a minimized window.
+@Test func anAppThatIsAwayDoesNotFillTheEmptyPlace() throws {
+  let two = ProcessIdentity(pid: 2, launchedAt: 1)
+  let quarter = CGRect(x: 0, y: 0, width: 600, height: 400)
+  let world = try desk(1)
+  world.open(2, in: two, at: home(2))
+  world.open(3, in: two, at: home(3))
+  try world.settle()
+  world.apps[two] = nil
+  try world.pass(exited: [two])
+  world.pointer = CGPoint(x: 0, y: 0)
+  world.apps[one]?.windows[1]?.frame = area.offsetBy(dx: -590, dy: 9)
+  world.heldAt = world.now + ms(450)
+  try world.pass()
+  world.heldAt = nil
+  try world.settle()
+  #expect(world.frame(1) == quarter)
+  world.check()
+  #expect(try world.restart())
+  try world.settle()
+  #expect(world.frame(1) == quarter)
+  world.check()
+  let again = ProcessIdentity(pid: 2, launchedAt: 2)
+  world.open(2, in: again, at: home(2))
+  try world.settle()
+  #expect(world.frame(1) == quarter && world.frame(2) == right)
+  world.check()
+}
+
 @Test func anEmptyPlaceGivesWayToAWindowThatNeedsIt() throws {
   let world = try desk(1)
   world.apps[one]?.windows[1]?.minimum = CGSize(width: 1190, height: 100)
