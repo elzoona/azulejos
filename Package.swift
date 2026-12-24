@@ -2,16 +2,16 @@
 import PackageDescription
 
 let package = Package(
-  name: "Spacegaucho",
+  name: "Azulejos",
   platforms: [.macOS(.v14)],
   products: [
-    .executable(name: "Spacegaucho", targets: ["Spacegaucho"]),
-    .library(name: "SpacegauchoCore", targets: ["SpacegauchoCore"]),
+    .executable(name: "Azulejos", targets: ["Azulejos"]),
+    .library(name: "AzulejosCore", targets: ["AzulejosCore"]),
   ],
   targets: [
-    .target(name: "SpacegauchoCore"),
+    .target(name: "AzulejosCore"),
     .executableTarget(
-      name: "Spacegaucho", dependencies: ["SpacegauchoCore"], resources: [.copy("Gaucho.svg")]),
-    .testTarget(name: "SpacegauchoCoreTests", dependencies: ["SpacegauchoCore", "Spacegaucho"]),
+      name: "Azulejos", dependencies: ["AzulejosCore"], resources: [.copy("Gaucho.svg")]),
+    .testTarget(name: "AzulejosCoreTests", dependencies: ["AzulejosCore", "Azulejos"]),
   ]
 )

@@ -2,17 +2,21 @@
 
 New to the code? [Follow a window through the Swift implementation](swift-walkthrough.md), then use this page as a reference.
 
-The root Swift package has two products. SpacegauchoCore provides the deterministic tracker, layouts, the automatic session and move batches with an injectable recovery journal. Spacegaucho hosts the AppKit lifecycle and SwiftUI controls. The disposable Test Windows app is built separately by `scripts/build-preview`. Neither app depends on the Rust reference.
+The root Swift package has two products. AzulejosCore provides the deterministic tracker, layouts, the automatic session and move batches with an injectable recovery journal. Azulejos hosts the AppKit lifecycle and SwiftUI controls. The disposable Test Windows app is built separately by `scripts/build-preview`. Neither app depends on the Rust reference.
 
-The [Boina silhouette](../Sources/Spacegaucho/Gaucho.svg) supplies the 18-point menu template and the app icon. The beret, face and scarf form one solid, left-facing shape. Only the exterior is transparent. SwiftPM copies the vector as a package resource. The signed preview carries it in `Contents/Resources` alongside the icon rendered by [BuildIcon.swift](../Tools/BuildIcon.swift). The build also exports a 1024-pixel PNG in `.build/preview`.
+The [Boina silhouette](../Sources/Azulejos/Gaucho.svg) supplies the 18-point menu template and the app icon. The beret, face and scarf form one solid, left-facing shape. Only the exterior is transparent. SwiftPM copies the vector as a package resource. The signed preview carries it in `Contents/Resources` alongside the icon rendered by [BuildIcon.swift](../Tools/BuildIcon.swift). The build also exports a 1024-pixel PNG in `.build/preview`.
 
 ## Snapshot and layout
 
 Previews read every included app, one after another, on a background worker. The preview skips AX snapshots of excluded apps. The system window list can still contain their metadata. Releasing an app or restoring saved originals can require another AX connection. The host takes its display snapshot on the main actor and converts visible frames to Accessibility coordinates using the primary screen's upper edge. AX objects stay within one synchronous worker operation. [Excluded windows](#excluded-windows) lists which windows are eligible. The adapter dynamically resolves the private `_AXUIElementGetWindow` symbol and fails closed when unavailable.
 
-Process identity combines PID and launch time. The [Ghostty replay](../Tests/Fixtures/ghostty-tab-replacement.json) exercises a physical ID change within one slot. A unique missing slot can transfer to a unique focused candidate at matching geometry when tab matching is enabled. Incomplete observations do not advance retirement. The fourth complete miss retires a missing slot. During automatic tiling a miss counts only when its read starts at least 400 ms after the last counted one ended, so frequent reads cannot shorten this period. An explicit process termination retires its slots immediately. The host takes snapshots on demand or in a serialized loop during automatic tiling.
+Process identity combines PID and launch time. The [Ghostty replay](../Tests/Fixtures/ghostty-tab-replacement.json) exercises a physical ID change within one slot. A unique missing slot can transfer to a unique focused candidate at matching geometry when tab matching is enabled. Incomplete observations do not advance retirement. The fourth complete miss retires a missing slot. During automatic tiling a miss counts only when its read starts at least 400 ms after the last counted one ended, so frequent reads cannot shorten this period. This slow way is for windows that are still on screen, or when the window server does not answer. See [closed windows](#closed-windows) for the usual one. An explicit process termination retires its slots immediately. The host takes snapshots on demand or in a serialized loop during automatic tiling.
 
 A new window that appears exactly on a managed one waits 400 ms, because an app can list both tabs for a moment while it changes them. If the managed window leaves, the new one is its tab. If both stay, it gets its own slot. This also delays a real new window that opens at the same frame.
+
+### Closed windows
+
+A read also asks the window server which windows of the app are on screen, and where. If a missing window is still on screen, the app has only left it out, and it takes four misses. If it is gone or off screen, a second read that starts at least 75 ms after the first one ended confirms it, and its neighbors fill the space. It takes 300 ms if the app has another window off screen at the same corner that is not managed, because that can be a tab about to take its place. The loop repeats the read by itself without waiting for the settle period. See `ClosingTests.swift`.
 
 A window ID that returns within the settle period of the same process launch is treated as the same window. macOS offers nothing to tell a reused ID from a window that was briefly missing. After a confirmed close the ID gets a new slot. A saved original under that ID is kept, because a returning window is far more likely than a reused ID. A different launch never inherits slots.
 
@@ -43,7 +47,7 @@ A window outside every display that was never managed is ignored, because apps k
 
 ## Layout
 
-`Arrangement` keeps one requested [Tiling](../Sources/SpacegauchoCore/Tiling.swift) for each `Home`, which is one desktop of one display. A Tiling is a [split tree](../Sources/SpacegauchoCore/LayoutTree.swift) of slot IDs with learned minimum sizes beside it. The tree works with slot IDs and geometry. [Snap](../Sources/SpacegauchoCore/Snap.swift) represents empty places with negative leaf IDs. They participate in sizing and gaps but produce no window writes. It normally retains tiled slots when windows are minimized, a different Space is shown or the display is disconnected. Floats and slots displaced by an [edit](#edits) stay outside the tree.
+`Arrangement` keeps one requested [Tiling](../Sources/AzulejosCore/Tiling.swift) for each `Home`, which is one desktop of one display. A Tiling is a [split tree](../Sources/AzulejosCore/LayoutTree.swift) of slot IDs with learned minimum sizes beside it. The tree works with slot IDs and geometry. [Snap](../Sources/AzulejosCore/Snap.swift) represents empty places with negative leaf IDs. They participate in sizing and gaps but produce no window writes. It normally retains tiled slots when windows are minimized, a different Space is shown or the display is disconnected. Floats and slots displaced by an [edit](#edits) stay outside the tree.
 
 What is on screen is derived from the requested trees and never written back. Slots that are set aside are left out. Slots whose home display is away follow the tiles of another display. So a window that returns finds its place, and a display that returns finds its tree. A slot's home is the display with the greatest overlap when the slot is new, unless it is a [new window](#new-windows) that follows the focus. macOS can give a reconnected display another ID, so the host maps display UUIDs to the first ID it saw.
 
@@ -51,7 +55,7 @@ On its display, a new window fills an [empty place](#snapping) if there is one. 
 
 ### New windows
 
-A new window goes to the display that had the focus before it, whichever app that was in. [Opening](../Sources/SpacegauchoCore/Opening.swift) decides this once, when the window is first seen, and a discarded pass keeps the decision. The window behind the new one in the front to back order of the window server is the one that had the focus. This also works for apps that are not managed, and none of them is read. Windows of apps without a Dock icon and those under 100 points do not count.
+A new window goes to the display that had the focus before it, whichever app that was in. [Opening](../Sources/AzulejosCore/Opening.swift) decides this once, when the window is first seen, and a discarded pass keeps the decision. The window behind the new one in the front to back order of the window server is the one that had the focus. This also works for apps that are not managed, and none of them is read. Windows of apps without a Dock icon and those under 100 points do not count.
 
 These stay on the display where they open:
 
@@ -82,13 +86,14 @@ Frames are whole points and neighbors share exact seams. The sum of tiles and ga
 
 ### Spaces
 
-[Spaces](../Sources/Spacegaucho/Spaces.swift) asks the window server which Space each display shows and which one each window is on. It uses private calls that only read. If the connection, display list or window membership lookup is unavailable, the preview falls back to one Space. Losing only `SLSManagedDisplayIsAnimating` disables direct slide detection. Space notifications and the overview check still work independently.
+[Spaces](../Sources/Azulejos/Spaces.swift) asks the window server which Space each display shows and which one each window is on. It uses private calls that only read. If the connection, display list or window membership lookup is unavailable, the preview falls back to one Space. Losing only `SLSManagedDisplayIsAnimating` disables direct slide detection. Space notifications and the overview check still work independently.
 
 | Situation | Effect |
 | --- | --- |
 | A Space is not shown | Its windows keep their slots, tiles and originals and are not written |
 | A window is on another Space of its display | Its tile goes there |
 | A window is on another display after Mission Control was open, or on a Space that is not shown | The user took it there, and its tile follows |
+| A window is too large for its tile, so most of it is on the next display and macOS counts it on the Space there | It stays at home, as long as its corner is where its tile was shown last and its display still has its Space. Taking it to another Space in Mission Control still moves it |
 | A window is on another display in any other case | It is put back, because tiles never change display by themselves |
 | A Space is gone | Its tiles go where macOS put the windows |
 | A display shows a fullscreen window | Nothing is placed, sent, docked or restored there. The other displays go on |
@@ -111,7 +116,7 @@ After each readback the session learns sizes larger than asked, arranges again a
 
 ### Snapping
 
-[Snap](../Sources/SpacegauchoCore/Snap.swift) is a half, a quarter or the whole display. The pointer picks it: a side or the bottom gives that half, 40 points from a corner its quarter, the middle third of the top the whole display and the rest of the top the upper half.
+[Snap](../Sources/AzulejosCore/Snap.swift) is a half, a quarter or the whole display. The pointer picks it: a side or the bottom gives that half, 40 points from a corner its quarter, the middle third of the top the whole display and the rest of the top the upper half.
 
 A tile can get a part with nothing to fill the rest. Then the tree keeps an **empty place**, which is a leaf with a negative ID. It takes part in sizes and gaps like a tile, but has no window. Rules:
 
@@ -129,7 +134,7 @@ Moving a tile by key and dropping it in an empty place treat that place like a n
 
 ### Edits
 
-Commands and gestures change the arrangement in [Editing](../Sources/SpacegauchoCore/Editing.swift), always starting from what is on screen.
+Commands and gestures change the arrangement in [Editing](../Sources/AzulejosCore/Editing.swift), always starting from what is on screen.
 
 | Situation | What an edit changes |
 | --- | --- |
@@ -148,7 +153,7 @@ Fullscreen Layout is a flag beside the tree, so turning it off returns the same 
 
 ### Floats
 
-A [float](../Sources/SpacegauchoCore/Floating.swift) is a slot without a tile. The session reads it like any other window and follows where the user puts it. Its display is the one its center is on, also when the center is behind the menu bar or the Dock (#393). It is written in four cases only: a command sends it to another display, the user drags it to an edge or away from one, its display goes away, or its display returns (#405). Each time it is written until it arrives once, and then left alone. While its display is away its place there is kept, even if the user moves it meanwhile. When the displays change macOS moves windows itself, so frames seen then are not taken for a wish of the user.
+A [float](../Sources/AzulejosCore/Floating.swift) is a slot without a tile. The session reads it like any other window and follows where the user puts it. Its display is the one its center is on, also when the center is behind the menu bar or the Dock (#393). It is written in four cases only: a command sends it to another display, the user drags it to an edge or away from one, its display goes away, or its display returns (#405). Each time it is written until it arrives once, and then left alone. While its display is away its place there is kept, even if the user moves it meanwhile. When the displays change macOS moves windows itself, so frames seen then are not taken for a wish of the user.
 
 A float that is dragged to an edge of a display is snapped to the same [parts](#snapping) as a tile. It has the gaps of the tiles and stays outside the tree. It remembers the size it had and gets it back when it is dragged away, unless the user resized it meanwhile. An app that keeps a larger size is moved back inside the display once.
 
@@ -156,7 +161,7 @@ A float keeps its first original, and stopping restores it. The next start puts 
 
 ### Remembered places
 
-When an app exits, the places of its windows [wait](../Sources/SpacegauchoCore/Departed.swift) for its next launch. The app is known by its bundle identifier. A tile stays in the requested tree like that of a minimized window, so the others fill the space on screen and its split and size are still there. A float keeps its frame. Restarting Spacegaucho or the Mac uses the same thing: every saved place waits, and running windows take theirs.
+When an app exits, the places of its windows [wait](../Sources/AzulejosCore/Departed.swift) for its next launch. The app is known by its bundle identifier. A tile stays in the requested tree like that of a minimized window, so the others fill the space on screen and its split and size are still there. A float keeps its frame. Restarting Azulejos or the Mac uses the same thing: every saved place waits, and running windows take theirs.
 
 | Rule | Reason |
 | --- | --- |
@@ -172,7 +177,7 @@ When an app exits, the places of its windows [wait](../Sources/SpacegauchoCore/D
 
 If the tiles of a desktop changed between such a late close and the exit, the window returns to that desktop and display but gets a new tile. A window that is still minimized when the 60 s end counts as new when it is shown. If an app starts again before its old process has exited, its windows are new. An app without a bundle identifier is not remembered.
 
-`Automatic.places` holds the places of all windows, also of those that are here. It changes only with a pass that counts, and waits while a window has just closed. The host saves it when it differs from the last one, on the serial worker. The [file](../Sources/SpacegauchoCore/SavedPlaces.swift) is `places.json` beside the settings:
+`Automatic.places` holds the places of all windows, also of those that are here. It changes only with a pass that counts, and waits while a window has just closed. The host saves it when it differs from the last one, on the serial worker. The [file](../Sources/AzulejosCore/SavedPlaces.swift) is `places.json` beside the settings:
 
 ```json
 {"version":1,
@@ -186,7 +191,7 @@ Nothing depends on this file. If it is damaged, unreadable or from a newer versi
 
 ### Pointer
 
-[Gesture](../Sources/SpacegauchoCore/Gesture.swift) compares where a window was left with where it is now. There is no event tap, so no permission beyond Accessibility is needed. A change counts as the user's only if a mouse button was seen down within the last second and after our last write of that window. Otherwise it is the app's own correction, or macOS, and the rules under [refused sizes](#refused-sizes) apply. The host samples the button on every event and then every 20 ms until it is released.
+[Gesture](../Sources/AzulejosCore/Gesture.swift) compares where a window was left with where it is now. There is no event tap, so no permission beyond Accessibility is needed. A change counts as the user's only if a mouse button was seen down within the last second and after our last write of that window. Otherwise it is the app's own correction, or macOS, and the rules under [refused sizes](#refused-sizes) apply. The host samples the button on every event and then every 20 ms until it is released.
 
 | Change | Result |
 | --- | --- |
@@ -196,17 +201,17 @@ Nothing depends on this file. If it is damaged, unreadable or from a newer versi
 
 After a move the center of the window decides. In the outer quarter of another tile the tile docks to that side, and in the middle the two swap. On another display it moves there. If the pointer was at an edge of a display when the button was last seen down, that decides instead, and the tile is [snapped](#snapping) there. The edges are those of the whole display, and the menu bar counts as the top. The gesture keeps the pointer, so a snap survives a discarded pass. The host samples it with the button, so a tile thrown at an edge and released within about 20 ms can miss it. In Fullscreen Layout only an edge or another display counts (#392). If several windows changed, the focused one was dragged.
 
-While a window is dragged, an [outline](../Sources/Spacegaucho/LandingOutline.swift) shows where it will go. It fades in and out, and glides between places on the same display unless Reduce Motion is on. `Automatic.landing` carries out the drop on a copy of the session, using the same placement logic as the real drop. The pointer and window frames can change between samples. It takes the frames from the window server, because apps are not read during a drag. The moved window that is furthest in front counts. There is no outline for a resize, for a float that stays where it is dropped, during a Space change, in Mission Control, or after a display showed another Space, until the next pass. An app that refuses the size can still end up larger than the outline.
+While a window is dragged, an [outline](../Sources/Azulejos/LandingOutline.swift) shows where it will go. It fades in and out, and glides between places on the same display unless Reduce Motion is on. `Automatic.landing` carries out the drop on a copy of the session, using the same placement logic as the real drop. The pointer and window frames can change between samples. It takes the frames from the window server, because apps are not read during a drag. The moved window that is furthest in front counts. There is no outline for a resize, for a float that stays where it is dropped, during a Space change, in Mission Control, or after a display showed another Space, until the next pass. An app that refuses the size can still end up larger than the outline.
 
 ## Commands
 
 The AX worker reads optional titles for eligible windows during previews and ordinary connections. It skips restoration. The menu keeps only single-line labels of at most 36 characters in memory, keyed by process launch and physical window ID so a tab replacement cannot inherit a label. It drops labels on reset and replaces each app’s labels on a fresh read. Labels stay outside core observations, the journal and the log. The menu checks launch identity before using an app icon.
 
-The menu checks one row only when both the frontmost process launch and its observed focused window match. The most recent focus command cannot establish that an app accepted the request. App activation and window observations update the selection. Opening the menu requests a fresh focus read on the worker, including before tiling starts. If Spacegaucho comes to the front without a key window, the menu keeps the previous app. A focused Spacegaucho window clears the checkmark.
+The menu checks one row only when both the frontmost process launch and its observed focused window match. The most recent focus command cannot establish that an app accepted the request. App activation and window observations update the selection. Opening the menu requests a fresh focus read on the worker, including before tiling starts. If Azulejos comes to the front without a key window, the menu keeps the previous app. A focused Azulejos window clears the checkmark.
 
 A menu click identifies the preview or session, the logical slot, the process launch and the physical window. In the preview, the worker checks fresh eligibility and raises the window without arranging anything. During automatic tiling, the selection goes through the focus queue. A fresh read can transfer a slot to another tab. The queue drops a stale or unavailable selection without choosing another window. Titles and icons play no part in matching.
 
-While tiling, shortcuts, the menu bar and the window all send a [Command](../Sources/SpacegauchoCore/Command.swift) through `Manager.perform`. `CommandQueue` keeps them in order until a pass that carried them out counts.
+While tiling, shortcuts, the menu bar and the window all send a [Command](../Sources/AzulejosCore/Command.swift) through `Manager.perform`. `CommandQueue` keeps them in order until a pass that carried them out counts.
 
 - A pass takes the whole queue. The commands change the arrangement one after another, then everything is written once and only the window that ends up with focus is raised. So `focus right, move right` acts on the window that gets focus.
 - If the pass is discarded its layout is gone, and the commands are carried out again from the last committed one. Each remembers which window it was about, because focus may have moved since. A window that was raised is not raised again.
@@ -295,6 +300,7 @@ An event reads only its app. This is safe because no app is written without a re
 | Rest after a pass | 200 ms | Constant events cause at most five passes a second |
 | Rest after a write | 400 ms | Our own writes send events. They cause one confirming pass, and an app that resists its frame is written no faster than by polling |
 | Settling or missing notifications | 400 ms | The settle period depends on it. Without notifications it grows by 250 ms for each such app after the first |
+| A window that is gone from the screen | 75 ms, or 300 ms if a tab can take its place | The second read confirms that it closed. The rests do not delay it |
 | Retry | 400 ms, doubling to 30 s | A hung app costs one timeout for each try |
 | Fallback poll | 2 s, or 250 ms for each app if that is longer | Finds changes whose notification was lost, at a fifth of the previous idle cost |
 | Display settling | 500 ms, at most 2 s | Displays disappear and return in steps |
@@ -338,7 +344,9 @@ Each write resizes, positions and resizes the window again. See [macOS behavior]
 
 ### Recovery record
 
-The preview holds an exclusive session lock in `~/Library/Application Support/Spacegaucho Swift Preview/`. The private `restore.json` contains only a format version, process identities, physical window IDs and original frames. Entries are grouped by process launch (PID and launch time), so the same window ID can appear under two launches. Writes use a mode-0600 temporary file, synchronization and atomic rename. If a save fails, the old or the new record is whole on disk, and nothing that depends on it is written. The preview never touches the installed app's recovery data.
+The preview holds an exclusive session lock in `~/Library/Application Support/Azulejos Swift Preview/`. The private `restore.json` contains only a format version, process identities, physical window IDs and original frames. Entries are grouped by process launch (PID and launch time), so the same window ID can appear under two launches. Writes use a mode-0600 temporary file, synchronization and atomic rename. If a save fails, the old or the new record is whole on disk, and nothing that depends on it is written. The preview never touches the installed app's recovery data.
+
+The app was called Spacegaucho until 2026-12-24. At launch, [EarlierFolder](../Sources/AzulejosCore/EarlierFolder.swift) takes the lock in `Spacegaucho Swift Preview` and moves over the files that the current folder does not have, `restore.json` first. It keeps that lock until it quits, so both apps never manage windows at once. If both folders have originals, nothing moves and the app stays blocked. See `EarlierFolderTests.swift`.
 
 ```json
 {"version":2,"processes":[{"process":{"pid":42,"launchedAt":100},"originals":[{"id":1,"frame":[[0,0],[600,400]]}]}]}
@@ -352,7 +360,8 @@ The preview does not move windows if it cannot use the record. It leaves the fil
 
 | Reason | Meaning |
 | --- | --- |
-| `inUse` | Another copy holds the session lock |
+| `inUse` | Another copy, or the app under its earlier name, holds the session lock |
+| `earlierRecord` | This folder and the one of the earlier name both have originals |
 | `unreadable` | The file or its folder cannot be opened |
 | `damaged` | Not the expected JSON |
 | `invalid` | An entry cannot be right: a repeated process or window, no windows, ID or PID zero, or an unusable frame |

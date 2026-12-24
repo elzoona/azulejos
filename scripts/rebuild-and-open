@@ -4,8 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="$PWD/.build/preview"
-journal="$HOME/Library/Application Support/Spacegaucho Swift Preview/restore.json"
-manager="$out/Spacegaucho Preview.app/Contents/MacOS/Spacegaucho"
+journal="$HOME/Library/Application Support/Azulejos Swift Preview/restore.json"
+manager="$out/Azulejos Preview.app/Contents/MacOS/Azulejos"
 windows="$out/Test Windows.app/Contents/MacOS/TestWindows"
 
 pid_of() {
@@ -42,6 +42,6 @@ stop() {
 scripts/build-preview
 trap stop INT TERM HUP
 open "$out/Test Windows.app"
-open "$out/Spacegaucho Preview.app"
+open "$out/Azulejos Preview.app"
 echo "Both apps are open. Press Ctrl-C to quit them."
 while [[ -n "$(pid_of "$manager")$(pid_of "$windows")" ]]; do sleep 1; done

@@ -2,7 +2,7 @@
 
 ## Project Status
 
-Spacegaucho is an experimental public preview without a guaranteed security maintenance window.
+Azulejos is an experimental public preview without a guaranteed security maintenance window.
 
 ## Reporting A Vulnerability
 

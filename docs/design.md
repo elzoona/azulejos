@@ -62,7 +62,7 @@ A new window opens on the display with focus. The owner asked for this on 2026-1
 
 Directional focus, tile moves and window cycling can cross displays.
 
-Shared workspaces that span all displays, like virtual desktops in GNOME, are macOS Spaces with "Displays have separate Spaces" turned off. The owner chose this on 2026-12-23 to keep the manager simple. Spacegaucho has no workspace mode of its own, hides nothing and needs no parking. The owner keeps separate Spaces on, because otherwise a fullscreen video turns the other displays black. That is the main setup to build and test for. The [Spaces implementation](architecture.md#spaces) tracks arrangements in both configurations. The automatic loop waits for detected transitions. P2 and T4 still need to verify that behavior on real displays.
+Shared workspaces that span all displays, like virtual desktops in GNOME, are macOS Spaces with "Displays have separate Spaces" turned off. The owner chose this on 2026-12-23 to keep the manager simple. Azulejos has no workspace mode of its own, hides nothing and needs no parking. The owner keeps separate Spaces on, because otherwise a fullscreen video turns the other displays black. That is the main setup to build and test for. The [Spaces implementation](architecture.md#spaces) tracks arrangements in both configurations. The automatic loop waits for detected transitions. P2 and T4 still need to verify that behavior on real displays.
 
 Sending a window to another Space has no public API, so there is no command for it. The user drags the window in Mission Control. See D2 in the [roadmap](roadmap.md#deferred-candidates).
 
@@ -71,7 +71,7 @@ Sending a window to another Space has no public API, so there is no command for 
 The built part is in [architecture](architecture.md#remembered-places). The reasons:
 
 - **The tree itself is kept, not a frame per window.** A window that returns to its leaf gets its split, share and neighbors back with no code of its own. It is the same thing as a minimized window.
-- **One mechanism for all three restarts.** An app that exits, Spacegaucho that quits and a Mac that restarts all leave places that wait for a window.
+- **One mechanism for all three restarts.** An app that exits, Azulejos that quits and a Mac that restarts all leave places that wait for a window.
 - **No titles.** Two windows of the same size can swap their places. That is the price of saving nothing private.
 - **Limits of time and number.** The 60 s and 10 s come from the Rust app and the 50 places are a guess well below what a [worker thread can save](architecture.md#remembered-places). The owner confirmed them on 2026-12-24.
 

@@ -19,27 +19,29 @@ require_stopped() {
 }
 require_stopped
 previous=""
-if codesign -dv "$out/Spacegaucho Preview.app" 2>&1 | grep -q '^Authority='; then
+if codesign -dv "$out/Azulejos Preview.app" 2>&1 | grep -q '^Authority='; then
   previous=signed
 fi
-pin_file="$HOME/.config/spacegaucho-preview/signing-identity"
+pin_file="$HOME/.config/azulejos-preview/signing-identity"
+# The earlier name of the app.
+[[ -f "$pin_file" ]] || pin_file="$HOME/.config/spacegaucho-preview/signing-identity"
 pinned=""
 all=""
-if [[ -f "$pin_file" && -z "${SPACEGAUCHO_PREVIEW_IDENTITY:-}" ]]; then
+if [[ -f "$pin_file" && -z "${AZULEJOS_PREVIEW_IDENTITY:-}" ]]; then
   pinned=$(cat "$pin_file")
   [[ -n "$pinned" ]] || { echo "Empty signing fingerprint in $pin_file" >&2; exit 1; }
   all=$(security find-identity -p codesigning "$HOME/Library/Keychains/login.keychain-db")
 fi
 identities=$(security find-identity -v -p codesigning)
-identity=$(choose_identity "${SPACEGAUCHO_PREVIEW_IDENTITY:-}" "$previous" "$pinned" "$all" <<< "$identities")
+identity=$(choose_identity "${AZULEJOS_PREVIEW_IDENTITY:-}" "$previous" "$pinned" "$all" <<< "$identities")
 if [[ "$identity" == - ]]; then
   echo "Ad hoc preview signing. Accessibility permission may reset after rebuilding." >&2
 elif [[ "$identity" == "$pinned" ]]; then
-  echo "Using the pinned local certificate for Spacegaucho Preview." >&2
+  echo "Using the pinned local certificate for Azulejos Preview." >&2
 else
-  echo "Using Apple Development for Spacegaucho Preview." >&2
+  echo "Using Apple Development for Azulejos Preview." >&2
 fi
-swift build --product Spacegaucho
+swift build --product Azulejos
 bin=$(swift build --show-bin-path)
 mkdir -p "$out"
 stage=$(mktemp -d "$out/.signing.XXXXXXXX")
@@ -54,19 +56,19 @@ bundle() {
   install -m 755 "$binary" "$path/Contents/MacOS/${binary##*/}"
   local icon=""
   if [[ "$id" == preview ]]; then
-    local resources="$path/Contents/Resources" icons="$stage/Spacegaucho.iconset"
+    local resources="$path/Contents/Resources" icons="$stage/Azulejos.iconset"
     mkdir -p "$resources" "$icons"
-    cp Sources/Spacegaucho/Gaucho.svg "$resources/"
+    cp Sources/Azulejos/Gaucho.svg "$resources/"
     swift -swift-version 6 Tools/BuildIcon.swift "$resources/Gaucho.svg" "$icons"
-    iconutil -c icns -o "$resources/Spacegaucho.icns" "$icons"
-    cp "$icons/icon_512x512@2x.png" "$out/Spacegaucho.png"
-    icon='<key>CFBundleIconFile</key><string>Spacegaucho.icns</string>'
+    iconutil -c icns -o "$resources/Azulejos.icns" "$icons"
+    cp "$icons/icon_512x512@2x.png" "$out/Azulejos.png"
+    icon='<key>CFBundleIconFile</key><string>Azulejos.icns</string>'
   fi
   cat > "$path/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>$name</string>
-<key>CFBundleIdentifier</key><string>elzoona.spacegaucho.$id</string>
+<key>CFBundleIdentifier</key><string>elzoona.azulejos.$id</string>
 <key>CFBundleExecutable</key><string>${binary##*/}</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 $icon
@@ -79,7 +81,7 @@ PLIST
   codesign --force --options runtime --sign "$4" "$path"
   codesign --verify --strict "$path"
   if [[ "$id" == preview && -n "$pinned" ]]; then
-    codesign --verify -R="identifier \"elzoona.spacegaucho.preview\" and certificate leaf = H\"$pinned\"" "$path"
+    codesign --verify -R="identifier \"elzoona.azulejos.preview\" and certificate leaf = H\"$pinned\"" "$path"
   fi
   if [[ -e "$out/$name.app" ]]; then mv "$out/$name.app" "$stage/old-$name.app"; fi
   if ! mv "$path" "$out/$name.app"; then
@@ -90,5 +92,5 @@ PLIST
 }
 require_stopped
 rm -f "$out/TestWindows"
-bundle "Spacegaucho Preview" preview "$bin/Spacegaucho" "$identity"
+bundle "Azulejos Preview" preview "$bin/Azulejos" "$identity"
 bundle "Test Windows" testwindows "$stage/TestWindows" -

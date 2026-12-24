@@ -15,8 +15,11 @@ both=$(printf '%s\n%s\n' "$first" "$second")
 if choose_identity "" "" <<< "$both" 2>/dev/null; then exit 1; fi
 if choose_identity "$b" "" <<< "$first" 2>/dev/null; then exit 1; fi
 if choose_identity "" signed <<< "$other" 2>/dev/null; then exit 1; fi
-local_key="  1) $a \"Spacegaucho Preview Local\" (CSSMERR_TP_NOT_TRUSTED)"
+local_key="  1) $a \"Azulejos Preview Local\" (CSSMERR_TP_NOT_TRUSTED)"
 [[ $(choose_identity "" "" "$a" "$local_key" <<< "$second") == "$a" ]]
+# The certificate may still have the earlier name of the app.
+[[ $(choose_identity "" "" "$a" "${local_key/Azulejos/Spacegaucho}" <<< "$second") == "$a" ]]
+if choose_identity "" "" "$a" "${local_key/Azulejos/Other}" <<< "" 2>/dev/null; then exit 1; fi
 [[ $(choose_identity "$b" "" "$a" "$local_key" <<< "$second") == "$b" ]]
 [[ $(choose_identity - signed "$a" "$local_key" <<< "") == - ]]
 if choose_identity "" "" "$b" "$local_key" <<< "$first" 2>/dev/null; then exit 1; fi

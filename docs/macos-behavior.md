@@ -1,6 +1,6 @@
 # macOS behavior
 
-What macOS and apps actually do, as met while building Spacegaucho. Read it before changing code that reads, moves or focuses windows. [Architecture](architecture.md) describes what the manager does about it.
+What macOS and apps actually do, as met while building Azulejos. Read it before changing code that reads, moves or focuses windows. [Architecture](architecture.md) describes what the manager does about it.
 
 Add an entry whenever macOS or an app behaves in a way that the code must allow for, in the same change as the fix. Give the behavior, how it is known, what the code does and the test or source. Correct or remove an entry that turns out to be wrong. Say when a cause is only suspected. Never include window titles, document paths or native handles.
 
@@ -32,8 +32,9 @@ The reference app handles more cases than are listed here. Add them when their b
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
 | Accessibility lists only the windows on the current Space | Rust app | Asks the window server which windows still exist. Never takes one missing window for a closed one | [Excluded windows](architecture.md#excluded-windows) |
-| The window server also lists background tabs and closed windows that an app keeps | Assumed | Never uses that list as proof that a window is open | `WindowTracker` |
-| Changing a native tab changes the window ID. For a moment the app can list both tabs or neither | Rust app | Keeps the slot for a settle period | [`ghosttyReplayPreservesSlot`](../Tests/SpacegauchoCoreTests/ReplayTests.swift) · [Swift walkthrough](swift-walkthrough.md#3-identify-the-window) |
+| The window server also lists background tabs and closed windows that an app keeps. Both are off screen | Measured on 2026-12-24 with disposable windows | Never uses that list as proof that a window is open. One that is off screen and missing from Accessibility is confirmed as closed by a second read | [Closed windows](architecture.md#closed-windows), `ClosingTests.swift` |
+| When a native tab changes, the window server swaps the two windows at once and at the same place. The other tab exists off screen before | Measured on 2026-12-24 with disposable windows. Other apps may take longer | Waits 300 ms instead of 75 ms if such a window is at the same corner | `ClosingTests.swift` |
+| Changing a native tab changes the window ID. For a moment the app can list both tabs or neither | Rust app | Keeps the slot for a settle period | [`ghosttyReplayPreservesSlot`](../Tests/AzulejosCoreTests/ReplayTests.swift) · [Swift walkthrough](swift-walkthrough.md#3-identify-the-window) |
 | There is no public way to get the window ID of an Accessibility element | Apple offers none | Looks up the private `_AXUIElementGetWindow` and fails the AX connection with `AccessError.unsupported` if it is missing. Only denied or disabled access counts as permission loss | `Accessibility` |
 | A minimized standard window can be reported as a dialog | Assumed | Checks for minimized before the kind of window | `Exclusion.classify` |
 | Some windows do not answer for every attribute | Rust app | Reads attributes only when needed and tells a missing one from a failed read | `Accessibility.lacking` |
@@ -48,6 +49,7 @@ The reference app handles more cases than are listed here. Add them when their b
 | A relaunched app can open its windows at their last frames | Assumed. Depends on the app and on **Close windows when quitting an application** in System Settings | Prefers the place with the same frame, then the same size | `aRelaunchedAppGetsItsTilesBack` |
 | Its windows can appear one by one over several seconds | Assumed | Keeps places for 60 s after the app has windows | `windowsThatAppearOneByOneEachGetAPlace` |
 | iTerm2 opens a new window at a frame it chooses, which can be on another display than its focused window | Observed on 2026-12-24 with three displays. Its settings hold saved frames per window number, which are the likely source | Tiles the window on the display that had the [focus](architecture.md#new-windows) | `aNewWindowOpensOnTheDisplayWithFocus`. Real windows are part of P2 |
+| Telling iTerm2 by AppleScript to create a window brings its windows on all displays to the front | Seen by the owner on 2026-12-24 with a Karabiner-Elements rule that runs `osascript` for ⌘↩. The likely cause is that the script activates iTerm2, not isolated. Azulejos raises nothing when a window opens | Nothing. If the focus was in another app, iTerm2's last used window can come to the front before the new one, and the new one would then open on that display. This is not tested | None |
 | `CGWindowListCopyWindowInfo` lists the windows of all displays in one front to back order, and the focused one is first | Observed once on 2026-12-24 with three displays. That the window before it comes second is assumed | Takes the window behind a new one as the one that had the focus | `focusInAnAppThatIsNotManagedCounts` |
 | A Dock tool such as DockDoor can show a window at the normal level that never has the focus | Observed on 2026-12-24 | Counts only windows of apps with a Dock icon | `Desktop.windows`. No test |
 | macOS or the app chooses the Space on which a window opens again | Assumed | Gives a window only places on a desktop that is shown, or on a display that is away | `aWindowIsNotSentToADesktopThatIsNotShown` |
@@ -57,7 +59,7 @@ The reference app handles more cases than are listed here. Add them when their b
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
 | From macOS 14 an app in the background can be refused when it activates another app | Apple. The Rust app found that setting `AXFrontmost` still works | Raises the window, sets `AXFrontmost` and also activates the app through AppKit | `Accessibility.raise`. P2 tests it |
-| Background apps can each report a focused window. The menu itself may become active | Modelled with two synthetic apps and Spacegaucho with and without a key window. Native tracking still needs P2 | Match the frontmost launch and focused window across all displays. Keep the previous app when only the menu is active | `menuChecksOnlyTheFrontAppsObservedWindowIncludingFloats` |
+| Background apps can each report a focused window. The menu itself may become active | Modelled with two synthetic apps and Azulejos with and without a key window. Native tracking still needs P2 | Match the frontmost launch and focused window across all displays. Keep the previous app when only the menu is active | `menuChecksOnlyTheFrontAppsObservedWindowIncludingFloats` |
 | A tab can replace the window in a slot between opening the menu and acting on a click | Synthetic replay of tab replacement | Check the process launch, slot and physical window before raising. Ignore a stale selection | `menuFocusRaisesOnlyTheSelectedBindingIncludingFloats` |
 | Just after a focus change Accessibility can still name the window before | Rust app | Uses the tile that was raised last until Accessibility has caught up | `Automatic` |
 
@@ -101,6 +103,7 @@ Some apps, such as Arc, accept a focus request and still stay behind. The Rust a
 | Displays disappear and return in steps | Assumed | Waits 500 ms, at most 2 s | `ObservationSchedule` |
 | With **Displays have separate Spaces** off, a fullscreen window turns the other displays black. Changing the setting needs a new login | Seen by the owner | Recommends leaving it on, and is built for that | [README](../README.md) |
 | Nothing public tells which Space a window is on or which one a display shows. The private window server calls do, for windows on every Space, including those that Accessibility does not list | Measured, 27.2, reading only. 152 windows took about 6 ms. `CGSCopyManagedDisplaySpaces` names displays by UUID | Looks the calls up at launch and only reads. Without the connection or either Space lookup everything counts as one Space. Animation detection is independent | `Spaces`, `SpaceTests.swift` |
+| A window across two displays belongs to the Space of the one that has most of it | Assumed. The test world does the same | Does not take that for a move by the user while the window is where its tile was | `aTileThatReachesOntoTheNextDisplayStaysAtHome` |
 | Most closed windows that an app keeps, and most background tabs, are on no Space | Measured, 27.2 | Treats a window without a Space as unknown, never as moved or closed | `WindowTracker` |
 | A fullscreen window has a Space of its own. While a display shows it, a window moved there would be behind it | The Space of its own is from the Rust app. The rest is assumed | Puts no tile, float or restored window on a display that shows one | `aRestoreWaitsForTheDesktopOfItsDisplay` |
 | While Spaces slide, windows report frames on the way | Rust app | Holds automatic passes for 700 ms after a Space notification or the end of a detected transition | `ObservationSchedule.slide` |
@@ -114,7 +117,7 @@ Some apps, such as Arc, accept a focus request and still stay behind. The Rust a
 
 ## Swift build tools
 
-A clean `scripts/test` run at `3e1d39e` produced the Spacegaucho executable before running tests. The [test target](../Package.swift) depends on both Swift targets, so [the check script](../scripts/check) uses that build once. Recheck this if the test dependencies change. Bundling and signing still require `scripts/build-preview`.
+A clean `scripts/test` run at `16723a3` produced the Azulejos executable before running tests. The [test target](../Package.swift) depends on both Swift targets, so [the check script](../scripts/check) uses that build once. Recheck this if the test dependencies change. Bundling and signing still require `scripts/build-preview`.
 
 ## Threads
 
@@ -134,5 +137,6 @@ A clean `scripts/test` run at `3e1d39e` produced the Spacegaucho executable befo
 | Accessibility access follows the signature. With a stable certificate it survived a rebuild with another code hash. An ad hoc build can lose it | Measured with `scripts/check-accessibility` for the certificate | Uses a pinned identity when configured, otherwise selects Apple Development or falls back to ad hoc signing unless overridden | B8 in the [roadmap](roadmap.md) |
 | After the bundle of a running app is replaced, Accessibility calls that involve it can fail with `kAXErrorAPIDisabled` (-25211), even though access is granted | Seen | The build stops while a preview app runs | `scripts/build-preview` |
 | A program without an app bundle runs as a background process and cannot be chosen as an app | Seen | The build leaves only app bundles in its output | B11 in the [roadmap](roadmap.md) |
+| Accessibility access does not follow an app to a new bundle identifier, even with the same certificate | Measured, 27.2, on 2026-12-24: `scripts/check-accessibility` reported denied after the rename from `elzoona.spacegaucho.preview` to `elzoona.azulejos.preview` | Nothing. Grant access to the renamed app once | None |
 | A program can use Accessibility on its own windows without permission, on its main thread. The same calls from a background thread hung | Measured, 27.2.1 | Nothing. Useful for trying things on a disposable window | None |
 | Quitting by force skips restoration | Seen | Originals are on disk before the first move. The next launch reports `Preview started with pending restoration` and waits for **Restore originals** | [Restoration](architecture.md#restoration) |
