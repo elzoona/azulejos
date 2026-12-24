@@ -1,6 +1,6 @@
 # Azulejos Swift roadmap
 
-**Next task —** P2 and T4 need live qualification, T9 and T12 included, across apps, displays and Spaces, including restarts for W4. See the [order of work](design.md#order-of-work). Read [AGENTS.md](../AGENTS.md) and [architecture](architecture.md) first.
+**Next task —** P2 and T4 need live qualification across apps, displays and Spaces, including restarts for W4. See the [order of work](design.md#order-of-work). Read [AGENTS.md](../AGENTS.md) and [architecture](architecture.md) first.
 
 **Proposed 1.0 outcome.** A macOS 14+ user can install a signed Swift app, grant Accessibility access, tile multiple apps across displays, navigate workspaces, configure rules and shortcuts, and recover every managed window after interruption. The app remains usable without Screen Recording, SIP changes or telemetry. The Rust app supplies behavior examples and migration cases. Decide feature parity explicitly in P3.
 
@@ -82,9 +82,9 @@ These milestones record earlier versions. T1 replaced the single-app workflow, T
 - [x] T9 — Returning to a Space writes nothing if nothing changed. A window too large for its tile can reach so far onto the next display that macOS counts it on the Space there. When both displays changed their Space, its tile moved to the other display. It now [stays at home](architecture.md#spaces).
   - Evidence: `aTileThatReachesOntoTheNextDisplayStaysAtHome`, `suchATileStaysAtHomeAfterMissionControl`, `suchATileFollowsTheUser` and `aWindowDraggedAcrossTheBorderFollowsTheUser`. `longRandomSessionsAcrossSpacesKeepEveryInvariant` and `longRandomSessionsKeepEveryInvariant` also pass with the seeds `300..<6000`. Seed 200 is the regression for a Space that changes display with its windows.
   - The simulation was wrong in three ways. It left windows on the Space of a fullscreen window that is gone, expected tiles for windows outside every display, and never showed some pairs of Spaces at the end.
-  - Not checked with real windows: that macOS counts a window on the display with most of it. This is part of T4.
+  - The owner switched Spaces with an oversized window on 2026-12-24 and reported that it works. That macOS counts a window on the display with most of it was not measured separately.
 - [x] T12 — Fill the space of a closed window sooner. Asked for by the owner on 2026-12-24. It took four reads 400 ms apart. Now a second read [75 ms later](architecture.md#closed-windows) confirms that the window is gone from the screen.
-  - Evidence: `ClosingTests.swift`. Not tried with real windows by the owner yet. This is part of P2.
+  - Evidence: `ClosingTests.swift`. The owner closed real windows and tabs on 2026-12-24 and reported that it works.
 - [x] T11 — Open a new window on the display with focus, for every app. Asked for by the owner on 2026-12-24, because a new iTerm2 window opened there only about half of the time. Azulejos had left each one where iTerm2 opened it.
   - Evidence: [new windows](architecture.md#new-windows) and `OpeningTests.swift`, among others `aNewWindowOpensOnTheDisplayWithFocus`, `focusInAnAppThatIsNotManagedCounts`, `aTabThatIsDraggedOutStaysWhereItIsDropped` and `aPassThatStopsBeforeTheMoveKeepsTheDecision`. The random sessions follow the rule too.
   - The owner tried it with iTerm2 on three displays on 2026-12-24 and reported that it works. Known limit: if a launched app opens its windows one after another, the later ones follow the focus.
