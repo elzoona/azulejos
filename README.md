@@ -169,7 +169,7 @@ Workspaces are macOS Spaces. Azulejos adds none of its own.
 - **Moving a window to another Space:** drag it in Mission Control. There is no shortcut for this, because macOS offers no supported way for one app to move another app's window between Spaces.
 - **Each Space has its own tiles.** They stay as they are while you are on another one. Automatic tiling waits when it detects a Space transition or Mission Control. Wait for the desktop to settle before stopping or restoring. Space detection relies on [private macOS calls](docs/architecture.md#spaces).
 - **Stopping:** windows on another Space cannot be restored until you go there. The app shows the pending count. When it recognizes a Space or fullscreen display as the blocker, it retries after a Space change. If entries remain, show the windows and choose **Restore originals**. If you quit first, use **Restore originals** at the next launch.
-- **Windows assigned to all desktops** are skipped for tiling when macOS reports multiple Space memberships. A previously saved original can still be restored.
+- **Windows assigned to all desktops** are skipped for tiling when macOS reports multiple Space memberships. Restoration keeps the saved frame until you assign the window to one visible desktop and retry. If the display that held the original title bar is missing, reconnect it before retrying.
 
 ## Development
 

@@ -60,7 +60,15 @@ final class Accessibility: WindowConnection {
   private let app: AXUIElement
   private var handles: [UInt32: AXUIElement] = [:]
   private var known: [UInt32: WindowList.Entry] = [:]
-  private var spaces: [UInt32: WindowSpace] = [:]
+  typealias Locations = (single: [UInt32: WindowSpace], everywhere: Set<UInt32>)
+  private var locations: Locations = ([:], [])
+
+  private static func spaceExclusion(_ id: UInt32, in locations: Locations) -> Exclusion? {
+    if locations.everywhere.contains(id) { return .everywhere }
+    guard let space = locations.single[id] else { return nil }
+    if space.id == nil { return .fullscreen }
+    return space.isShown ? nil : .elsewhere
+  }
   private(set) var evidence = Evidence.incomplete
   private(set) var steps: [String] = []
 
@@ -221,14 +229,10 @@ final class Accessibility: WindowConnection {
       }
     }
     let located = Spaces.locate(Set(known.filter { $0.value.level == 0 }.keys).union(handles.keys))
-    spaces = located.single
+    locations = located
     // One that is on every Space, or beside a fullscreen window, is left where it is.
     for id in samples.map(\.id) {
-      if located.everywhere.contains(id) {
-        excluded[id] = .everywhere
-      } else if let space = spaces[id], space.id == nil {
-        excluded[id] = .fullscreen
-      }
+      excluded[id] = Self.spaceExclusion(id, in: located)
     }
     samples.removeAll { excluded[$0.id] != nil }
     // Hiding during the read could make windows look closed or eligible.
@@ -236,7 +240,7 @@ final class Accessibility: WindowConnection {
       try isHidden()
       ? .hidden
       : .complete(
-        windows: samples, excluded: excluded, existing: Set(known.keys), spaces: spaces,
+        windows: samples, excluded: excluded, existing: Set(known.keys), spaces: located.single,
         focused: focused,
         allowsTabReplacement: true,
         surfaces: known.filter { $0.value.level == 0 }.mapValues(\.surface))
@@ -258,12 +262,21 @@ final class Accessibility: WindowConnection {
 
   func exclusion(_ id: UInt32) throws -> Exclusion? {
     if try isHidden() { return .hidden }
-    guard let window = handles[id] else {
-      if spaces[id]?.isShown == false { return .elsewhere }
-      throw AccessError.incomplete("No binding for the requested window")
+    return try Self.writeExclusion(id, observed: locations, current: Spaces.locate([id])) {
+      guard let window = handles[id] else {
+        throw AccessError.incomplete("No binding for the requested window")
+      }
+      return try Self.exclusion(
+        window, standard: Self.isStandard(window), level: known[id]?.level)
     }
-    return try Self.exclusion(
-      window, standard: Self.isStandard(window), level: known[id]?.level)
+  }
+
+  /// A valid AX binding alone cannot establish that the window belongs to a visible desktop.
+  static func writeExclusion(
+    _ id: UInt32, observed: Locations, current: @autoclosure () -> Locations,
+    attributes: () throws -> Exclusion?
+  ) rethrows -> Exclusion? {
+    try spaceExclusion(id, in: observed) ?? spaceExclusion(id, in: current()) ?? attributes()
   }
 
   private func validate() throws {

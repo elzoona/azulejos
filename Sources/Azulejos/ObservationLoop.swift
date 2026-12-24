@@ -250,7 +250,7 @@ final class ObservationLoop {
   }
 
   private func advance() {
-    guard !stopping, !ended else { return }
+    guard !stopping, !ended, running == nil else { return }
     if !subscribed {
       // Subscribe before the first read so that no change falls between them.
       subscribed = true
@@ -305,7 +305,7 @@ final class ObservationLoop {
     let worker = worker
     Task {
       let result = await worker.run(work)
-      finish(pass, result, displays: displays)
+      await finish(pass, result, displays: displays)
     }
   }
 
@@ -333,8 +333,7 @@ final class ObservationLoop {
 
   private func finish(
     _ pass: ObservationSchedule.Pass, _ result: Result, displays: [Display]
-  ) {
-    running = nil
+  ) async {
     if let error = result.error, !(error is Superseded) {
       report(.failure(error))
       return end((error as? any SessionError)?.endsSession == true ? .denied : .failed)
@@ -364,6 +363,16 @@ final class ObservationLoop {
     case .commit:
       engine = result.engine
       overview = false
+      if done.hasRetirements {
+        let journal = journal
+        do {
+          try await worker.run { try done.commitRetirements(to: journal) }
+        } catch {
+          report(.failure(error))
+          return end(.failed)
+        }
+        if stopping { return end(.stopped) }
+      }
       for entry in commands.entries {
         guard let outcome = done.outcomes[entry.id], outcome != .waiting else { continue }
         settings.apply(done.resolved[entry.id] ?? entry.command)
@@ -371,6 +380,7 @@ final class ObservationLoop {
       }
     case .discard: engine.carry(result.engine, at: time.now)
     }
+    running = nil
     let expired = commands.settle(done, isDiscarded: decision == .discard, at: time.now)
     var wanted = settings
     for entry in commands.entries { wanted.apply(entry.command) }

@@ -226,10 +226,12 @@ public enum Moves {
         let backend = try connect(session.process)
         for window in session.originals {
           do {
-            guard displays.contains(where: { $0.area.intersects(window.frame) }) else {
+            guard let display = displays.display(holding: window.frame),
+              display.area.intersects(window.frame)
+            else {
               throw MoveError.displayMissing(window.frame)
             }
-            guard displays.display(holding: window.frame)?.showsDesktop != false else {
+            guard display.showsDesktop else {
               throw MoveError.displayCovered(window.frame)
             }
             try putBack(window, backend, displays)

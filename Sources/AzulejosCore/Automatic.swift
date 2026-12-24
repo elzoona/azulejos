@@ -74,6 +74,16 @@ public struct Automatic: Sendable {
 
   /// What a pass did. It is also filled in when the pass throws.
   public struct Report: Sendable {
+    /// Only an accepted pass proves closure. Writes and tab transfers still save immediately.
+    fileprivate var retirement: (expected: RecoveryRecord, remaining: RecoveryRecord)?
+    public var hasRetirements: Bool { retirement != nil }
+
+    public func commitRetirements(to journal: any Journal) throws {
+      guard let retirement else { return }
+      guard try journal.load() == retirement.expected else { throw MoveError.stale }
+      try journal.save(retirement.remaining)
+    }
+
     /// Processes that were read completely.
     public var read: Set<ProcessIdentity> = []
     /// Windows that opened since the last pass and got a tile.
@@ -134,6 +144,8 @@ public struct Automatic: Sendable {
   private var bundles: [ProcessIdentity: String] = [:]
   /// The record as of the last pass, and the processes that had exited then.
   private var originals = RecoveryRecord()
+  /// Entries without a slot, for example after a failed release. Require two complete misses.
+  private var absent: [ProcessIdentity: [UInt32: Duration]] = [:]
   private var exited: Set<ProcessIdentity> = []
   /// Every place as of the last pass, to be saved.
   public private(set) var places = SavedPlaces()
@@ -178,14 +190,17 @@ public struct Automatic: Sendable {
 
   /// Whether another read of this process soon can decide something.
   public func isSettling(_ process: ProcessIdentity) -> Bool {
-    tracker.isSettling(process)
+    absent[process] != nil || tracker.isSettling(process)
       || tracker.slots.contains { $0.process == process && answers.isUnsettled($0.id) }
   }
 
   /// Whether that read should be very soon.
   public func isClosing(_ process: ProcessIdentity) -> Bool { tracker.isClosing(process) }
 
-  public mutating func restartSettling(at now: Duration) { tracker.restartSettling(at: now) }
+  public mutating func restartSettling(at now: Duration) {
+    absent.removeAll()
+    tracker.restartSettling(at: now)
+  }
 
   /// Keep what a discarded pass left behind: the windows it identified, where it put them and the
   /// processes it released. Without this a tab change before the next pass would look like a new
@@ -194,6 +209,7 @@ public struct Automatic: Sendable {
     for process in stale.exited where !stale.members.contains(process) {
       depart(process, at: now)
     }
+    absent.removeAll()
     tracker.carry(stale.tracker, at: now)
     for process in Set(tracker.slots.map(\.process)).subtracting(stale.members) {
       tracker.forget(process)
@@ -245,6 +261,7 @@ public struct Automatic: Sendable {
 
   private mutating func forget(_ process: ProcessIdentity) {
     tracker.forget(process)
+    absent[process] = nil
     members.remove(process)
     vacated[process] = nil
     failedMoves[process] = nil
@@ -280,6 +297,7 @@ struct Pass {
   let lease: PassLease
   let time: () -> Duration
   var record: RecoveryRecord
+  var retired: [ProcessIdentity: Set<UInt32>] = [:]
   var connections: [ProcessIdentity: (raw: any WindowConnection, leased: LeasedBackend)] = [:]
   /// The focused window of the app that has the keyboard.
   var focused: Int?
@@ -395,6 +413,10 @@ extension Automatic {
     frames = frames.filter { slot, _ in tracker.slots.contains { $0.id == slot } }
     for slot in seen { frames[slot.id] = slot.lastSeen.frame }
     originals = pass.record
+    for (process, ids) in pass.retired {
+      originals[process].removeAll { ids.contains($0.id) }
+    }
+    if originals != pass.record { report.retirement = (pass.record, originals) }
     bundles = bundles.filter { members.contains($0.key) }
     // While a window has just closed its app may be about to exit, and then its place counts.
     if arrangement.closed.isEmpty {
@@ -545,7 +567,19 @@ extension Automatic {
       // either. An app may show a closed window again, so one that still exists keeps its entry.
       let known = existing.union(windows.map(\.id)).union(excluded.keys)
         .union(after.map(\.lastSeen.id))
-      record[process].removeAll { !known.contains($0.id) }
+      let tracked = Set(before.map(\.lastSeen.id))
+      var waiting: [UInt32: Duration] = [:]
+      for entry in record[process] where !known.contains(entry.id) {
+        let since = absent[process]?[entry.id] ?? read.upperBound
+        if tracked.contains(entry.id) || read.lowerBound - since >= WindowTracker.settleSpacing {
+          pass.retired[process, default: []].insert(entry.id)
+        } else {
+          waiting[entry.id] = since
+        }
+      }
+      absent[process] = waiting.isEmpty ? nil : waiting
+    } else {
+      absent[process] = nil
     }
     if !tracker.isSettling(process) { vacated[process] = nil }
     try pass.save(record)
