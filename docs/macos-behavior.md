@@ -33,7 +33,7 @@ The reference app handles more cases than are listed here. Add them when their b
 | --- | --- | --- | --- |
 | Accessibility lists only the windows on the current Space | Rust app | Asks the window server which windows still exist. Never takes one missing window for a closed one | [Excluded windows](architecture.md#excluded-windows) |
 | The window server also lists background tabs and closed windows that an app keeps | Assumed | Never uses that list as proof that a window is open | `WindowTracker` |
-| Changing a native tab changes the window ID. For a moment the app can list both tabs or neither | Rust app | Keeps the slot for a settle period | `ghosttyReplayPreservesSlot` |
+| Changing a native tab changes the window ID. For a moment the app can list both tabs or neither | Rust app | Keeps the slot for a settle period | [`ghosttyReplayPreservesSlot`](../Tests/SpacegauchoCoreTests/ReplayTests.swift) · [Swift walkthrough](swift-walkthrough.md#3-identify-the-window) |
 | There is no public way to get the window ID of an Accessibility element | Apple offers none | Looks up the private `_AXUIElementGetWindow` and stops if it is missing | `Accessibility` |
 | A minimized standard window can be reported as a dialog | Assumed | Checks for minimized before the kind of window | `Exclusion.classify` |
 | Some windows do not answer for every attribute | Rust app | Reads attributes only when needed and tells a missing one from a failed read | `Accessibility.lacking` |

@@ -1,5 +1,7 @@
 # Design for a complete tiling manager
 
+For a worked example, start with the [Swift walkthrough](swift-walkthrough.md).
+
 How the preview grows from tiling every app to a complete manager. [Architecture](architecture.md) describes what exists. This describes what comes next and why. When a part is built, move its description there and delete it here.
 
 **What matters most.** It has to work, stay simple and be good with several displays. When a feature needs complicated code or a hack, leave it to macOS and document the limit until there is a better way.

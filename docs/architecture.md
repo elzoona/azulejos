@@ -1,5 +1,7 @@
 # Swift preview architecture
 
+New to the code? [Follow a window through the Swift implementation](swift-walkthrough.md), then use this page as a reference.
+
 The root Swift package has two products. SpacegauchoCore provides the deterministic tracker, layouts, the automatic session and move batches with an injectable recovery journal. Spacegaucho hosts the AppKit lifecycle and SwiftUI controls. The disposable Test Windows app is built separately by `scripts/build-preview`. Neither app depends on the Rust reference.
 
 ## Snapshot and layout

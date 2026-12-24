@@ -4,6 +4,8 @@ Spacegaucho Preview is a Swift 6 window manager for macOS 14 and later. It tiles
 
 It started as a fork of [Spaceman](https://github.com/anomalyco/spaceman) and became an app written from scratch, inspired by some of Spaceman's features. See the [history](#history).
 
+[Learn Swift by following a window](docs/swift-walkthrough.md) walks through a drag, a layout change and recovery using real code and a fake desktop.
+
 ## Build and open
 
 Use the macOS Command Line Tools with Swift 6. From the repository root, run

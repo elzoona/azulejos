@@ -4,6 +4,8 @@
 
 **Proposed 1.0 outcome.** A macOS 14+ user can install a signed Swift app, grant Accessibility access, tile multiple apps across displays, navigate workspaces, configure rules and shortcuts, and recover every managed window after interruption. The app remains usable without Screen Recording, SIP changes or telemetry. The Rust app supplies behavior examples and migration cases. Decide feature parity explicitly in P3.
 
+The [Swift walkthrough](swift-walkthrough.md) introduces the core through the snapping, tab replacement and rollback tests.
+
 ## How to resume
 
 Work top to bottom unless a section lists an earlier starting point. Each checkbox has a stable ID and a result to verify. Split large items into smaller checkboxes under the same ID as needed. Keep the ID when moving work. A checked item means the stated evidence exists. Live tests and publishing are separate tasks.
