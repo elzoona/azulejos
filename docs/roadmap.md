@@ -49,7 +49,7 @@ These milestones record earlier versions. T1 replaced the single-app workflow, T
   - Partial, later the same day: the owner used the build with commands, shortcuts and dragging and reported that it works great, without a list of what was tried.
 - [ ] P3 — Finish the [compatibility matrix](compatibility.md) based on the reference [controls](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/controls.md), [configuration](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/configuration.md) and [limitations](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/limitations.md). Map each feature to a roadmap ID, supported behavior or explicit deferral. Resolve workspace modes, config import, CLI compatibility and supported hardware before committing public formats.
   - Partial: [compatibility draft](compatibility.md) maps every feature. The owner settled workspace modes, settings, CLI and hardware in its [decisions](compatibility.md#decisions). Next: place or drop the [features without a roadmap ID](compatibility.md#features-without-a-roadmap-id).
-- [x] P4 — The former website passed its build and 20 tests without the changelog directory. The site and its CI job were removed in `3e1d39e`. On 2026-12-24 its files were also removed from the Git history, so commit IDs from before then no longer match. See Q5 for the replacement.
+- [x] P4 — The former website passed its build and 20 tests without the changelog directory. The site and its CI job were removed in `16723a3`. On 2026-12-24 its files were also removed from the Git history, so commit IDs from before then no longer match. See Q5 for the replacement.
 
 ## 2 · Reliable observation and recovery
 
@@ -92,7 +92,7 @@ These milestones record earlier versions. T1 replaced the single-app workflow, T
 
 ## 4 · Workspaces
 
-The owner chose one fixed workspace per display on 2026-12-23. Shared workspaces are [macOS Spaces](design.md#workspaces), so no window is ever hidden or parked. The model of numbered workspaces that was built for W1 is kept on the branch `t3/pure-workspace-model` and is not part of the app.
+The owner chose one fixed workspace per display on 2026-12-23. Shared workspaces are [macOS Spaces](design.md#workspaces), so no window is ever hidden or parked. The model of numbered workspaces that was built for W1 was dropped. It is not part of the app and no copy is kept.
 
 - [x] W1 — Give each display one fixed workspace. It keeps its tiles while the display is disconnected.
   - Evidence: [Arrangement](../Sources/AzulejosCore/Arrangement.swift), `treesReturnAfterADisplayWasAway` and `longRandomSessionsKeepEveryInvariant`. Real displays remain T4.
@@ -120,7 +120,7 @@ The preview already has settings. P3 still needs to settle the remaining 1.0 cho
 ## 6 · Release and support
 
 - [ ] Q1 — Extend CI to cover preview packaging and verify a clean build without the reference tree. Verify minimum and current supported macOS versions. Test missing private AX and window server symbols and document degraded behavior.
-  - Partial. [CI](../.github/workflows/ci.yml) runs one macOS 15 job for pull requests and pushes to `main`. It calls `scripts/check`. A clean local build from `3e1d39e` with only the Swift package, tests and scripts produced the executable and passed 328 tests. The simplified `scripts/check` passed 342 tests in the working tree. Hosted packaging, the OS matrix and missing-symbol checks remain open.
+  - Partial. [CI](../.github/workflows/ci.yml) runs one macOS 15 job for pull requests and pushes to `main`. It calls `scripts/check`. A clean local build from `16723a3` with only the Swift package, tests and scripts produced the executable and passed 328 tests. The simplified `scripts/check` passed 342 tests in the working tree. Hosted packaging, the OS matrix and missing-symbol checks remain open.
 - [ ] Q2 — Establish measured budgets for idle CPU, memory, new-window latency and switching on named test hardware. Run a sustained churn and recovery test. Record baselines, thresholds and regressions without private window data.
 - [ ] Q3 — Build a release bundle with stable identity, signing, notarization and verification. Rehearse clean install, upgrade, failed upgrade and rollback on an isolated Mac. Document a manual update path and test signature rejection if adding automatic updates.
 - [ ] Q4 — Run a release candidate through P2, T4, W3, W4 and U4. Publish the qualification record in the repo with known limitations. Block release on data exposure, lost recovery, stranded windows or unexplained writes. Resolve every required P3 row and run `scripts/check`.

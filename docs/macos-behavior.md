@@ -117,7 +117,7 @@ Some apps, such as Arc, accept a focus request and still stay behind. The Rust a
 
 ## Swift build tools
 
-A clean `scripts/test` run at `3e1d39e` produced the Azulejos executable before running tests. The [test target](../Package.swift) depends on both Swift targets, so [the check script](../scripts/check) uses that build once. Recheck this if the test dependencies change. Bundling and signing still require `scripts/build-preview`.
+A clean `scripts/test` run at `16723a3` produced the Azulejos executable before running tests. The [test target](../Package.swift) depends on both Swift targets, so [the check script](../scripts/check) uses that build once. Recheck this if the test dependencies change. Bundling and signing still require `scripts/build-preview`.
 
 ## Threads
 
