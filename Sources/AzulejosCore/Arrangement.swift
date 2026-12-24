@@ -94,6 +94,8 @@ public struct Arrangement: Sendable {
   var known: [UInt32: Display] = [:]
   /// The Space of each window as of the latest update.
   private var spaces: [Int: UInt64] = [:]
+  /// The top left corner of each tile as it was shown last, unless that was on another display.
+  private var corners: [Int: CGPoint] = [:]
   /// Slots by last focus, the most recent first.
   public private(set) var recency: [Int] = []
   /// Slots whose window left the desktop, and places without a window. Their siblings fill the space.
@@ -202,6 +204,13 @@ public struct Arrangement: Sendable {
         layout: layout(on: id.display), in: room)
       edited[id] = tiling
     }
+    corners = corners.filter { present.contains($0.key) }
+    for display in self.displays where display.showsDesktop {
+      guard let room = rooms[display.id] else { continue }
+      for tile in view(display.id).frames(in: room) {
+        corners[tile.slot] = homes[tile.slot]?.display == display.id ? tile.frame.origin : nil
+      }
+    }
   }
 
   /// The displays change, so the guests leave or come from elsewhere. What the user did to the own
@@ -259,7 +268,11 @@ public struct Arrangement: Sendable {
         let owner = displays.first(where: { $0.desktops.contains(space) })
       {
         let shown = self.home(on: display.id)
-        if afterOverview && old[slot.id] != space || slot.exclusion == .elsewhere {
+        // Most of it is on the next display, but it is where its tile was. Nobody moved it.
+        // A Space can also change display with its windows, and those then follow it.
+        let reaches = display.desktops.contains(home.space) && reaches(slot, onto: owner)
+        if reaches && !(afterOverview && old[slot.id] != space) { continue }
+        if afterOverview || slot.exclusion == .elsewhere {
           // Only the user can take a window to a Space that is not shown.
           to = Home(display: owner.id, space: space)
         } else if home != shown {
@@ -298,6 +311,16 @@ public struct Arrangement: Sendable {
       if tilings[to] == nil { tilings[to] = tilings[home] }
       departed[index].home = to
     }
+  }
+
+  /// Whether a window that is too large for its tile covers more of another display than of its own.
+  /// macOS then counts it on the Space there. It is still where its tile was shown last.
+  private func reaches(_ slot: Slot, onto other: Display) -> Bool {
+    let frame = slot.lastSeen.frame
+    guard let corner = corners[slot.id], nearest(to: frame, of: displays) == other.id else {
+      return false
+    }
+    return abs(corner.x - frame.minX) <= 2 && abs(corner.y - frame.minY) <= 2
   }
 
   /// Where the tiles of a Space that is gone go.

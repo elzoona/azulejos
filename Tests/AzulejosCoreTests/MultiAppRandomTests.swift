@@ -176,6 +176,18 @@ private struct Simulation {
     }
   }
 
+  /// The Space of a fullscreen window goes with it. macOS takes any others there to a desktop.
+  private func leaveFullscreen() {
+    let desktops = displays.flatMap(\.desktops)
+    for process in world.all {
+      for (id, window) in world.apps[process]!.windows {
+        guard let space = window.space, !desktops.contains(space) else { continue }
+        world.apps[process]?.windows[id]?.space =
+          displays.first { $0.id == UInt32(space - 900) }?.space
+      }
+    }
+  }
+
   /// Stop and start again. The host does that only once every window is restored.
   private mutating func restart() throws {
     let canRestore = world.record.sessions.allSatisfy { session in
@@ -385,9 +397,12 @@ private struct Simulation {
     if hasSpaces, world.displays.count == 1 { plug() }
     world.displays = displays
     showEverything()
+    if hasSpaces { leaveFullscreen() }
     var placed: Set<UInt32> = []
-    for index in 0...(hasSpaces ? 1 : 0) {
-      if hasSpaces { world.show(displays[0].desktops[index], displays[1].desktops[index]) }
+    // A tile that reaches onto the other display is seen only while both its own Space and the one
+    // that macOS counts it on are shown.
+    for (first, second) in hasSpaces ? [(0, 1), (1, 0), (0, 0), (1, 1)] : [(0, 0)] {
+      if hasSpaces { world.show(displays[0].desktops[first], displays[1].desktops[second]) }
       var quiet = 0
       for _ in 0..<30 where quiet < 5 {
         try pass(false, all: true)
@@ -408,7 +423,11 @@ private struct Simulation {
     }
     let tiled = placed.union(floating.map(\.lastSeen.id))
     for process in managed where !world.engine.setAside.contains(process) {
-      #expect(Set(world.apps[process]!.order).isSubset(of: tiled), "A window has no tile")
+      // One outside every display is ignored unless it had a tile before.
+      let visible = world.apps[process]!.order.filter { id in
+        displays.contains { $0.area.intersects(world.frame(id)!) }
+      }
+      #expect(Set(visible).isSubset(of: tiled), "A window has no tile")
     }
     let forgotten = world.engine.unrestored
     var left: [Unrestored] = []

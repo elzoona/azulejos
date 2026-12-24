@@ -10,9 +10,13 @@ The [Boina silhouette](../Sources/Azulejos/Gaucho.svg) supplies the 18-point men
 
 Previews read every included app, one after another, on a background worker. The preview skips AX snapshots of excluded apps. The system window list can still contain their metadata. Releasing an app or restoring saved originals can require another AX connection. The host takes its display snapshot on the main actor and converts visible frames to Accessibility coordinates using the primary screen's upper edge. AX objects stay within one synchronous worker operation. [Excluded windows](#excluded-windows) lists which windows are eligible. The adapter dynamically resolves the private `_AXUIElementGetWindow` symbol and fails closed when unavailable.
 
-Process identity combines PID and launch time. The [Ghostty replay](../Tests/Fixtures/ghostty-tab-replacement.json) exercises a physical ID change within one slot. A unique missing slot can transfer to a unique focused candidate at matching geometry when tab matching is enabled. Incomplete observations do not advance retirement. The fourth complete miss retires a missing slot. During automatic tiling a miss counts only when its read starts at least 400 ms after the last counted one ended, so frequent reads cannot shorten this period. An explicit process termination retires its slots immediately. The host takes snapshots on demand or in a serialized loop during automatic tiling.
+Process identity combines PID and launch time. The [Ghostty replay](../Tests/Fixtures/ghostty-tab-replacement.json) exercises a physical ID change within one slot. A unique missing slot can transfer to a unique focused candidate at matching geometry when tab matching is enabled. Incomplete observations do not advance retirement. The fourth complete miss retires a missing slot. During automatic tiling a miss counts only when its read starts at least 400 ms after the last counted one ended, so frequent reads cannot shorten this period. This slow way is for windows that are still on screen, or when the window server does not answer. See [closed windows](#closed-windows) for the usual one. An explicit process termination retires its slots immediately. The host takes snapshots on demand or in a serialized loop during automatic tiling.
 
 A new window that appears exactly on a managed one waits 400 ms, because an app can list both tabs for a moment while it changes them. If the managed window leaves, the new one is its tab. If both stay, it gets its own slot. This also delays a real new window that opens at the same frame.
+
+### Closed windows
+
+A read also asks the window server which windows of the app are on screen, and where. If a missing window is still on screen, the app has only left it out, and it takes four misses. If it is gone or off screen, a second read that starts at least 75 ms after the first one ended confirms it, and its neighbors fill the space. It takes 300 ms if the app has another window off screen at the same corner that is not managed, because that can be a tab about to take its place. The loop repeats the read by itself without waiting for the settle period. See `ClosingTests.swift`.
 
 A window ID that returns within the settle period of the same process launch is treated as the same window. macOS offers nothing to tell a reused ID from a window that was briefly missing. After a confirmed close the ID gets a new slot. A saved original under that ID is kept, because a returning window is far more likely than a reused ID. A different launch never inherits slots.
 
@@ -89,6 +93,7 @@ Frames are whole points and neighbors share exact seams. The sum of tiles and ga
 | A Space is not shown | Its windows keep their slots, tiles and originals and are not written |
 | A window is on another Space of its display | Its tile goes there |
 | A window is on another display after Mission Control was open, or on a Space that is not shown | The user took it there, and its tile follows |
+| A window is too large for its tile, so most of it is on the next display and macOS counts it on the Space there | It stays at home, as long as its corner is where its tile was shown last and its display still has its Space. Taking it to another Space in Mission Control still moves it |
 | A window is on another display in any other case | It is put back, because tiles never change display by themselves |
 | A Space is gone | Its tiles go where macOS put the windows |
 | A display shows a fullscreen window | Nothing is placed, sent, docked or restored there. The other displays go on |
@@ -295,6 +300,7 @@ An event reads only its app. This is safe because no app is written without a re
 | Rest after a pass | 200 ms | Constant events cause at most five passes a second |
 | Rest after a write | 400 ms | Our own writes send events. They cause one confirming pass, and an app that resists its frame is written no faster than by polling |
 | Settling or missing notifications | 400 ms | The settle period depends on it. Without notifications it grows by 250 ms for each such app after the first |
+| A window that is gone from the screen | 75 ms, or 300 ms if a tab can take its place | The second read confirms that it closed. The rests do not delay it |
 | Retry | 400 ms, doubling to 30 s | A hung app costs one timeout for each try |
 | Fallback poll | 2 s, or 250 ms for each app if that is longer | Finds changes whose notification was lost, at a fifth of the previous idle cost |
 | Display settling | 500 ms, at most 2 s | Displays disappear and return in steps |

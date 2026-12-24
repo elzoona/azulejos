@@ -347,6 +347,80 @@ func missionControlCanTakeATileToAnotherDisplay(_ overview: Bool) throws {
   #expect(shown(world, on: 2) == [13])
 }
 
+// MARK: Tiles that reach onto the next display
+
+/// Window 12 has the right half of display 1 and is so wide that most of it is on display 2, where
+/// macOS counts it.
+private func reaching() throws -> World {
+  let world = World()
+  world.displays = [
+    Display(id: 1, area: left, space: 10, desktops: [10, 11]),
+    Display(id: 2, area: right, space: 20, desktops: [20, 21]),
+  ]
+  world.frontmost = one
+  // They fit neither side by side nor above each other.
+  let minimum = CGSize(width: 1300, height: 500)
+  world.layout = .columns
+  world.open(11, in: one, at: place(10)) { $0.minimum = minimum }
+  world.open(12, in: one, at: place(20)) { $0.minimum = minimum }
+  world.open(13, in: one, at: place(1300))
+  try world.settle()
+  #expect(
+    shown(world, on: 1) == [11, 12] && world.window(12)?.space == 20, "\(world.frame(12)!)")
+  return world
+}
+
+@Test(arguments: [[11, 20], [10, 21], [11, 21]] as [[UInt64]])
+func aTileThatReachesOntoTheNextDisplayStaysAtHome(_ spaces: [UInt64]) throws {
+  let world = try reaching()
+  world.show(spaces[0], spaces[1])
+  try world.settle()
+  world.show(10, 20)
+  // While only this window was out of sight, its neighbor had the space.
+  if spaces[0] == 10 { try world.settle() }
+  for _ in 0..<5 {
+    try world.pass()
+    #expect(world.writes.isEmpty, "Coming back changes nothing")
+  }
+  world.check()
+  #expect(shown(world, on: 1) == [11, 12] && shown(world, on: 2) == [13])
+}
+
+/// The user only looks at Mission Control.
+@Test func suchATileStaysAtHomeAfterMissionControl() throws {
+  let world = try reaching()
+  world.overview = true
+  try world.pass()
+  #expect(world.writes.isEmpty)
+  #expect(shown(world, on: 1) == [11, 12] && shown(world, on: 2) == [13])
+}
+
+/// The user leaves it across the border, and no pass runs before the Space changes.
+@Test func aWindowDraggedAcrossTheBorderFollowsTheUser() throws {
+  let world = try reaching()
+  world.apps[one]?.windows[12]?.frame.origin = CGPoint(x: 900, y: 120)
+  world.show(11, 20)
+  try world.settle()
+  #expect(shown(world, on: 2).contains(12))
+}
+
+@Test func suchATileFollowsTheUser() throws {
+  for space in [20, 21] as [UInt64] {
+    let world = try reaching()
+    world.overview = true
+    world.apps[one]?.windows[12]?.space = space
+    world.apps[one]?.windows[12]?.frame.origin = CGPoint(x: 1300, y: 60)
+    // Accessibility has the new frame only of a window that it lists.
+    try world.pass()
+    world.overview = false
+    world.show(10, space)
+    try world.settle()
+    world.check()
+    #expect(shown(world, on: 1) == [11])
+    #expect(shown(world, on: 2).contains(12))
+  }
+}
+
 /// While Spaces slide, Accessibility can list the windows of both.
 @Test func windowsOfAnotherSpaceAreNotTiledHereWhenBothAreListed() throws {
   var tracker = WindowTracker()
