@@ -45,6 +45,7 @@ For each change, add the regression, run the [checks](../AGENTS.md#verification)
   - Partial: [compatibility draft](compatibility.md) maps every feature. The owner settled workspace modes, settings, CLI and hardware in its [decisions](compatibility.md#decisions). Next: place or drop the [features without a roadmap ID](compatibility.md#features-without-a-roadmap-id).
 - [x] P4 — Independently verify website CI after the repository reorganization. The full check failed in `website/scripts/prerender.mjs` when the root `changelog` directory was absent. Confirm the intended source of release history and rerun `scripts/check` with Bun 1.3.14. This does not block Swift development.
   - Evidence: the owner removed root `changelog/`. The release-history page is gone and its old links redirect home. With Bun 1.3.14 on a clean copy without `changelog/`, website install, audit, build and all 20 tests pass. The Swift part of `scripts/check` ran separately. CI has not run on this branch.
+  - The website was removed on 2026-12-23. The owner will have a new one written from scratch, see Q5.
 
 ## 2 · Reliable observation and recovery
 
@@ -107,7 +108,7 @@ Settings design can start after P3.
 - [ ] Q2 — Establish measured budgets for idle CPU, memory, new-window latency and switching on named test hardware. Run a sustained churn and recovery test. Record baselines, thresholds and regressions without private window data.
 - [ ] Q3 — Build a release bundle with stable identity, signing, notarization and verification. Rehearse clean install, upgrade, failed upgrade and rollback on an isolated Mac. Document a manual update path and test signature rejection if adding automatic updates.
 - [ ] Q4 — Run a release candidate through P2, T4, W3, W4 and U4. Publish the qualification record in the repo with known limitations. Block release on data exposure, lost recovery, stranded windows or unexplained writes. Resolve every required P3 row and run `scripts/check`.
-- [ ] Q5 — Prepare Swift install, configuration, controls, privacy, troubleshooting and recovery guides. Verify all links and commands against the candidate. Coordinate website, release notes and downloads at approved release time. Preserve access to Rust recovery instructions.
+- [ ] Q5 — Prepare Swift install, configuration, controls, privacy, troubleshooting and recovery guides. Verify all links and commands against the candidate. Coordinate the new website, written from scratch, with release notes and downloads at approved release time. Preserve access to Rust recovery instructions.
 - [ ] Q6 — After release approval, publish verified artifacts and checksums, smoke-test the downloaded build and verify rollback instructions. Track incoming regressions with synthetic reproductions and rerun affected release checks for patches.
 
 ## Deferred candidates

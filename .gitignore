@@ -2,10 +2,6 @@
 .build/
 DerivedData/
 *.xcuserstate
-/website/dist/
-/website/worker.ts
-/website/node_modules/
-/website/*.tsbuildinfo
 .release.env
 *.p12
 *.provisionprofile

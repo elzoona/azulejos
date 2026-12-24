@@ -23,7 +23,7 @@ Build the macOS window manager in Swift 6 at the repository root. Target macOS 1
 | `Tests/SpacegauchoCoreTests/`, `Tests/Fixtures/` | Swift Testing scenarios, fakes and synthetic replays |
 | `Tools/TestWindows.swift`, `scripts/build-preview` | Disposable test app and local preview bundles |
 
-The Rust fork of Spaceman is kept as a reference outside this repository, in `~/git/spaceman` on the owner's Mac and [on GitHub](https://github.com/elzoona/spacegaucho/tree/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust) at a commit that still has it. Use its reported regressions in `src/app/tests/reported/` to understand edge cases. Translate inputs and expected outcomes into independent Swift tests. Do not change the reference unless asked. For Rust changes, read `~/git/spaceman/AGENTS.md` and run `scripts/check` there. Builds here must never install or restart that app. The website describes the Rust release until cutover.
+The Rust fork of Spaceman is kept as a reference outside this repository, in `~/git/spaceman` on the owner's Mac and [on GitHub](https://github.com/elzoona/spacegaucho/tree/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust) at a commit that still has it. Use its reported regressions in `src/app/tests/reported/` to understand edge cases. Translate inputs and expected outcomes into independent Swift tests. Do not change the reference unless asked. For Rust changes, read `~/git/spaceman/AGENTS.md` and run `scripts/check` there. Builds here must never install or restart that app.
 
 ## Window safety
 
@@ -40,8 +40,7 @@ Run from the root on macOS with Swift 6 Command Line Tools.
 | --- | --- |
 | `scripts/test --filter ghosttyReplayPreservesSlot` | Example focused regression |
 | `scripts/test` | Swift suite with the Command Line Tools macro workaround |
-| `scripts/check --no-web` | Strict formatting, build, Swift tests and staged/unstaged whitespace checks |
-| `scripts/check` | Before merge, also runs website dependency install, audit, build and tests with Bun |
+| `scripts/check` | Before merge. Strict formatting, build, Swift tests and staged/unstaged whitespace checks |
 | `scripts/build-preview` | Builds locally signed bundles in `.build/preview` without installing them |
 
 Report local checks in the PR. A passing unit suite does not establish live AX behavior. For [live testing](README.md#test-real-windows), use isolated state and disposable windows only. First confirm other managers are disabled and parked windows restored. Restore and verify originals before closing test windows. Never run the gauntlet or disable Dock shortcuts on an active desk Mac.

@@ -1,20 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-case "${1:-}" in
-  ""|--no-web) ;;
-  *) echo "usage: scripts/check [--no-web]" >&2; exit 2 ;;
-esac
 scripts/test-preview-signing
 swift format lint --strict -r Sources Tests
 swift build
 scripts/test
 git diff --check
 git diff --cached --check
-if [[ "${1:-}" != --no-web ]]; then
-  cd website
-  bun install --frozen-lockfile
-  bun audit
-  bun run build
-  bun test
-fi

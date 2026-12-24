@@ -1,8 +1,7 @@
 {
   "worktree": {
     "setup": [
-      "if command -v swift >/dev/null 2>&1; then swift package resolve; fi",
-      "if command -v bun >/dev/null 2>&1; then cd website && bun install --frozen-lockfile; else echo 'Skipping website dependencies because Bun is missing from PATH'; fi"
+      "if command -v swift >/dev/null 2>&1; then swift package resolve; fi"
     ]
   },
   "metadataGeneration": {

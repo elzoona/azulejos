@@ -1,4 +1,4 @@
 base = "dev"
 check = "scripts/check"
-deps = ["website/node_modules"]
-lockfiles = ["website/bun.lock"]
+deps = []
+lockfiles = []

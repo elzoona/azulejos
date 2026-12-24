@@ -156,7 +156,7 @@ The preview has no user CLI, socket or URL scheme. Its `--check-accessibility` a
 | `hud` | Draws live state in the terminal | Proposed drop | None | `status` can serve scripts |
 | `snapshot`, `retile`, `watch`, `watch-window`, `run` and `replay` | Developer probes, some with `--apply` | Proposed drop | None | Swift replays fixtures in tests. `ghosttyReplayPreservesSlot`. `--apply` would bypass the app's consent. |
 | `spacegaucho://` links | Open a Settings pane, feature or Lab and change nothing | Deferred | U3 | |
-| Web links | `https://anoma.ly/spacegaucho/…` redirects to the app | Unassigned | None | Depends on who runs that domain and on the website cutover in Q5 |
+| Web links | `https://anoma.ly/spacegaucho/…` redirects to the app | Unassigned | None | Depends on who runs that domain and on the new website in Q5 |
 
 ## Labs
 
