@@ -4,7 +4,7 @@ How the preview grows from tiling every app to a complete manager. [Architecture
 
 **What matters most.** It has to work, stay simple and be good with several displays. When a feature needs complicated code or a hack, leave it to macOS and document the limit until there is a better way.
 
-The Rust app is the source for macOS behavior. Read the code and its [reported cases](../reference/rust/src/app/tests/reported/) before writing the Swift version of a rule. Issue numbers such as #410 refer to its comments. Carry over the reason for a rule, not its code.
+The Rust app is the source for macOS behavior. It is kept outside this repository in `~/git/spaceman`. Read the code and its [reported cases](https://github.com/elzoona/spacegaucho/tree/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust/src/app/tests/reported) before writing the Swift version of a rule. Issue numbers such as #410 refer to its comments. Carry over the reason for a rule, not its code.
 
 ## Order of work
 

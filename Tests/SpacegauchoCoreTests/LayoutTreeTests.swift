@@ -4,7 +4,7 @@ import Testing
 
 @testable import SpacegauchoCore
 
-// Issue numbers refer to the reported cases in reference/rust. Expected frames are independent.
+// Issue numbers refer to the reported cases of the Rust app. Expected frames are independent.
 
 private func rect(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
   CGRect(x: x, y: y, width: width, height: height)

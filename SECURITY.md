@@ -19,4 +19,4 @@ No response-time guarantee applies while the project remains experimental.
 
 ## Scope
 
-The Swift preview uses Accessibility to inspect and reposition selected windows. It resolves the private _AXUIElementGetWindow symbol for window identity. The [recovery journal](docs/architecture.md) contains process and window identifiers and frames. Do not include it in public reports. The Swift app has no updater, telemetry or control socket. For the installed application see the [Rust security policy](reference/rust/SECURITY.md).
+The Swift preview uses Accessibility to inspect and reposition selected windows. It resolves the private _AXUIElementGetWindow symbol for window identity. The [recovery journal](docs/architecture.md) contains process and window identifiers and frames. Do not include it in public reports. The Swift app has no updater, telemetry or control socket. For the earlier Rust application see its [security policy](https://github.com/elzoona/spacegaucho/blob/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust/SECURITY.md).

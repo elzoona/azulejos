@@ -1,6 +1,6 @@
 # Working on Spacegaucho
 
-Build the macOS window manager in Swift 6 at the repository root. Target macOS 14 or later. The Swift preview and the installed Rust/Rune app have separate builds, identities and recovery state. Keep the Swift package independent of Cargo, Rune and the reference tree.
+Build the macOS window manager in Swift 6 at the repository root. Target macOS 14 or later. The Swift preview and the installed Rust/Rune app have separate builds, identities and recovery state. Keep the Swift package independent of Cargo, Rune and the Rust app.
 
 ## Start here
 
@@ -23,7 +23,7 @@ Build the macOS window manager in Swift 6 at the repository root. Target macOS 1
 | `Tests/SpacegauchoCoreTests/`, `Tests/Fixtures/` | Swift Testing scenarios, fakes and synthetic replays |
 | `Tools/TestWindows.swift`, `scripts/build-preview` | Disposable test app and local preview bundles |
 
-Use [reported Rust regressions](reference/rust/src/app/tests/reported/) to understand edge cases. Translate inputs and expected outcomes into independent Swift tests. Preserve reference behavior and builds unless explicitly changing them. For Rust changes, read [its guide](reference/rust/AGENTS.md) and run `scripts/check` from `reference/rust`. Root builds must never install or restart that app. The website describes the Rust release until cutover.
+The Rust fork of Spaceman is kept as a reference outside this repository, in `~/git/spaceman` on the owner's Mac and [on GitHub](https://github.com/elzoona/spacegaucho/tree/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust) at a commit that still has it. Use its reported regressions in `src/app/tests/reported/` to understand edge cases. Translate inputs and expected outcomes into independent Swift tests. Do not change the reference unless asked. For Rust changes, read `~/git/spaceman/AGENTS.md` and run `scripts/check` there. Builds here must never install or restart that app. The website describes the Rust release until cutover.
 
 ## Window safety
 
