@@ -109,11 +109,11 @@ Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so
 
 A float leaves the layout and stays where you put it, at any size. It belongs to the display its center is on. If that display is disconnected, the float moves to another one and returns later. Otherwise only sending it to another display moves it. macOS has no public way to keep another app's window above all others, so a float can be covered. Floats last until you stop.
 
-Drag a float to an edge of any display to snap it there. The sides and the bottom give it that half, the corners a quarter and the top the whole display. It stays a float and the tiles do not change. Drag it away and it gets its size back.
+Drag a float to an edge of any display to snap it there. The sides and the bottom give it that half, the corners a quarter and the top the whole display. It stays a float and the tiles do not change. Drag it away and it gets its size back. An outline shows the result while you drag, and there is none where the float stays as you drop it.
 
 ### Pointer
 
-Drag the edge of a tile to resize the split. Drop a tile in the middle of another one to swap them, or near one of its sides to put it there. Drop it on another display to move it there. The center of the dragged window decides there, not the pointer. Any other move snaps back when you release the button. There is no preview while you drag. On macOS 15 and later, turn off tiling by dragging to a screen edge in System Settings under **Desktop & Dock**, or macOS also moves the window. It has one switch for all windows, so it cannot be on for floats only. Turn off dragging windows to the top of the screen to enter Mission Control there too.
+Drag the edge of a tile to resize the split. Drop a tile in the middle of another one to swap them, or near one of its sides to put it there. Drop it on another display to move it there. The center of the dragged window decides there, not the pointer. Any other move snaps back when you release the button. An outline shows where the window will go when you release the button. On macOS 15 and later, turn off tiling by dragging to a screen edge in System Settings under **Desktop & Dock**, or macOS also moves the window. It has one switch for all windows, so it cannot be on for floats only. Turn off dragging windows to the top of the screen to enter Mission Control there too.
 
 You can also take a tile to an edge of any display, and there the pointer decides:
 

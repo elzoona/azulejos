@@ -115,7 +115,7 @@ Floats last for the session. A float keeps its first original, and stopping rest
 
 ### Pointer
 
-[Gesture](../Sources/SpacegauchoCore/Gesture.swift) compares where a window was left with where it is now. There is no event tap, so no permission beyond Accessibility is needed. A change counts as the user's only if a mouse button was seen down within the last second and after our last write of that window. Otherwise it is the app's own correction, or macOS, and the rules under [refused sizes](#refused-sizes) apply. The host samples the button on every event, and a dragged window sends events all the time.
+[Gesture](../Sources/SpacegauchoCore/Gesture.swift) compares where a window was left with where it is now. There is no event tap, so no permission beyond Accessibility is needed. A change counts as the user's only if a mouse button was seen down within the last second and after our last write of that window. Otherwise it is the app's own correction, or macOS, and the rules under [refused sizes](#refused-sizes) apply. The host samples the button on every event and then every 20 ms until it is released.
 
 | Change | Result |
 | --- | --- |
@@ -123,7 +123,9 @@ Floats last for the session. A float keeps its first original, and stopping rest
 | The size changed by 6 points | A resize. The moved edges are applied to the tile, so what the app rounded away does not count |
 | Less | The window snaps back |
 
-After a move the center of the window decides. In the outer quarter of another tile the tile docks to that side, and in the middle the two swap. On another display it moves there. If the pointer was at an edge of a display when the button was last seen down, that decides instead: a side or the bottom docks the tile there across the whole display, and the top turns Fullscreen Layout on. The edges are those of the whole display, and the menu bar counts as the top. The gesture keeps the pointer, so a snap survives a discarded pass. The host samples it with the button, so a tile thrown at an edge and released within about 100 ms can miss it. In Fullscreen Layout only an edge or another display counts (#392). If several windows changed, the focused one was dragged. There is no preview during a drag.
+After a move the center of the window decides. In the outer quarter of another tile the tile docks to that side, and in the middle the two swap. On another display it moves there. If the pointer was at an edge of a display when the button was last seen down, that decides instead: a side or the bottom docks the tile there across the whole display, and the top turns Fullscreen Layout on. The edges are those of the whole display, and the menu bar counts as the top. The gesture keeps the pointer, so a snap survives a discarded pass. The host samples it with the button, so a tile thrown at an edge and released within about 20 ms can miss it. In Fullscreen Layout only an edge or another display counts (#392). If several windows changed, the focused one was dragged.
+
+While a window is dragged, an [outline](../Sources/Spacegaucho/LandingOutline.swift) shows where it will go. `Automatic.landing` carries out the drop on a copy of the session, with the code of a real one, so the two cannot differ. It takes the frames from the window server, because apps are not read during a drag. The moved window that is furthest in front counts. There is no outline for a resize, for a float that stays where it is dropped, during a Space change, in Mission Control, or after a display showed another Space, until the next pass. An app that refuses the size can still end up larger than the outline.
 
 ## Commands
 

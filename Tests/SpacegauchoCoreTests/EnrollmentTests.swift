@@ -26,6 +26,9 @@ private final class Session {
   var held = false
   var pointer = CGPoint(x: 600, y: 400)
   var interrupted = false
+  var transition: Spaces.Transition?
+  /// What the outline was told to show, in order.
+  var landings: [CGRect?] = []
 
   init() throws {
     displays = world.displays
@@ -51,7 +54,12 @@ private final class Session {
     activate: { [unowned self] in activated.append($0) },
     screens: { [unowned self] in displays }, time: time, sources: sources,
     held: { [unowned self] in held }, pointer: { [unowned self] in pointer },
-    locked: { [unowned self] in locked }, transition: { _ in nil },
+    windows: { [world] in
+      world.all.flatMap { process in
+        world.apps[process]!.windows.map { WindowSample(id: $0.key, frame: $0.value.frame) }
+      }
+    }, showLanding: { [unowned self] in landings.append($0) },
+    locked: { [unowned self] in locked }, transition: { [unowned self] _ in transition },
     presence: { [unowned self] process in
       running.contains { $0.process == process } ? .running : .exited
     })
@@ -460,6 +468,68 @@ func theLastPointerWithTheButtonDownDecidesASnap() async throws {
   let frame = try #require(session.world.frame(11))
   #expect(frame.minX >= area.midX && frame.height > area.height * 0.9)
   await session.stop()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func theOutlineFollowsADragAndShowsWhatTheReleaseDoes() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  let area = session.displays[0].area
+  let tile = try #require(session.world.frame(11))
+  session.held = true
+  // A click alone shows nothing.
+  session.sources.receive?(.app(mailApp.process))
+  session.time.advance(by: ms(100))
+  #expect(session.landings.isEmpty)
+  session.world.apps[mailApp.process]?.windows[11]?.frame.origin.x += 30
+  session.time.advance(by: ms(20))
+  #expect(session.landings == [tile])
+  // Only the pointer moves, so no event arrives. The window is still in the way of the menu bar.
+  session.pointer = CGPoint(x: area.maxX - 1, y: area.midY)
+  let reads = session.world.reads.count
+  session.time.advance(by: .seconds(3))
+  #expect(session.landings.count == 2, "The same place is shown once")
+  #expect(session.world.reads.count == reads, "No app is asked during a drag")
+  let landing = try #require(session.landings.last ?? nil)
+  session.held = false
+  session.time.advance(by: ms(20))
+  #expect(session.landings == [tile, landing, nil])
+  await session.advance(.seconds(1))
+  #expect(session.world.frame(11) == landing)
+  #expect(session.landings.count == 3)
+  await session.stop()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func theOutlineIsGoneInMissionControlAndAfterAStop() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  session.held = true
+  session.world.apps[mailApp.process]?.windows[11]?.frame.origin.x += 30
+  session.sources.receive?(.app(mailApp.process))
+  session.time.advance(by: ms(20))
+  session.transition = .overview
+  session.time.advance(by: ms(20))
+  #expect(session.landings.count == 2 && session.landings.last == .some(nil))
+  session.transition = nil
+  session.time.advance(by: ms(20))
+  #expect(session.landings.count == 3 && session.landings.last != .some(nil))
+  await session.stop()
+  #expect(session.landings.count == 4 && session.landings.last == .some(nil))
+  session.time.advance(by: .seconds(1))
+  #expect(session.landings.count == 4)
+}
+
+@MainActor
+@Test func theOutlineTakesNoClicksOrFocus() {
+  let panel = LandingOutline().panel
+  #expect(panel.ignoresMouseEvents && !panel.canBecomeKey && !panel.canBecomeMain)
+  #expect(!panel.hidesOnDeactivate && !panel.canHide)
+  #expect(panel.level > .normal && !panel.isOpaque)
 }
 
 @MainActor

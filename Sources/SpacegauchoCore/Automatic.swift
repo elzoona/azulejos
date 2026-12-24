@@ -376,6 +376,29 @@ extension Automatic {
     }
   }
 
+  /// Where the window that the user drags would go if the button were released now, or nil if it
+  /// would stay where it is. `windows` are those on screen, front to back. The answer comes from
+  /// carrying out the drop on a copy, so it cannot differ from what a pass does.
+  public func landing(
+    of windows: [WindowSample], pointer: CGPoint, displays: [Display]
+  ) -> CGRect? {
+    // While a display shows another Space than in the latest pass, its tiles are not known.
+    guard displays == self.displays else { return nil }
+    // A window is in front while it is dragged. Others that moved did so on their own.
+    let gesture = windows.lazy.compactMap { window -> Gesture? in
+      guard let slot = tracker.slots.first(where: { $0.binding?.id == window.id }),
+        let place = places[slot.id]
+      else { return nil }
+      return Gesture(slot: slot.id, from: place, to: window.frame, pointer: pointer)
+    }.first
+    guard let gesture, gesture.kind == .moved else { return nil }
+    var next = self
+    next.arrangement.moveFloat(gesture.slot, to: gesture.after)
+    next.apply(gesture)
+    let targets = next.plan + next.arrangement.strays(next.tracker.slots)
+    return targets.first { $0.slot == gesture.slot }?.target
+  }
+
   /// Rethrow what no process can be managed after. Anything else concerns one process.
   private static func check(_ error: any Error, _ lease: PassLease) throws {
     if error is Superseded || error is JournalError { throw error }

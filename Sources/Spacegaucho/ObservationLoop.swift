@@ -74,6 +74,8 @@ final class ObservationLoop {
     case failure(any Error)
     /// Window notifications of an app are unavailable, so it is only polled.
     case polling(ProcessIdentity)
+    /// Where the window that is dragged now would go, or nil once there is nothing to show.
+    case landing(CGRect?)
     /// Sent once, when no pass is running.
     case ended(End)
   }
@@ -92,6 +94,8 @@ final class ObservationLoop {
   private let screens: @MainActor () -> [Display]
   private let held: @MainActor () -> Bool
   private let pointer: @MainActor () -> CGPoint
+  /// The windows on screen, front to back.
+  private let windows: @MainActor () -> [WindowSample]
   /// Whether windows can be read reliably now. Events only make the answer arrive sooner.
   private let locked: @MainActor () -> Bool
   /// Whether a Space slides or Mission Control is open. Windows are neither read nor written then.
@@ -114,6 +118,12 @@ final class ObservationLoop {
   private var heldAt: Duration?
   /// Where the pointer was then.
   private var heldPointer: CGPoint?
+  /// How often to look while a mouse button is down. A window sends no events while only the pointer
+  /// moves, as at the menu bar, where the window stops.
+  static let dragStep = Duration.milliseconds(20)
+  private var cancelDrag: (@MainActor () -> Void)?
+  /// As it was reported last.
+  private var landing: CGRect?
   /// Mission Control was open since the last pass that counts.
   private var overview = false
   private var inTransition = false
@@ -126,6 +136,7 @@ final class ObservationLoop {
     worker: SerialWorker, time: any LoopTime, sources: any ObservationSources,
     screens: @escaping @MainActor () -> [Display], held: @escaping @MainActor () -> Bool,
     pointer: @escaping @MainActor () -> CGPoint,
+    windows: @escaping @MainActor () -> [WindowSample],
     locked: @escaping @MainActor () -> Bool,
     transition: @escaping @MainActor ([Display]) -> Spaces.Transition?,
     presence: @escaping @MainActor (ProcessIdentity) -> Presence,
@@ -141,6 +152,7 @@ final class ObservationLoop {
     self.screens = screens
     self.held = held
     self.pointer = pointer
+    self.windows = windows
     self.locked = locked
     self.transition = transition
     self.presence = presence
@@ -193,8 +205,34 @@ final class ObservationLoop {
 
   private func isHeld(at now: Duration) -> Bool {
     let isHeld = held()
-    if isHeld { (heldAt, heldPointer) = (now, pointer()) }
-    return isHeld
+    guard isHeld else { return false }
+    (heldAt, heldPointer) = (now, pointer())
+    if cancelDrag == nil {
+      cancelDrag = time.wake(at: now + Self.dragStep) { [weak self] in self?.followDrag() }
+    }
+    return true
+  }
+
+  /// Runs until the button is released. No pass starts in that time.
+  private func followDrag() {
+    cancelDrag = nil
+    guard isHeld(at: time.now), let heldPointer else { return endDrag() }
+    let displays = screens()
+    show(
+      transition(displays) == nil
+        ? engine.landing(of: windows(), pointer: heldPointer, displays: displays) : nil)
+  }
+
+  private func endDrag() {
+    cancelDrag?()
+    cancelDrag = nil
+    show(nil)
+  }
+
+  private func show(_ landing: CGRect?) {
+    guard landing != self.landing else { return }
+    self.landing = landing
+    report(.landing(landing))
   }
 
   private func wait(until due: Duration) {
@@ -341,6 +379,7 @@ final class ObservationLoop {
     guard !ended else { return }
     ended = true
     cancelTimer?()
+    endDrag()
     sources.stop()
     report(.ended(reason))
   }

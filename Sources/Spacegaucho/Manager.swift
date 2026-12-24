@@ -59,6 +59,8 @@ final class Manager: ObservableObject {
   private let sources: any ObservationSources
   private let held: @MainActor () -> Bool
   private let pointer: @MainActor () -> CGPoint
+  private let windows: @MainActor () -> [WindowSample]
+  private let showLanding: @MainActor (CGRect?) -> Void
   private let locked: @MainActor () -> Bool
   private let transition: @MainActor ([Display]) -> Spaces.Transition?
   private let presence: @MainActor (ProcessIdentity) -> Presence
@@ -99,6 +101,8 @@ final class Manager: ObservableObject {
     sources: any ObservationSources = SystemSources(),
     held: @escaping @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 },
     pointer: @escaping @MainActor () -> CGPoint = { Desktop.pointer() },
+    windows: @escaping @MainActor () -> [WindowSample] = { Desktop.windows() },
+    showLanding: @escaping @MainActor (CGRect?) -> Void = { LandingOutline.shared.show($0) },
     locked: @escaping @MainActor () -> Bool = { SessionState.locked() },
     transition: @escaping @MainActor ([Display]) -> Spaces.Transition? = { Spaces.transition($0) },
     presence: @escaping @MainActor (ProcessIdentity) -> Presence = { Presence($0) }
@@ -113,6 +117,8 @@ final class Manager: ObservableObject {
     self.sources = sources
     self.held = held
     self.pointer = pointer
+    self.windows = windows
+    self.showLanding = showLanding
     self.locked = locked
     self.transition = transition
     self.presence = presence
@@ -616,7 +622,8 @@ extension Manager {
     loop = ObservationLoop(
       engine: session, settings: arranged, journal: journal, connect: connect, worker: worker,
       time: time,
-      sources: sources, screens: screens, held: held, pointer: pointer, locked: locked,
+      sources: sources, screens: screens, held: held, pointer: pointer, windows: windows,
+      locked: locked,
       transition: transition,
       presence: presence,
       request: { [weak self] in
@@ -642,6 +649,7 @@ extension Manager {
     case .polling(let process):
       activity.record(
         "Some window notifications of \(name(process)) are unavailable. Checking it more often.")
+    case .landing(let frame): showLanding(frame)
     case .ended(let end): endAutomatic(end)
     }
   }

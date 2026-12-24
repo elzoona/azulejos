@@ -78,7 +78,28 @@ enum Desktop {
     }
   }
 
-  /// In the same coordinates.
+  /// The normal windows on screen, front to back, in the same coordinates. The window server keeps
+  /// these frames up to date during a drag, and no app is asked for them. Needs no permission.
+  static func windows() -> [WindowSample] {
+    let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+    let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[CFString: Any]] ?? []
+    return list.compactMap { window in
+      guard (window[kCGWindowLayer] as? NSNumber)?.intValue == 0,
+        let id = (window[kCGWindowNumber] as? NSNumber)?.uint32Value,
+        let bounds = window[kCGWindowBounds] as? NSDictionary,
+        let frame = CGRect(dictionaryRepresentation: bounds)
+      else { return nil }
+      return WindowSample(id: id, frame: frame)
+    }
+  }
+
+  /// The other way around, for a window of this app.
+  static func appKitFrame(_ frame: CGRect) -> CGRect {
+    let top = NSScreen.screens.first?.frame.maxY ?? 0
+    return CGRect(x: frame.minX, y: top - frame.maxY, width: frame.width, height: frame.height)
+  }
+
+  /// In the same coordinates as `screens`.
   static func pointer() -> CGPoint {
     let point = NSEvent.mouseLocation
     return CGPoint(x: point.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - point.y)

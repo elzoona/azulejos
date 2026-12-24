@@ -334,7 +334,9 @@ struct AutomaticSession {
           ? [AppEntry(process: fakeApp, name: "Fake App", bundle: "test.fake")] : []
       },
       frontmost: { fakeApp }, activate: { desktop.activated.append($0) },
-      screens: { desktop.read() }, time: time, sources: sources, held: { desktop.held },
+      screens: { desktop.read() }, time: time, sources: sources,
+      held: { desktop.held },
+      windows: { [] }, showLanding: { _ in },
       locked: { desktop.locked }, transition: { _ in desktop.transition },
       presence: { _ in desktop.presence })
     manager.layout = .columns

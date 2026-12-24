@@ -761,6 +761,97 @@ func aFloatTakenToAnEdgeIsSnappedThere(_ pointer: CGPoint, _ target: CGRect) thr
   #expect(world.frame(11) == CGRect(x: 600, y: 0, width: 600, height: 800))
 }
 
+/// Where the window would go if the button were released now.
+private func landing(_ world: World, dragging id: UInt32) -> CGRect? {
+  let ids = world.apps.values.flatMap(\.order).sorted { $0 == id && $1 != id }
+  return world.engine.landing(
+    of: ids.map { WindowSample(id: $0, frame: world.frame($0)!) }, pointer: world.pointer ?? .zero,
+    displays: world.displays)
+}
+
+/// Tiles and floats are dropped anywhere, among others at edges and in Fullscreen Layout.
+@Test(arguments: 1...40 as ClosedRange<UInt64>)
+func theLandingIsWhereTheWindowGoes(_ seed: UInt64) throws {
+  var dice = Dice(state: seed)
+  let world = try desk()
+  world.gap = 10
+  try focus(22, world)
+  try world.pass(commands: [.float])
+  try world.settle()
+  for step in 1...25 {
+    if step % 5 == 0 {
+      try focus([11, 12, 21, 22].randomElement(using: &dice)!, world)
+      try world.pass(
+        commands: [
+          [.float, .fullscreen, .turn, .layout(.columns), .layout(.dwindle)]
+            .randomElement(using: &dice)!
+        ])
+      try world.settle()
+    }
+    let id = [11, 12, 21, 22].randomElement(using: &dice)! as UInt32
+    let bounds = world.displays.randomElement(using: &dice)!.bounds
+    func along(_ start: CGFloat, _ end: CGFloat) -> CGFloat {
+      [start, end - 1, CGFloat(Int.random(in: Int(start)..<Int(end), using: &dice))]
+        .randomElement(using: &dice)!
+    }
+    let pointer = CGPoint(x: along(bounds.minX, bounds.maxX), y: along(bounds.minY, bounds.maxY))
+    let before = try #require(world.frame(id))
+    let frame = CGRect(
+      x: (pointer.x - before.width / 2).rounded(), y: pointer.y, width: before.width,
+      height: before.height)
+    world.pointer = pointer
+    for process in world.all where world.apps[process]?.windows[id] != nil {
+      world.apps[process]?.windows[id]?.frame = frame
+    }
+    let landing = landing(world, dragging: id)
+    try drag(id, world, to: frame, pointer: pointer)
+    #expect(world.frame(id) == landing ?? frame, "Step \(step), window \(id) to \(frame)")
+    let slot = try slot(id, world)
+    #expect(landing != nil || world.engine.arrangement.floats[slot] != nil)
+  }
+}
+
+@Test func onlyAMovedWindowHasALanding() throws {
+  let world = try desk()
+  world.pointer = CGPoint(x: 1199, y: 400)
+  let tile = try #require(world.frame(11))
+  func taken(to frame: CGRect) -> CGRect? {
+    world.apps[one]?.windows[11]?.frame = frame
+    return landing(world, dragging: 11)
+  }
+  #expect(taken(to: tile) == nil)
+  #expect(taken(to: tile.offsetBy(dx: 5, dy: 0)) == nil, "An unsteady click")
+  #expect(taken(to: CGRect(origin: tile.origin, size: CGSize(width: 500, height: 800))) == nil)
+  let half = CGRect(x: 600, y: 0, width: 600, height: 800)
+  #expect(taken(to: tile.offsetBy(dx: 90, dy: 40)) == half)
+  // Another window moved on its own. The one in front is dragged.
+  world.apps[one]?.windows[12]?.frame.origin.x += 50
+  world.pointer = CGPoint(x: 300, y: 300)
+  #expect(landing(world, dragging: 11) == tile)
+  #expect(landing(world, dragging: 12) == CGRect(x: 400, y: 0, width: 400, height: 800))
+  // The displays changed, or one shows another Space, and no pass has seen that yet.
+  let displays = world.displays
+  world.show(5, 0)
+  #expect(landing(world, dragging: 11) == nil)
+  world.displays = [displays[0]]
+  #expect(landing(world, dragging: 11) == nil)
+}
+
+/// Its app refused to be moved to the other display. Then the user takes the window elsewhere.
+@Test func aFloatThatIsDraggedForgetsWhereItWasSent() throws {
+  let world = try floating()
+  world.apps[one]?.stuck = [11]
+  try world.pass(commands: [.sendNext])
+  #expect(world.engine.arrangement.floats.values.contains { $0.pending != nil })
+  world.apps[one]?.stuck = []
+  world.pointer = CGPoint(x: 500, y: 310)
+  let frame = CGRect(x: 300, y: 300, width: 500, height: 300)
+  world.apps[one]?.windows[11]?.frame = frame
+  #expect(landing(world, dragging: 11) == nil)
+  try drag(11, world, to: frame, pointer: world.pointer)
+  #expect(world.frame(11) == frame)
+}
+
 @Test func gesturesAreReadFromTheEdgesThatMoved() throws {
   let start = CGRect(x: 100, y: 100, width: 400, height: 300)
   func read(_ frame: CGRect) -> Gesture.Kind? { Gesture(slot: 1, from: start, to: frame)?.kind }
