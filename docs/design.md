@@ -18,7 +18,7 @@ Every write to a window goes through a [move batch](architecture.md#move-batches
 
 Arrows act on windows and letters move focus. The window keys come from Rectangle's recommended set, so an action keeps its keys. Commands that Rectangle does not have use ⌃⌥⌘. The [README](../README.md#shortcuts) lists all of them, and all can be changed.
 
-The owner chose this on 2026-12-23 after comparing the defaults of others, read from their sources that day. GNOME is GNOME Shell without extensions. ⊞ is the Super key, and Alt is written as ⌥.
+Chosen on 2026-12-23 after comparing the defaults of others, read from their sources that day. GNOME is GNOME Shell without extensions. ⊞ is the Super key, and Alt is written as ⌥.
 
 | Action | Rectangle, recommended | GNOME | Tiling managers | Here |
 | --- | --- | --- | --- | --- |
@@ -32,37 +32,37 @@ The owner chose this on 2026-12-23 after comparing the defaults of others, read 
 
 - **⌃⌥⇧ with arrows is not used for focus.** Rectangle makes a window full height with ⌃⌥⇧↑, its older set also resizes with ⌃⌥⇧← and ⌃⌥⇧→, GNOME moves windows between workspaces with them, and macOS tiles windows with the same keys and Globe.
 - **⌃⌥ arrows switch workspaces in GNOME** and move windows here. Rectangle's meaning wins, because this runs on a Mac.
-- **⌃⌥HJKL without ⌘ is not used.** The owner has ⌃⌥H in the clipboard manager Maccy, and Rectangle moves windows to the lower corners with ⌃⌥J and ⌃⌥K.
+- **⌃⌥HJKL without ⌘ is not used.** The clipboard manager Maccy can use ⌃⌥H, and Rectangle moves windows to the lower corners with ⌃⌥J and ⌃⌥K.
 - **⌥HJKL without ⌃** types characters on many keyboards, also on the American one.
-- **Focusing the next or previous window** has no default. The owner uses ⌥Tab for that.
+- **Focusing the next or previous window** has no default. ⌥Tab is left free for other apps that do this.
 
 A new default must keep to arrows for windows and letters for focus, and avoid Rectangle's other ⌃⌥ letters and the shortcuts of macOS.
 
 ## Floats
 
-A float is a window that is excluded from the layout. There is one such state. Pinned windows were removed on 2026-12-23. The owner found that the name suggests a window fixed in place, and the only difference was that commands ignored it.
+A float is a window that is excluded from the layout. There is one such state. Pinned windows were removed on 2026-12-23. The name suggests a window fixed in place, and the only difference was that commands ignored it.
 
 Floats snap to edges like windows do in macOS and Rectangle. This is our own snapping. The one of macOS has a single switch for all windows, so with it on, macOS would also move the tiles.
 
 ## Empty places
 
-On 2026-12-24 the owner asked for halves and quarters also when nothing else is on the display. The tree then keeps the rest empty and the next window goes there. The alternative was to turn such a tile into a float, but then the next window would cover it.
+Since 2026-12-24 a tile can also have a half or a quarter when nothing else is on the display. The tree then keeps the rest empty and the next window goes there. The alternative was to turn such a tile into a float, but then the next window would cover it.
 
-The top edge gives the upper half, like every other edge gives its half. The owner suggested the middle as the anchor. It is the middle third of the top edge that fills the display, because the middle of the display itself already means swapping with the tile there.
+The top edge gives the upper half, like every other edge gives its half. The middle was suggested as the anchor. It is the middle third of the top edge that fills the display, because the middle of the display itself already means swapping with the tile there.
 
 ## Layouts
 
-Each display has its own layout, as the owner asked on 2026-12-23. Its Spaces share it, so there is one choice per display and nothing to set up for a new Space. A display without a choice follows the default. The layout shortcut targets the display with focus. The gap applies to every display.
+Each display has its own layout, decided on 2026-12-23. Its Spaces share it, so there is one choice per display and nothing to set up for a new Space. A display without a choice follows the default. The layout shortcut targets the display with focus. The gap applies to every display.
 
 ## Workspaces
 
 Each display has one fixed workspace. A window never changes display on its own. It moves only when the user moves it, or while its display is disconnected, and then it returns. Opening or closing a window rearranges only the display it is on.
 
-A new window opens on the display with focus. The owner asked for this on 2026-12-24, because iTerm2 often chose another display. It holds for every app, so that there is one rule. An app that remembers its display then opens where the user is. See [new windows](architecture.md#new-windows).
+A new window opens on the display with focus. Decided on 2026-12-24, because iTerm2 often chose another display. It holds for every app, so that there is one rule. An app that remembers its display then opens where the user is. See [new windows](architecture.md#new-windows).
 
 Directional focus, tile moves and window cycling can cross displays.
 
-Shared workspaces that span all displays, like virtual desktops in GNOME, are macOS Spaces with "Displays have separate Spaces" turned off. The owner chose this on 2026-12-23 to keep the manager simple. Azulejos has no workspace mode of its own, hides nothing and needs no parking. The owner keeps separate Spaces on, because otherwise a fullscreen video turns the other displays black. That is the main setup to build and test for. The [Spaces implementation](architecture.md#spaces) tracks arrangements in both configurations. The automatic loop waits for detected transitions. P2 and T4 still need to verify that behavior on real displays.
+Shared workspaces that span all displays, like virtual desktops in GNOME, are macOS Spaces with "Displays have separate Spaces" turned off. This was chosen on 2026-12-23 to keep the manager simple. Azulejos has no workspace mode of its own, hides nothing and needs no parking. Separate Spaces stay on, because otherwise a fullscreen video turns the other displays black. That is the main setup to build and test for. The [Spaces implementation](architecture.md#spaces) tracks arrangements in both configurations. The automatic loop waits for detected transitions. P2 and T4 still need to verify that behavior on real displays.
 
 Sending a window to another Space has no public API, so there is no command for it. The user drags the window in Mission Control. See D2 in the [roadmap](roadmap.md#deferred-candidates).
 
@@ -73,8 +73,8 @@ The built part is in [architecture](architecture.md#remembered-places). The reas
 - **The tree itself is kept, not a frame per window.** A window that returns to its leaf gets its split, share and neighbors back with no code of its own. It is the same thing as a minimized window.
 - **One mechanism for all three restarts.** An app that exits, Azulejos that quits and a Mac that restarts all leave places that wait for a window.
 - **No titles.** Two windows of the same size can swap their places. That is the price of saving nothing private.
-- **Limits of time and number.** The 60 s and 10 s come from the Rust app and the 50 places are a guess well below what a [worker thread can save](architecture.md#remembered-places). The owner confirmed them on 2026-12-24.
+- **Limits of time and number.** The 60 s and 10 s come from the Rust app and the 50 places are a guess well below what a [worker thread can save](architecture.md#remembered-places). They were confirmed on 2026-12-24.
 
 ## Testing on real windows
 
-Automated work uses fakes. Agents never start a session on real windows. The owner tests with everyday apps, starting with a few apps included. See the [walkthrough](../README.md#test-real-windows).
+Automated work uses fakes. Agents never start a session on real windows. Tests with everyday apps are done by hand, starting with a few apps included. See the [walkthrough](../README.md#test-real-windows).

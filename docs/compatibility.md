@@ -1,6 +1,6 @@
 # Rust to Swift compatibility
 
-This is a draft for roadmap item P3. It maps every user-facing feature in the Rust [controls](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/controls.md), [configuration](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/configuration.md) and [limitations](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/limitations.md) to the Swift code or a [roadmap](roadmap.md) ID. Swift behavior was reviewed on 2026-12-24. The links go to Spaceman at the commit the Rust app was forked from. What the fork added, such as one workspace per display, is only in its local copy. The [decisions](#decisions) section records the owner's choices for 1.0. The unassigned features still need an answer.
+This is a draft for roadmap item P3. It maps every user-facing feature in the Rust [controls](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/controls.md), [configuration](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/configuration.md) and [limitations](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/limitations.md) to the Swift code or a [roadmap](roadmap.md) ID. Swift behavior was reviewed on 2026-12-24. The links go to Spaceman at the commit the Rust app was forked from. What the fork added, such as one workspace per display, is only in its local copy. The [decisions](#decisions) section records the choices for 1.0. The unassigned features still need an answer.
 
 | Status | Meaning |
 | --- | --- |
@@ -10,7 +10,7 @@ This is a draft for roadmap item P3. It maps every user-facing feature in the Ru
 | Deferred | Not planned for 1.0. Rust Labs need D1 to accept them first. |
 | Unassigned | Not in the preview, and no roadmap item covers it. See [features without a roadmap ID](#features-without-a-roadmap-id). |
 | Dropped | Left out of Swift. See [decisions](#decisions). |
-| Proposed drop | Recommended to leave out of Swift. The owner has not confirmed it. |
+| Proposed drop | Recommended to leave out of Swift. Not confirmed yet. |
 
 The preview tiles every included app on every display. It saves the layout, the gap, the choice of apps, the shortcuts and the places of windows between launches. "Settings" in the Rust column means the app's Settings window.
 
@@ -196,7 +196,7 @@ These affect how the Rust documents should be read.
 
 ## Decisions
 
-The owner settled these on 2026-12-22.
+Settled on 2026-12-22.
 
 - **Settings:** Swift has its own settings file, written from scratch, and does not import the Rust configuration. See [settings](../README.md#settings).
 - **CLI:** none for now. U3 is a placeholder, so no command, socket or format is promised.
@@ -207,6 +207,6 @@ On 2026-12-23:
 - **Workspaces:** each display has one fixed workspace. Workspaces that span all displays are macOS Spaces with "Displays have separate Spaces" turned off, so the app has no mode of its own. Windows are moved between Spaces by hand in Mission Control, since there is no public API for it (D2). Windows never change display on their own. Numbered workspaces are deferred and may never be needed. This replaces the choice of 2026-12-22.
 - **Shortcuts:** all can be changed. The defaults are based on [Rectangle](design.md#shortcuts).
 - **Focus:** it goes with a window that is sent to another display. The pointer stays.
-- **Pinned windows:** removed later the same day, because the owner found the name unclear. Float is the only way to take a window out of the layout. See [floats](design.md#floats).
+- **Pinned windows:** removed later the same day, because the name was unclear. Float is the only way to take a window out of the layout. See [floats](design.md#floats).
 - **Kept for 1.0:** remembered window positions, keyboards other than US and Mission Control. Trackpad swipes switch workspaces, so they are deferred with those.
-- **Real windows:** the owner has tried everyday apps. P2 and T4 still need isolated qualification.
+- **Real windows:** everyday apps have been tried. P2 and T4 still need isolated qualification.

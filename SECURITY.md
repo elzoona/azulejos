@@ -7,7 +7,7 @@ Azulejos is an experimental public preview without a guaranteed security mainten
 ## Reporting A Vulnerability
 
 Do not file a public issue for a suspected vulnerability or include private window/state data in a
-report. Contact the repository owner privately; if GitHub private vulnerability reporting is enabled,
+report. Contact the maintainer privately; if GitHub private vulnerability reporting is enabled,
 use the repository's **Security > Report a vulnerability** flow.
 
 Include the affected revision, macOS version and architecture, impact, minimal reproduction, and any
