@@ -19,7 +19,9 @@ It needs [Accessibility access](#test-real-windows) to see windows. The diagram 
 
 ## Settings
 
-The layouts and the gap are saved in `~/Library/Application Support/Azulejos Swift Preview/settings.json`, created on first launch. Files of the app under its earlier name are moved there from `Spacegaucho Swift Preview`. It holds:
+Open **Settings…** with ⌘, or from the menu bar. **Layout** has the layout of each display and the gap. **Apps** sets each app to **Tile**, **Float** or **Leave alone**, also one that is not running. **Shortcuts** changes the keys.
+
+Everything is saved in `~/.config/azulejos/settings.json`, created on first launch. Earlier previews kept their files in Application Support, in `Azulejos Swift Preview` or `Spacegaucho Swift Preview`. They are moved on the first launch of this one. The file holds:
 
 | Key | Value |
 | --- | --- |
@@ -29,11 +31,20 @@ The layouts and the gap are saved in `~/Library/Application Support/Azulejos Swi
 | `gap` | 0 to 48 points between tiles and around the edges, default 8 |
 | `newApps` | Whether apps you did not decide about are tiled. True by default |
 | `included`, `excluded` | Bundle identifiers of the apps you turned on or off |
+| `floating` | Bundle identifiers of all apps that [float](#floats). If the key is missing, those are Calculator, Digital Color Meter and Stickies |
 | `shortcuts` | The shortcuts you changed, such as `"float": "control+option+k"`. Empty text turns one off |
 
 Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. To edit it, quit the preview first. If the file is invalid, the preview logs an error, uses defaults and leaves the file unchanged. The Rust app's configuration is never read.
 
-Beside it, `places.json` remembers where windows belong, see [after a restart](#after-a-restart). It holds bundle identifiers, display and desktop UUIDs, sizes and positions, and no window titles or document paths. To forget all places, quit the preview and delete the file. If it is damaged or from a newer version, the preview logs an error, starts without it and leaves it unchanged.
+### Back up the settings
+
+With [chezmoi](https://www.chezmoi.io), run `chezmoi add ~/.config/azulejos/settings.json`. If the file is a link, the preview writes to its target and keeps the link. Quit the preview before you apply a changed file. It reads the file only at launch and otherwise overwrites it with its next change. The keys in `layouts` name displays, so those of another Mac have no effect.
+
+Add only this file. The others in the folder belong to this Mac and change while you work. `restore.json` has the original frames of windows that are tiled now. If an old copy replaces it, those are lost.
+
+### Other files
+
+Beside the settings, `places.json` remembers where windows belong, see [after a restart](#after-a-restart). It holds bundle identifiers, display and desktop UUIDs, sizes and positions, and no window titles or document paths. To forget all places, quit the preview and delete the file. If it is damaged or from a newer version, the preview logs an error, starts without it and leaves it unchanged.
 
 ## Inspect a failure
 
@@ -134,6 +145,8 @@ Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so
 ### Floats
 
 A float leaves the layout and stays where you put it, at any size. It belongs to the display its center is on. If that display is disconnected, the float moves to another one and returns later. macOS has no public way to keep another app's window above all others, so a float can be covered.
+
+Calculator, Digital Color Meter and Stickies float by default. For any other app, turn on **Float** beside it in the list or choose it in **Settings → Apps**. This changes its open windows once and applies to those it opens later. You can still tile or float a single one with ⌃⌥⌘F. Apps without a bundle identifier cannot be set to float.
 
 Drag a float to an edge of any display to snap it there. It uses the same edge and corner targets as a tile. It stays a float and the tiles do not change. Drag it away and it gets its previous size back unless you resized it meanwhile. An outline shows the result while you drag, and there is none where the float stays as you drop it.
 

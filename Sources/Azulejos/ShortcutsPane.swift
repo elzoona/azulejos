@@ -8,36 +8,40 @@ struct ShortcutsPane: View {
   @StateObject private var recorder = Recorder()
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      List(Command.assignable, id: \.self) { command in
-        HStack {
-          VStack(alignment: .leading) {
-            Text(command.name)
-            if let problem = model.shortcutProblems[command] {
-              Text(problem.explanation).font(.caption)
-                .foregroundStyle(problem.isWarning ? Color.secondary : .red)
+    Form {
+      Section {
+        ForEach(Command.assignable, id: \.self) { command in
+          HStack {
+            VStack(alignment: .leading) {
+              Text(command.name)
+              if let problem = model.shortcutProblems[command] {
+                Text(problem.explanation).font(.caption)
+                  .foregroundStyle(problem.isWarning ? Color.secondary : .red)
+              }
             }
-          }
+            Spacer()
+            Button(title(command)) {
+              recorder.command == command
+                ? recorder.stop(model) : recorder.start(command, model)
+            }
+            .frame(minWidth: 110)
+            Button("Clear") { model.setShortcut(nil, for: command) }
+              .disabled(model.keys.chord(for: command) == nil && !model.keys.isChanged(command))
+            Button("Reset") { model.resetShortcut(command) }
+              .disabled(!model.keys.isChanged(command))
+          }.disabled(recorder.command != nil && recorder.command != command)
+        }
+      }
+      Section {
+        HStack {
+          Text(
+            "Quit Rectangle and other window managers. macOS can give both apps the same key without telling either."
+          ).font(.caption).foregroundStyle(.secondary)
           Spacer()
-          Button(title(command)) {
-            recorder.command == command
-              ? recorder.stop(model) : recorder.start(command, model)
-          }
-          .frame(minWidth: 110)
-          Button("Clear") { model.setShortcut(nil, for: command) }
-            .disabled(model.keys.chord(for: command) == nil && !model.keys.isChanged(command))
-          Button("Reset") { model.resetShortcut(command) }
-            .disabled(!model.keys.isChanged(command))
-        }.disabled(recorder.command != nil && recorder.command != command)
+          Button("Reset All") { model.resetShortcuts() }.disabled(recorder.command != nil)
+        }
       }
-      HStack {
-        Text(
-          "Quit Rectangle and other window managers. macOS can give both apps the same key without telling either."
-        ).font(.caption).foregroundStyle(.secondary)
-        Spacer()
-        Button("Reset All") { model.resetShortcuts() }.disabled(recorder.command != nil)
-      }
-    }.padding().onDisappear { recorder.stop(model) }
+    }.formStyle(.grouped).onDisappear { recorder.stop(model) }
   }
 
   private func title(_ command: Command) -> String {

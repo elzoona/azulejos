@@ -31,6 +31,8 @@ final class Manager: ObservableObject {
   @Published private var unnamed: [ProcessIdentity: Bool] = [:]
   /// What the user chose. A running session follows through the command queue.
   @Published private var arranged = LayoutSettings()
+  /// A preview is read or a restore is due, so the layout cannot change now.
+  var fixesLayout: Bool { !automatic && (busy || !pending.isEmpty) }
   /// For displays without a layout of their own.
   var layout: TileLayout {
     get { arranged.layout }
@@ -87,10 +89,16 @@ final class Manager: ObservableObject {
   private var awaitsSpace = false
   @Published private(set) var hasPreview = false
   private var lock: Int32 = -1
-  /// Keeps the app under its earlier name from managing windows at the same time.
-  private var earlierLock: Int32 = -1
+  /// Keep earlier copies of the app from managing windows at the same time.
+  private var earlierLocks: [Int32] = []
+  /// Where all files are. It is a place that dotfile managers know.
+  static let home = URL.homeDirectory.appending(
+    path: ".config/azulejos", directoryHint: .isDirectory)
+  /// Whether changes are lost, because the file could not be read or written.
+  @Published private(set) var settingsFailed = false
   private let journal: FileJournal
   private let settings: SettingsFile
+  let settingsURL: URL
   /// Off until loading succeeds, so an invalid file or a second copy never overwrites settings.
   private var savesSettings = false
   private let placesFile: PlacesFile
@@ -103,13 +111,12 @@ final class Manager: ObservableObject {
 
   deinit {
     if lock >= 0 { close(lock) }
-    if earlierLock >= 0 { close(earlierLock) }
+    for held in earlierLocks { close(held) }
   }
 
   init(
-    folder: URL = URL.applicationSupportDirectory.appendingPathComponent(
-      "Azulejos Swift Preview", isDirectory: true),
-    earlier: URL? = nil,
+    folder: URL = Manager.home,
+    earlier: [URL] = [],
     shortcuts: any ShortcutRegistration = Shortcuts(),
     keyboard: any KeyboardSource = SystemKeyboard(),
     secureInput: @escaping @MainActor () -> Bool = { IsSecureEventInputEnabled() },
@@ -169,6 +176,7 @@ final class Manager: ObservableObject {
     self.secureInput = secureInput
     journal = FileJournal(directory: folder)
     settings = SettingsFile(directory: folder)
+    settingsURL = folder.appendingPathComponent("settings.json")
     placesFile = PlacesFile(directory: folder)
     do {
       try FileManager.default.createDirectory(
@@ -176,8 +184,9 @@ final class Manager: ObservableObject {
       lock = open(folder.appendingPathComponent("session.lock").path, O_CREAT | O_RDWR, 0o600)
       guard lock >= 0 else { throw RecoveryError.unreadable }
       guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw RecoveryError.inUse }
-      if let earlier, let held = try EarlierFolder.adopt(earlier, into: folder) {
-        earlierLock = held
+      // The newest first, because a file that is here already stays.
+      for earlier in earlier {
+        if let held = try EarlierFolder.adopt(earlier, into: folder) { earlierLocks.append(held) }
       }
       pending = try journal.load()
       activity.record(
@@ -201,7 +210,7 @@ final class Manager: ObservableObject {
   static func explain(_ error: any Error) -> String {
     switch error as? RecoveryError {
     case .inUse:
-      "Another copy of the preview, or Spacegaucho Preview, is running. Quit it, then reopen this one."
+      "Another or an earlier copy of the preview is running. Quit it, then reopen this one."
     case .unknownVersion(let version):
       "The recovery file uses version \(version), which this copy does not know. Restore with the copy that wrote it. No windows will be moved."
     case .damaged:
@@ -209,7 +218,7 @@ final class Manager: ObservableObject {
     case .invalid:
       "The recovery file has entries that cannot be right. It was left unchanged and no windows will be moved."
     case .earlierRecord:
-      "Spacegaucho Preview, the earlier name of this app, also has windows to restore. Restore them with that copy, then reopen this one. No windows will be moved."
+      "An earlier copy of the preview also has windows to restore. Restore them with that copy, then reopen this one. No windows will be moved."
     case .unreadable, nil:
       "Cannot open the recovery file or its folder. Check its permissions. No windows will be moved."
     }
@@ -229,6 +238,7 @@ final class Manager: ObservableObject {
       savesSettings = true
       if saved == nil { saveSettings() }
     } catch {
+      settingsFailed = true
       activity.record(
         "Load settings — settings.json is invalid or unreadable. Using defaults and leaving it unchanged.",
         isError: true)
@@ -240,7 +250,9 @@ final class Manager: ObservableObject {
     do {
       try settings.save(
         SavedSettings(arranged, choice: choice, shortcuts: keys))
+      settingsFailed = false
     } catch {
+      settingsFailed = true
       activity.failure("Save settings", error)
     }
   }
@@ -456,6 +468,65 @@ final class Manager: ObservableObject {
     choiceChanged()
   }
 
+  /// Whether new windows of an app float. Without a bundle identifier it could not be known again.
+  func canFloat(_ app: AppEntry) -> Bool { app.bundle != nil }
+  func floats(_ app: AppEntry) -> Bool { app.bundle.map(choice.floats) ?? false }
+
+  /// This also changes the windows that are open now.
+  func float(_ app: AppEntry, _ floats: Bool) {
+    guard let bundle = app.bundle, choice.floats(bundle) != floats else { return }
+    choice.float(bundle, floats)
+    floatsChanged()
+  }
+
+  private func floatsChanged() {
+    saveSettings()
+    if automatic {
+      loop?.receive(.apps)
+    } else if hasPreview {
+      replan()
+    }
+  }
+
+  // MARK: Rules, also for apps that are not running
+
+  func rule(for bundle: String) -> AppRule {
+    !choice[bundle] ? .leave : choice.floats(bundle) ? .float : .tile
+  }
+
+  /// An app that is left alone keeps its float for when it is included again.
+  func setRule(_ rule: AppRule, for bundle: String) {
+    change(bundle) { choice in
+      choice[bundle] = rule != .leave
+      if rule != .leave { choice.float(bundle, rule == .float) }
+    }
+  }
+
+  func resetRule(for bundle: String) { change(bundle) { $0.reset(bundle) } }
+
+  private func change(_ bundle: String, _ edit: (inout AppChoice) -> Void) {
+    let before = choice
+    edit(&choice)
+    guard choice != before else { return }
+    // Which windows are managed needs consent again. What happens to them does not.
+    if choice[bundle] != before[bundle] { choiceChanged() } else { floatsChanged() }
+  }
+
+  /// The running apps and those with a rule, by name. A default for an app that is not installed is
+  /// left out.
+  func ruleRows(installed: (String) -> InstalledApp?) -> [RuleRow] {
+    let running = Dictionary(apps.compactMap { app in app.bundle.map { ($0.lowercased(), app) } }) {
+      first, _ in first
+    }
+    let bundles = choice.floating.union(choice.decided.keys).union(running.keys)
+    return bundles.compactMap { bundle in
+      let found = installed(bundle)
+      guard found != nil || running[bundle] != nil || choice.isChanged(bundle) else { return nil }
+      return RuleRow(
+        bundle: bundle, name: running[bundle]?.name ?? found?.name ?? bundle, url: found?.url)
+    }.sorted { ($0.name.lowercased(), $0.bundle) < ($1.name.lowercased(), $1.bundle) }
+  }
+
   /// Decide about every app in the list, and about those opened later.
   func includeAll(_ isIncluded: Bool) {
     for app in apps { decide(app, isIncluded) }
@@ -534,7 +605,9 @@ final class Manager: ObservableObject {
     do {
       session = try Automatic(
         previewing: evidence.map { ($0.process, $0.evidence) }, displays: displays,
-        settings: arranged, remembering: places, bundles: bundles)
+        settings: arranged, remembering: places, bundles: bundles,
+        floating: choice.floating)
+      describePreview()
     } catch {
       activity.failure("Preview", error)
       hasPreview = false
@@ -586,20 +659,28 @@ final class Manager: ObservableObject {
       displays = screens()
       hasPreview = true
       let windows = evidence.reduce(0) { $0 + $1.evidence.windows.count }
-      message =
-        processes.isEmpty
-        ? "No app is included. Turn on the ones to tile."
-        : windows == 0
-          ? "The included apps have no windows to tile now."
-          : "\(windows) window(s) would be moved as shown."
-      if !unreadable.isEmpty {
-        message += " \(unreadable.count) app(s) could not be read. Open Log for details."
-      }
       activity.record(
         ([
           "Snapshot complete", "\(windows) eligible windows", "\(displays.count) displays",
         ] + Self.count(evidence.flatMap(\.evidence.excluded.values))).joined(separator: " · "))
       replan()
+    }
+  }
+
+  private func describePreview() {
+    let floats = session.arrangement.floats.count
+    let tiles = session.tracker.slots.count - floats
+    if previewed.isEmpty {
+      message = "No app is included. Turn on the ones to tile."
+    } else if tiles + floats == 0 {
+      message = "The included apps have no windows to tile now."
+    } else {
+      message =
+        tiles == 0 ? "No window would be tiled." : "\(tiles) window(s) would be moved as shown."
+      if floats > 0 { message += " \(floats) would float." }
+    }
+    if !unreadable.isEmpty {
+      message += " \(unreadable.count) app(s) could not be read. Open Log for details."
     }
   }
 
@@ -796,7 +877,8 @@ extension Manager {
         guard let self else { return nil }
         refreshApps()
         checkSecureInput()
-        return .init(apps: included, frontmost: currentFront(), bundles: bundles)
+        return .init(
+          apps: included, frontmost: currentFront(), bundles: bundles, floating: choice.floating)
       },
       report: { [weak self] in self?.handle($0) })
   }

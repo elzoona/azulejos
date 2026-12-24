@@ -302,6 +302,33 @@ extension World {
   #expect(world.frame(43) == frame)
 }
 
+/// B17 in the roadmap. Window 22 takes the float place of 21, which is on another Space. When 21 is
+/// shown at that same frame it looks like a tab that was dragged out of 22.
+@Test func aFloatPlaceTakenByAnotherWindowKeepsBothOriginals() throws {
+  let world = World()
+  world.displays = [
+    Display(
+      id: 1, area: CGRect(x: 0, y: 0, width: 1200, height: 800), space: 10, desktops: [10, 11])
+  ]
+  world.open(21, in: two, at: place(20))
+  world.frontmost = two
+  world.apps[two]?.focused = 21
+  try world.settle()
+  try world.pass(commands: [.float])
+  world.apps[two]?.windows[21]?.frame = place(20)
+  try world.settle()
+  #expect(try world.restart())
+  world.apps[two]?.windows[21]?.space = 11
+  world.open(22, in: two, at: place(70))
+  try world.settle()
+  #expect(world.frame(22) == place(20))
+  world.apps[two]?.windows[21]?.space = 10
+  try withKnownIssue("Window 21 gets the original of 22") {
+    for _ in 0..<5 { try world.pass() }
+    world.check()
+  }
+}
+
 // MARK: A new session
 
 @Test func aNewSessionPutsWindowsBackWhereTheyWere() throws {

@@ -55,6 +55,8 @@ final class ObservationLoop {
     let frontmost: ProcessIdentity?
     /// Their bundle identifiers, of those that have one.
     let bundles: [ProcessIdentity: String]
+    /// Bundle identifiers in lowercase of apps whose windows float.
+    let floating: Set<String>
   }
 
   struct Update {
@@ -300,7 +302,7 @@ final class ObservationLoop {
         reads: pass.reads, resting: pass.resting, exited: exited, released: released,
         frontmost: request.frontmost, commands: commands.entries, heldAt: heldAt,
         pointer: heldPointer, overview: overview, bundles: request.bundles,
-        stack: windows(), startedAt: startedAt),
+        floating: request.floating, stack: windows(), startedAt: startedAt),
       lease: lease, connect: connect, journal: journal, time: time)
     let worker = worker
     Task {

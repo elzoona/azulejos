@@ -159,6 +159,20 @@ A float that is dragged to an edge of a display is snapped to the same [parts](#
 
 A float keeps its first original, and stopping restores it. The next start puts it back as a float, see [remembered places](#remembered-places).
 
+### Float rules
+
+The user can set an app to float. It is known by its bundle identifier, so one without cannot have a [rule](../Sources/AzulejosCore/FloatRule.swift). The settings keep the rules, and every pass gets them.
+
+| Situation | Effect |
+| --- | --- |
+| A window without a place opens | It floats at the size its app gave it. Like every [new window](#new-windows) it goes to the display with focus, to the same spot there |
+| A window has a [remembered place](#remembered-places) | It gets that, so one that the user tiled stays a tile |
+| A rule is made | The tiles of the app become floats where they are, also minimized ones and those on other Spaces. Its tiles that wait for its next launch are dropped |
+| A rule is removed | Its floats get tiles on the desktop they are on, also those that the user floated one by one. Its floats that wait are dropped |
+| The user floats or tiles a single window | That lasts until the rule changes |
+
+`Arrangement.floating` has the rules that were applied last, and only a difference changes windows that are here. A discarded pass loses both together, so the next one applies the change again. `places.json` has them too. Otherwise a rule made while nothing is tiled could not be told from a window that the user tiled on purpose.
+
 ### Remembered places
 
 When an app exits, the places of its windows [wait](../Sources/AzulejosCore/Departed.swift) for its next launch. The app is known by its bundle identifier. A tile stays in the requested tree like that of a minimized window, so the others fill the space on screen and its split and size are still there. A float keeps its frame. Restarting Azulejos or the Mac uses the same thing: every saved place waits, and running windows take theirs.
@@ -185,7 +199,7 @@ If the tiles of a desktop changed between such a late close and the exit, the wi
  "windows":[{"slot":7,"app":"com.example.app","frames":[[[80,90],[600,400]]],"float":{"offset":[80,65],"size":[600,400]}}]}
 ```
 
-`tiles` is the tree with its weights and the Fullscreen Layout flag. `slot` is a number of our own, not a window ID. New slots are numbered after the saved ones. The file has no titles, document paths or process IDs. Display and Space IDs can change after a restart, so both are named by their UUIDs. Without UUIDs for desktops their order is used. A display that is not connected keeps its places.
+`tiles` is the tree with its weights and the Fullscreen Layout flag. `slot` is a number of our own, not a window ID. `floating`, if present, lists the apps with a [float rule](#float-rules) at that time. New slots are numbered after the saved ones. The file has no titles, document paths or process IDs. Display and Space IDs can change after a restart, so both are named by their UUIDs. Without UUIDs for desktops their order is used. A display that is not connected keeps its places.
 
 Nothing depends on this file. If it is damaged, unreadable or from a newer version, the log says so, the file stays as it is and tiling works without it. A failed save is logged once and tried again with the next change. It is separate from the [recovery record](#recovery-record), which alone decides what is restored. A remembered place never causes a write by itself. It only gives a new window of an included app a tile or a float, which is written like any other.
 
@@ -344,9 +358,9 @@ Each write resizes, positions and resizes the window again. See [macOS behavior]
 
 ### Recovery record
 
-The preview holds an exclusive session lock in `~/Library/Application Support/Azulejos Swift Preview/`. The private `restore.json` contains only a format version, process identities, physical window IDs and original frames. Entries are grouped by process launch (PID and launch time), so the same window ID can appear under two launches. Writes use a mode-0600 temporary file, synchronization and atomic rename. If a save fails, the old or the new record is whole on disk, and nothing that depends on it is written. The preview never touches the installed app's recovery data.
+The preview holds an exclusive session lock in `~/.config/azulejos/`. The private `restore.json` contains only a format version, process identities, physical window IDs and original frames. Entries are grouped by process launch (PID and launch time), so the same window ID can appear under two launches. Writes use a mode-0600 temporary file, synchronization and atomic rename. If a save fails, the old or the new record is whole on disk, and nothing that depends on it is written. The preview never touches the installed app's recovery data.
 
-The app was called Spacegaucho until 2026-12-24. At launch, [EarlierFolder](../Sources/AzulejosCore/EarlierFolder.swift) takes the lock in `Spacegaucho Swift Preview` and moves over the files that the current folder does not have, `restore.json` first. It keeps that lock until it quits, so both apps never manage windows at once. If both folders have originals, nothing moves and the app stays blocked. See `EarlierFolderTests.swift`.
+The files were in Application Support until 2026-12-24, in `Azulejos Swift Preview` and before that in `Spacegaucho Swift Preview`, the earlier name. At launch, [EarlierFolder](../Sources/AzulejosCore/EarlierFolder.swift) goes through both, the newest first. It takes the lock there and moves over the files that the current folder does not have, `restore.json` first. The locks are kept until the app quits, so an earlier copy never manages windows at the same time. If a second folder has originals too, its record stays there and the app stays blocked. See `EarlierFolderTests.swift`.
 
 ```json
 {"version":2,"processes":[{"process":{"pid":42,"launchedAt":100},"originals":[{"id":1,"frame":[[0,0],[600,400]]}]}]}
@@ -354,14 +368,16 @@ The app was called Spacegaucho until 2026-12-24. At launch, [EarlierFolder](../S
 
 A record without a version is the earlier format with one process at the top level. It is still read, and only the next ordinary save rewrites it. An earlier preview refuses the new format.
 
-The preview keeps `settings.json` beside the recovery record. `places.json` has the [remembered places](#remembered-places). Only the copy holding the session lock writes them, and an invalid file is never overwritten. The keys added for app choices are optional, so files of earlier previews still load.
+The preview keeps `settings.json` beside the recovery record. `places.json` has the [remembered places](#remembered-places). Only the copy holding the session lock writes them, and an invalid file is never overwritten. The keys added for app choices are optional, so files of earlier previews still load. Without `floating`, the small utilities in `AppChoice.utilities` float. Once saved, the list is complete, even if it is empty. So a default that the user turned off does not return, and one that a later version adds does not change a saved choice.
+
+Both files are written through a link, because an atomic write would replace it and cut it off from a dotfile manager. `places.json` has mode 0600, since something else may have made `~/.config/azulejos` readable for others. The recovery record replaces a link, because it belongs to this Mac.
 
 The preview does not move windows if it cannot use the record. It leaves the file unchanged, and even a save refuses to replace it. `RecoveryError` keeps the reasons apart, and the panel names each one:
 
 | Reason | Meaning |
 | --- | --- |
-| `inUse` | Another copy, or the app under its earlier name, holds the session lock |
-| `earlierRecord` | This folder and the one of the earlier name both have originals |
+| `inUse` | Another or an earlier copy holds the session lock |
+| `earlierRecord` | This folder and an earlier one both have originals |
 | `unreadable` | The file or its folder cannot be opened |
 | `damaged` | Not the expected JSON |
 | `invalid` | An entry cannot be right: a repeated process or window, no windows, ID or PID zero, or an unusable frame |

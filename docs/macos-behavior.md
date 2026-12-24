@@ -122,6 +122,14 @@ Some apps, such as Arc, accept a focus request and still stay behind. The Rust a
 
 A clean `scripts/test` run at `16723a3` produced the Azulejos executable before running tests. The [test target](../Package.swift) depends on both Swift targets, so [the check script](../scripts/check) uses that build once. Recheck this if the test dependencies change. Bundling and signing still require `scripts/build-preview`.
 
+The SDK of the Command Line Tools declares `@State` of SwiftUI as a macro but has no plugin for it: `external macro implementation type 'SwiftUIMacros.StateMacro' could not be found`. Measured on 2026-12-24 on 27.2. State of a view is therefore a `@StateObject`, as in [SettingsView](../Sources/Azulejos/SettingsView.swift).
+
+## Files
+
+| Behavior | Known by | What the code does | Evidence |
+| --- | --- | --- | --- |
+| `Data.write` with `.atomic` replaces a symbolic link by a file and leaves its target as it was | Measured, 27.2, with a temporary folder | Resolves the link before it saves the settings or places, so a file linked by a dotfile manager stays linked | `savingKeepsALinkToTheSettings` |
+
 ## Threads
 
 | Behavior | Known by | What the code does | Evidence |

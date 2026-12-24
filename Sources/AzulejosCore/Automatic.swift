@@ -40,6 +40,8 @@ public struct Automatic: Sendable {
     public var overview: Bool
     /// By them an app is known when it is launched again. One without has no place to return to.
     public var bundles: [ProcessIdentity: String]
+    /// Bundle identifiers in lowercase of apps whose windows float.
+    public var floating: Set<String>
     /// The windows on screen of all apps, front to back. The one behind a new window had the focus.
     public var stack: [WindowSample]
     /// When tiling started, as in `ProcessIdentity.launchedAt`.
@@ -51,7 +53,8 @@ public struct Automatic: Sendable {
       exited: Set<ProcessIdentity> = [], released: Set<ProcessIdentity> = [],
       frontmost: ProcessIdentity? = nil, commands: [CommandQueue.Entry] = [],
       heldAt: Duration? = nil, pointer: CGPoint? = nil, overview: Bool = false,
-      bundles: [ProcessIdentity: String] = [:], stack: [WindowSample] = [],
+      bundles: [ProcessIdentity: String] = [:], floating: Set<String> = [],
+      stack: [WindowSample] = [],
       startedAt: UInt64 = .max
     ) {
       self.displays = displays
@@ -67,6 +70,7 @@ public struct Automatic: Sendable {
       self.pointer = pointer
       self.overview = overview
       self.bundles = bundles
+      self.floating = floating
       self.stack = stack
       self.startedAt = startedAt
     }
@@ -86,7 +90,7 @@ public struct Automatic: Sendable {
 
     /// Processes that were read completely.
     public var read: Set<ProcessIdentity> = []
-    /// Windows that opened since the last pass and got a tile.
+    /// Windows that opened since the last pass and got a tile or float.
     public var opened: [Opened] = []
     public var wrote: Set<ProcessIdentity> = []
     /// Why a process could not be read or written this time.
@@ -175,7 +179,7 @@ public struct Automatic: Sendable {
   public init(
     previewing evidence: [(ProcessIdentity, Evidence)], displays: [Display],
     settings: LayoutSettings, remembering places: SavedPlaces = SavedPlaces(),
-    bundles: [ProcessIdentity: String] = [:]
+    bundles: [ProcessIdentity: String] = [:], floating: Set<String> = []
   ) throws {
     self.init(remembering: places)
     let visible = evidence.map { process, evidence in
@@ -185,7 +189,9 @@ public struct Automatic: Sendable {
     members = Set(evidence.map(\.0))
     self.displays = displays
     self.bundles = bundles.mapValues { $0.lowercased() }
-    arrange(Request(displays: displays, settings: settings, apps: evidence.map(\.0)))
+    arrange(
+      Request(
+        displays: displays, settings: settings, apps: evidence.map(\.0), floating: floating))
   }
 
   /// Whether another read of this process soon can decide something.
@@ -232,7 +238,7 @@ public struct Automatic: Sendable {
     arrangement.update(
       tracker.slots, displays: request.displays, settings: request.settings,
       focused: focused, overview: request.overview, apps: bundles,
-      opened: openings.compactMapValues(\.display))
+      opened: openings.compactMapValues(\.display), floating: request.floating)
     plan = arrangement.plan(tracker.slots)
   }
 
@@ -403,7 +409,8 @@ extension Automatic {
     }
     answers.keep(tracker.slots.map(\.id))
     report.opened = tracker.slots.compactMap { slot in
-      guard let opening = openings[slot.id], arrangement.homes[slot.id] != nil,
+      guard let opening = openings[slot.id],
+        arrangement.homes[slot.id] != nil || arrangement.floats[slot.id] != nil,
         let display = arrangement.shownDisplay(of: slot.id)
       else { return nil }
       return Opened(process: slot.process, display: display, opening: opening)

@@ -74,7 +74,7 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 | Native tabs | A tab change keeps the slot, order and weight. Unclear changes wait. | Supported | B2, R2 | `ghosttyReplayPreservesSlot`, `ambiguityCanResolveBeforeExpiry`, `reportedCaseReplay`, `tabSwitchAfterADiscardedPassKeepsSlotAndFirstOriginal` |
 | Standard windows | Tiled by default | Supported | B4 | [Accessibility](../Sources/Azulejos/Accessibility.swift) requires a movable, resizable standard window |
 | Dialogs and fixed-size windows | Float on their workspace | Partial | T2 | Swift leaves them alone, so they stay where the app puts them. `reportedCaseReplay` |
-| Built-in floating utilities | A list of 20 bundle IDs floats by default | Planned | U1 | T2 has floats |
+| Built-in floating utilities | A list of 20 bundle IDs floats by default | Supported | U1 | Only Calculator, Digital Color Meter and Stickies. The user decides about all others. `onlySmallUtilitiesFloatUntilTheUserDecides` |
 | Overlays, sheets and popovers | Never managed | Partial | R2, U1 | [Exclusion](../Sources/AzulejosCore/Exclusion.swift) skips other subroles and raised window levels. Popups that present as standard windows are tiled until U1 adds rules. |
 
 ## Workspaces
@@ -114,7 +114,7 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| `float` and `tile` rules | Force a matching window to float or tile | Planned | U1 | |
+| `float` and `tile` rules | Force a matching window to float or tile | Partial | U1 | Whole apps can float. `windowsOfAFloatingAppAreNeverWritten`, `aRuleAppliesToOpenWindowsOnce`. Rules for single windows need U1 |
 | `pin` rule | Pins a matching window | Dropped | None | Use `float` |
 | `ignore` rule | Never manages the window | Partial | T1, U1 | Whole apps can be excluded in the window. `thePreviewShowsTheExactSetAndExcludedAppsAreNeverRead`. Rules for single windows need U1. |
 | `route` rule | Sends an app's first or every new window to a workspace | Planned | U1 | |
@@ -130,7 +130,7 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
 | Menu-bar item | Shows layouts, workspaces and errors. `menu_bar_icon` is `full`, `compact` or `off`. | Partial | U2 | Gaucho icon, layouts by display, checked focus, clickable windows, commands, pause, resume and a link to recovery. No numbered workspaces or selectable icon styles |
-| Settings window | General, Layout, Rules, Workspaces, Shortcuts, Activity and Labs panes | Partial | U2 | [Preferences](../Sources/Azulejos/App.swift) sets and saves the layout and gap, and there is a pane for shortcuts |
+| Settings window | General, Layout, Rules, Workspaces, Shortcuts, Activity and Labs panes | Partial | U2 | [Settings](../Sources/Azulejos/SettingsView.swift) has panes for the layout and gap, the rule of each app and the shortcuts |
 | Setup tour | Guides permission, suggests an arrangement and offers practice | Planned | U2 | U2 covers onboarding, not the suggested arrangement |
 | Launch at login | Off or on, with approval status | Planned | U2 | |
 | Pause and resume | Pause restores parked windows. Tiling resumes at launch. | Partial | U2 | Pause attempts restoration. Resume previews again and can reuse consent for the same included processes during this run. No automatic start at launch. `menuListsManagedWindowsAndResumesOnlyTheSameApps` |

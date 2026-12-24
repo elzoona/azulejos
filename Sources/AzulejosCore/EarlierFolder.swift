@@ -1,6 +1,7 @@
 import Foundation
 
-/// The state of the preview under its earlier name, Spacegaucho.
+/// A folder that had the state before `~/.config/azulejos`: that of the preview in Application Support,
+/// and the one under its earlier name, Spacegaucho.
 public enum EarlierFolder {
   /// The record of originals goes first, because it matters most if this is interrupted.
   static let files = ["restore.json", "settings.json", "places.json"]

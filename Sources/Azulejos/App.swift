@@ -29,14 +29,7 @@ struct AzulejosApp: App {
       ActivityWindow(log: delegate.manager.activity)
     }.defaultSize(width: 780, height: 440)
       .keyboardShortcut("l", modifiers: [.command, .shift])
-    Settings {
-      TabView {
-        Preferences(model: delegate.manager).padding().frame(width: 460)
-          .tabItem { Label("Layout", systemImage: "rectangle.split.3x1") }
-        ShortcutsPane(model: delegate.manager).frame(width: 560, height: 560)
-          .tabItem { Label("Shortcuts", systemImage: "keyboard") }
-      }
-    }
+    Settings { SettingsView(model: delegate.manager) }
     MenuBarExtra {
       MenuBar(model: delegate.manager)
     } label: {
@@ -49,9 +42,11 @@ struct AzulejosApp: App {
 final class Delegate: NSObject, NSApplicationDelegate {
   let manager: Manager
   private let reply: (Bool) -> Void
-  /// Where the app kept its files until it was renamed on 2026-12-24.
-  private static let earlier = URL.applicationSupportDirectory.appendingPathComponent(
-    "Spacegaucho Swift Preview", isDirectory: true)
+  /// Where the app kept its files, the newest first. It moved to `~/.config` and was renamed before
+  /// that, both on 2026-12-24.
+  private static let earlier = ["Azulejos Swift Preview", "Spacegaucho Swift Preview"].map {
+    URL.applicationSupportDirectory.appendingPathComponent($0, isDirectory: true)
+  }
 
   override convenience init() {
     self.init(manager: Manager(earlier: Self.earlier)) {
@@ -123,7 +118,7 @@ struct Preferences: View {
       Stepper(
         "Gap \(Int(model.gap)) pt", value: Binding(get: { model.gap }, set: { model.gap = $0 }),
         in: SavedSettings.gaps, step: LayoutSettings.gapStep)
-    }.disabled(!model.automatic && (model.busy || !model.pending.isEmpty))
+    }.disabled(model.fixesLayout)
   }
 }
 
@@ -164,6 +159,7 @@ struct Panel: View {
         } label: {
           Label("Log", systemImage: "list.bullet.rectangle")
         }
+        SettingsLink { Label("Settings", systemImage: "gearshape") }
         Button("Accessibility…") {
           if let url = URL(
             string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
@@ -220,7 +216,7 @@ struct Panel: View {
   }
 }
 
-/// Every app that could be tiled, with its windows and whether it is included.
+/// Every app that could be tiled, with its windows, whether it is included and whether it floats.
 struct AppList: View {
   @ObservedObject var model: Manager
   var body: some View {
@@ -239,6 +235,13 @@ struct AppList: View {
               get: { model.isIncluded(app) }, set: { model.include(app, $0) }))
           Spacer()
           Text(status(app)).foregroundStyle(.secondary).monospacedDigit()
+          Toggle(
+            "Float",
+            isOn: Binding(get: { model.floats(app) }, set: { model.float(app, $0) })
+          )
+          .disabled(!model.isIncluded(app) || !model.canFloat(app))
+          .help("Leave the windows of this app out of the layout")
+          .accessibilityLabel("Float \(app.name)")
         }
       }.frame(minHeight: 150)
       Toggle(

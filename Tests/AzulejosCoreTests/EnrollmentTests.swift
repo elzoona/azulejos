@@ -235,6 +235,41 @@ func excludingARunningAppRestoresItAndSavesTheChoice() async throws {
 }
 
 @MainActor
+@Test(.timeLimit(.minutes(1)))
+func anAppSetToFloatLeavesTheLayoutAndTheChoiceIsSaved() async throws {
+  let session = try Session()
+  await session.manager.preview()?.value
+  let reads = session.world.reads.count
+  #expect(session.manager.message == "6 window(s) would be moved as shown.")
+  #expect(session.manager.canFloat(notesApp))
+  #expect(!session.manager.canFloat(toolApp), "It could not be known again")
+  session.manager.float(notesApp, true)
+  #expect(session.manager.floats(notesApp) && !session.manager.floats(mailApp))
+  #expect(session.plan == [11, 12, 31, 32])
+  #expect(session.manager.message == "4 window(s) would be moved as shown. 2 would float.")
+  #expect(session.world.reads.count == reads, "Nothing has to be read again")
+  try await session.start()
+  await session.advance(.seconds(1))
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+  #expect(session.world.record.sessions.map(\.process) == [mailApp.process, toolApp.process])
+
+  session.manager.float(notesApp, false)
+  await session.advance(.seconds(1))
+  #expect(session.plan.count == 6)
+  session.manager.float(notesApp, true)
+  await session.advance(.seconds(1))
+  #expect(session.plan == [11, 12, 31, 32])
+  await session.stop()
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+
+  session.relaunch()
+  #expect(!session.manager.blocked)
+  #expect(session.manager.floats(notesApp))
+  await session.manager.preview()?.value
+  #expect(session.plan == [11, 12, 31, 32])
+}
+
+@MainActor
 @Test(.timeLimit(.minutes(1)), arguments: [true, false])
 func anAppOpenedLaterFollowsTheSetting(isIncluded: Bool) async throws {
   let session = try Session()
@@ -411,7 +446,7 @@ func anInterruptionBetweenTheWritesOfTwoAppsKeepsBothRecoverable(
 // MARK: Choice, identity and settings
 
 @Test func appChoicesNameBundlesInAnyCase() {
-  var choice = AppChoice(included: ["a.b", "Both"], excluded: ["C.D", "both"])
+  var choice = AppChoice(included: ["a.b", "Both"], excluded: ["C.D", "both"], floating: [])
   #expect(choice["A.B"] && !choice["c.d"] && choice["other"])
   #expect(!choice["both"], "An app in both lists is left alone")
   choice.newApps = false
@@ -419,6 +454,11 @@ func anInterruptionBetweenTheWritesOfTwoAppsKeepsBothRecoverable(
   choice["C.D"] = true
   #expect(choice.included == ["a.b", "c.d"])
   #expect(choice.excluded == ["both"])
+  #expect(!choice.floats("a.b"))
+  choice.float("A.B", true)
+  #expect(choice.floats("a.b") && choice.floating == ["a.b"])
+  choice.float("a.B", false)
+  #expect(choice.floating.isEmpty)
 }
 
 @MainActor
@@ -456,6 +496,10 @@ func anInterruptionBetweenTheWritesOfTwoAppsKeepsBothRecoverable(
   (
     #"{"version":1,"layout":"dwindle","gap":8,"newApps":false,"included":["a"],"excluded":["B"]}"#,
     SavedSettings(choice: AppChoice(newApps: false, included: ["a"], excluded: ["b"]))
+  ),
+  (
+    #"{"version":1,"layout":"dwindle","gap":8,"floating":["A.b"]}"#,
+    SavedSettings(choice: AppChoice(floating: ["a.b"]))
   ),
 ])
 func settingsOfEarlierPreviewsStillLoad(_ text: String, _ expected: SavedSettings) throws {

@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="$PWD/.build/preview"
-journal="$HOME/Library/Application Support/Azulejos Swift Preview/restore.json"
+journal="$HOME/.config/azulejos/restore.json"
 manager="$out/Azulejos Preview.app/Contents/MacOS/Azulejos"
 windows="$out/Test Windows.app/Contents/MacOS/TestWindows"
 

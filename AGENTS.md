@@ -17,9 +17,9 @@ Build the macOS window manager in Swift 6 at the repository root. Target macOS 1
 | `Sources/AzulejosCore/WindowTracker.swift` | Atomic observations, process identity, logical slots and tab replacement |
 | `Sources/AzulejosCore/{LayoutTree,Tiling,Arrangement,Opening}.swift` | Split trees, display geometry, placement and focus intent |
 | `Sources/AzulejosCore/{Automatic,ObservationSchedule}.swift` | One pass over all apps, their failures and when to read them |
-| `Sources/AzulejosCore/{Command,CarryOut,Editing,Floating,Gesture,Shortcut}.swift` | What the user asks for by key, menu or pointer, floats and the shortcut model |
+| `Sources/AzulejosCore/{Command,CarryOut,Editing,Floating,FloatRule,Gesture,Shortcut}.swift` | What the user asks for by key, menu or pointer, floats and the shortcut model |
 | `Sources/AzulejosCore/{Departed,SavedPlaces}.swift` | Places that wait for an app to return, and their file |
-| `Sources/AzulejosCore/{Recovery,FileJournal,EarlierFolder}.swift` | Move coordination, backend and journal interfaces, durable file adapter, files of the app under its earlier name |
+| `Sources/AzulejosCore/{Recovery,FileJournal,EarlierFolder}.swift` | Move coordination, backend and journal interfaces, durable file adapter, files of earlier previews |
 | `Sources/Azulejos/` | AppKit lifecycle, SwiftUI, manager, Accessibility (AX) and global shortcuts |
 | `Tests/AzulejosCoreTests/`, `Tests/Fixtures/` | Swift Testing scenarios, fakes and synthetic replays |
 | `Tools/TestWindows.swift`, `scripts/build-preview` | Disposable test app and local preview bundles |

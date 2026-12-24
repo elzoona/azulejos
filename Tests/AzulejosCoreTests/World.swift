@@ -83,6 +83,8 @@ final class World: Journal, @unchecked Sendable {
         ($0, "test.App\($0.pid)")
       })
   }
+  /// Bundle identifiers of apps whose windows float.
+  var floating: Set<String> = []
   /// Bare executables, by PID.
   var unnamed: Set<Int32> = []
   /// Processes that the session may write or restore now.
@@ -199,7 +201,7 @@ final class World: Journal, @unchecked Sendable {
         displays: displays, settings: settings, apps: managed, reads: due, resting: resting,
         exited: exited, released: released, frontmost: frontmost,
         commands: queue.entries, heldAt: heldAt, pointer: pointer, overview: overview,
-        bundles: bundles, stack: stack, startedAt: startedAt),
+        bundles: bundles, floating: floating, stack: stack, startedAt: startedAt),
       journal: self, lease: lease, time: { self.now }, report: &report,
       open: { process, restoring in try self.connect(process) })
   }
