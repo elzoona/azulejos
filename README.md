@@ -155,6 +155,8 @@ The other tiles share the rest. If there are not enough of them, the rest stays 
 
 A window that is alone on its display fills it, unless you take it to an edge or a corner.
 
+Azulejos leaves new windows alone if their top edge is off every display. If the recovery file disappears while tiling, Azulejos uses its in-memory copy to rebuild the file and stops for restoration. A conflicting record blocks recovery.
+
 Minimized, hidden and fullscreen windows are not moved when you stop. Their original frames stay saved. Show them and click **Restore originals**. Some apps keep a window after you close it. Its frame stays saved too, so show it again, or quit the app and use **Clear exited apps**. Automatic tiling does not resume at launch.
 
 ## Workspaces and displays

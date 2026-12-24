@@ -63,6 +63,8 @@ public struct MoveBatch: Sendable {
         guard move.window.frame != move.target, let backend = backends[move.process] else {
           return MoveResult(move: move, frame: move.window.frame)
         }
+        // Earlier writes and the journal sync may have taken long enough for a drag.
+        guard try backend.frame(move.window.id) == move.window.frame else { throw MoveError.stale }
         if let reason = try backend.exclusion(move.window.id) { throw MoveError.excluded(reason) }
         started.append(move)
         return MoveResult(move: move, frame: try write(move, backend))
@@ -82,7 +84,7 @@ public struct MoveBatch: Sendable {
         // A window can be left outside every display when one is disconnected. It may be brought back
         // once its original is saved, because then that frame is not taken for one.
         move.target.isUsable && isVisible(move.target)
-          && (isVisible(move.window.frame)
+          && (displays.restorationDisplay(for: move.window.frame) != nil
             || record[move.process].contains { $0.id == move.window.id })
       })
     else { throw MoveError.invalid }

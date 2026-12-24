@@ -226,8 +226,7 @@ public enum Moves {
         let backend = try connect(session.process)
         for window in session.originals {
           do {
-            guard let display = displays.display(holding: window.frame),
-              display.area.intersects(window.frame)
+            guard let display = displays.restorationDisplay(for: window.frame)
             else {
               throw MoveError.displayMissing(window.frame)
             }
@@ -286,6 +285,11 @@ public enum Moves {
 }
 
 extension [Display] {
+  func restorationDisplay(for frame: CGRect) -> Display? {
+    guard let display = display(holding: frame), display.area.intersects(frame) else { return nil }
+    return display
+  }
+
   /// The usable area of the display that most of a window's title bar is on.
   func area(holding frame: CGRect) -> CGRect? { display(holding: frame)?.area }
 

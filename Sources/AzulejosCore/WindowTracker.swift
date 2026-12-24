@@ -203,6 +203,14 @@ public struct WindowTracker: Sendable {
     arrivals[process] = nil
   }
 
+  /// Resume unresolved identities only when a fresh complete read can reconcile them.
+  mutating func resume(_ saved: [Slot]) {
+    for var slot in saved where !slots.contains(where: { $0.id == slot.id }) {
+      slot.setAside(nil, listed: false)
+      slots.append(slot)
+    }
+  }
+
   /// Give every missing slot a full settle period from `now`, for example after the Mac wakes.
   public mutating func restartSettling(at now: Duration) {
     for index in slots.indices where slots[index].isSettling {
@@ -313,7 +321,7 @@ public struct WindowTracker: Sendable {
       }
     }
 
-    if missing.count == 1, let index = missing.first, available.count == 1,
+    if missing.count == 1, let index = missing.first, !slots[index].isShown, available.count == 1,
       let candidate = available.values.first, candidate.id == focused,
       matches(slots[index].lastSeen.frame, candidate.frame)
     {
