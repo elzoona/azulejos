@@ -620,6 +620,13 @@ func eventThreadStoppedDuringRegistrationNeverReports() async throws {
   #expect(received.events.isEmpty)
 }
 
+/// An app that runs nowhere.
+private final class LaunchedApp: NSRunningApplication, @unchecked Sendable {
+  override var processIdentifier: pid_t { 4321 }
+  override var launchDate: Date? { Date(timeIntervalSince1970: 1_000) }
+  override var isTerminated: Bool { false }
+}
+
 /// Private notification centers stand in for the workspace, and no window is registered.
 @MainActor
 @Test(.timeLimit(.minutes(1)))
@@ -630,9 +637,8 @@ func systemNotificationsBecomeEvents() async throws {
   let received = Received()
   let sources = SystemSources(
     workspace: workspace, application: application, locks: locks, register: { _, _ in nil })
-  // Any app with a launch date. It only appears in the notifications posted here.
-  let app = try #require(
-    NSWorkspace.shared.runningApplications.first { ProcessIdentity($0) != nil })
+  // A build machine may run no app with a launch date.
+  let app = LaunchedApp()
   let process = try #require(ProcessIdentity(app))
   func post(_ name: Notification.Name) {
     workspace.post(
