@@ -196,7 +196,7 @@ The rest follows a few choices made along the way:
 
 The Swift code is written with AI agents, OpenAI's Codex and Anthropic's Claude Code, both run through T3 Code. Codex built the tracker and the first preview. Claude Code has done most of the work since. The owner sets the direction, makes the product decisions and tests with real windows. What those tests teach is recorded in [macOS behavior](docs/macos-behavior.md), and the reasons for each choice in [design](docs/design.md).
 
-The Rust fork is no longer part of this repository. It remains [in the Git history](https://github.com/elzoona/spacegaucho/tree/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust), with its build and recovery instructions. Its settings, recovery state and installation are separate from those of the Swift preview.
+The Rust fork is no longer part of this repository. It remains [in the Git history](https://github.com/elzoona/spacegaucho/tree/98c77a558fb62172330d0ce73124ad7a25197fc7/reference/rust), with its build and recovery instructions. Its settings, recovery state and installation are separate from those of the Swift preview.
 
 ## License
 

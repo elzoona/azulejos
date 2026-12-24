@@ -1,6 +1,6 @@
 # Rust to Swift compatibility
 
-This is a draft for roadmap item P3. It maps every user-facing feature in the Rust [controls](https://github.com/elzoona/spacegaucho/blob/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust/docs/controls.md), [configuration](https://github.com/elzoona/spacegaucho/blob/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust/docs/configuration.md) and [limitations](https://github.com/elzoona/spacegaucho/blob/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust/docs/limitations.md) to the Swift code or a [roadmap](roadmap.md) ID. Swift behavior was reviewed on 2026-12-24. The [decisions](#decisions) section records the owner's choices for 1.0. The unassigned features still need an answer.
+This is a draft for roadmap item P3. It maps every user-facing feature in the Rust [controls](https://github.com/elzoona/spacegaucho/blob/98c77a558fb62172330d0ce73124ad7a25197fc7/reference/rust/docs/controls.md), [configuration](https://github.com/elzoona/spacegaucho/blob/98c77a558fb62172330d0ce73124ad7a25197fc7/reference/rust/docs/configuration.md) and [limitations](https://github.com/elzoona/spacegaucho/blob/98c77a558fb62172330d0ce73124ad7a25197fc7/reference/rust/docs/limitations.md) to the Swift code or a [roadmap](roadmap.md) ID. Swift behavior was reviewed on 2026-12-24. The [decisions](#decisions) section records the owner's choices for 1.0. The unassigned features still need an answer.
 
 | Status | Meaning |
 | --- | --- |
@@ -191,7 +191,7 @@ P3 still needs a decision on a shortcut for the last used window, the lone-windo
 
 These affect how the Rust documents should be read.
 
-- Controls says every shortcut can move to another base modifier. The two Scratchpad chords always use Option in [the hotkey code](https://github.com/elzoona/spacegaucho/blob/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust/src/hotkeys.rs). They can be unbound, but `[shortcuts.bindings]` has no `scratchpad` command to bind elsewhere.
+- Controls says every shortcut can move to another base modifier. The two Scratchpad chords always use Option in [the hotkey code](https://github.com/elzoona/spacegaucho/blob/98c77a558fb62172330d0ce73124ad7a25197fc7/reference/rust/src/hotkeys.rs). They can be unbound, but `[shortcuts.bindings]` has no `scratchpad` command to bind elsewhere.
 - Limitations lists the options that Settings lacks but leaves out `float_new_windows`, which only the file and the CLI can set.
 
 ## Decisions
