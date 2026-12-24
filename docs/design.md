@@ -71,7 +71,7 @@ The built part is in [architecture](architecture.md#remembered-places). The reas
 - **The tree itself is kept, not a frame per window.** A window that returns to its leaf gets its split, share and neighbors back with no code of its own. It is the same thing as a minimized window.
 - **One mechanism for all three restarts.** An app that exits, Spacegaucho that quits and a Mac that restarts all leave places that wait for a window.
 - **No titles.** Two windows of the same size can swap their places. That is the price of saving nothing private.
-- **Limits of time and number.** The 60 s and 10 s come from the Rust app and the 50 places are a guess well below what a [worker thread can save](architecture.md#remembered-places). The owner has not confirmed them.
+- **Limits of time and number.** The 60 s and 10 s come from the Rust app and the 50 places are a guess well below what a [worker thread can save](architecture.md#remembered-places). The owner confirmed them on 2026-12-24.
 
 ## Testing on real windows
 
