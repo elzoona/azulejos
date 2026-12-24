@@ -41,6 +41,22 @@ public struct AppChoice: Equatable, Sendable {
 
 public enum SettingsError: Error { case invalid }
 
+extension TileLayout {
+  /// Its name in the files of this app.
+  var word: String {
+    switch self {
+    case .dwindle: "dwindle"
+    case .columns: "columns"
+    case .rows: "rows"
+    }
+  }
+
+  init?(word: String) {
+    guard let layout = Self.allCases.first(where: { $0.word == word }) else { return nil }
+    self = layout
+  }
+}
+
 /// A plain, versioned JSON file. Its words are independent of the labels in the UI.
 public struct SettingsFile: Sendable {
   /// Files of earlier previews lack everything from `newApps` on.
@@ -83,20 +99,12 @@ public struct SettingsFile: Sendable {
     }
   }
 
-  private static let layouts: [(name: String, layout: TileLayout)] = [
-    ("dwindle", .dwindle), ("columns", .columns), ("rows", .rows),
-  ]
-
   private let file: URL
   public init(directory: URL) { file = directory.appendingPathComponent("settings.json") }
 
   private static func layout(_ name: String) throws -> TileLayout {
-    guard let found = layouts.first(where: { $0.name == name }) else { throw SettingsError.invalid }
-    return found.layout
-  }
-
-  private static func name(_ layout: TileLayout) -> String {
-    layouts.first { $0.layout == layout }?.name ?? "dwindle"
+    guard let layout = TileLayout(word: name) else { throw SettingsError.invalid }
+    return layout
   }
 
   /// Returns nil if the file does not exist.
@@ -121,8 +129,8 @@ public struct SettingsFile: Sendable {
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     let arranged = settings.arranged
     let contents = Contents(
-      layout: Self.name(arranged.layout),
-      layouts: arranged.layouts.isEmpty ? nil : arranged.layouts.mapValues(Self.name),
+      layout: arranged.layout.word,
+      layouts: arranged.layouts.isEmpty ? nil : arranged.layouts.mapValues(\.word),
       gap: arranged.gap, newApps: settings.choice.newApps,
       included: settings.choice.included, excluded: settings.choice.excluded,
       shortcuts: settings.shortcuts.changes.isEmpty

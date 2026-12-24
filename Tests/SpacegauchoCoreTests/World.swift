@@ -1,6 +1,8 @@
 import CoreGraphics
-import SpacegauchoCore
+import Foundation
 import Testing
+
+@testable import SpacegauchoCore
 
 func ms(_ value: Int) -> Duration { .milliseconds(value) }
 
@@ -58,6 +60,15 @@ final class World: Journal, @unchecked Sendable {
   /// When a mouse button was last seen down.
   var heldAt: Duration?
   var pointer: CGPoint?
+  /// The same for every launch of an app.
+  var bundles: [ProcessIdentity: String] {
+    Dictionary(
+      uniqueKeysWithValues: apps.keys.filter { !unnamed.contains($0.pid) }.map {
+        ($0, "test.App\($0.pid)")
+      })
+  }
+  /// Bare executables, by PID.
+  var unnamed: Set<Int32> = []
   /// Processes that the session may write or restore now.
   var allowed: Set<ProcessIdentity> = []
   /// Runs before every write.
@@ -165,7 +176,8 @@ final class World: Journal, @unchecked Sendable {
       .init(
         displays: displays, settings: settings, apps: managed, reads: due, resting: resting,
         exited: exited, released: released, frontmost: frontmost,
-        commands: queue.entries, heldAt: heldAt, pointer: pointer, overview: overview),
+        commands: queue.entries, heldAt: heldAt, pointer: pointer, overview: overview,
+        bundles: bundles),
       journal: self, lease: lease, time: { self.now }, report: &report,
       open: { process, restoring in try self.connect(process) })
   }
@@ -266,6 +278,20 @@ final class World: Journal, @unchecked Sendable {
     return try Moves.restore(record, displays: displays, connect: connect, journal: self)
   }
 
+  /// Stop, and start again with what the file has. Returns false if windows are left to restore,
+  /// because the host does not start then.
+  @discardableResult
+  func restart() throws -> Bool {
+    try stop()
+    guard record.isEmpty else { return false }
+    let places = try JSONDecoder().decode(
+      SavedPlaces.self, from: JSONEncoder().encode(engine.places))
+    #expect(places == engine.places && places.isValid)
+    engine = Automatic(remembering: places)
+    queue = CommandQueue()
+    return true
+  }
+
   /// Holds after every pass that ran to its end.
   func check(_ label: Comment? = nil, sourceLocation: SourceLocation = #_sourceLocation) {
     let slots = engine.tracker.slots
@@ -281,6 +307,14 @@ final class World: Journal, @unchecked Sendable {
       engine.order.sorted() == slots.map(\.id).sorted(), label, sourceLocation: sourceLocation)
     #expect(Set(plan.map(\.slot)).count == plan.count, label, sourceLocation: sourceLocation)
     let arrangement = engine.arrangement
+    let waiting = arrangement.departed
+    #expect(Set(waiting.map(\.id)).isDisjoint(with: slots.map(\.id)), "A place has a window")
+    #expect(Set(waiting.map(\.id)).count == waiting.count, label)
+    #expect(
+      waiting.filter { $0.float == nil }.allSatisfy {
+        arrangement.tilings[$0.home]?.tree.slots.contains($0.id) == true
+      }, "A place is not in its tree", sourceLocation: sourceLocation)
+    #expect(engine.places.isValid, label, sourceLocation: sourceLocation)
     #expect(
       Set(plan.map(\.slot)).isDisjoint(with: arrangement.floats.keys), "A float has a tile",
       sourceLocation: sourceLocation)

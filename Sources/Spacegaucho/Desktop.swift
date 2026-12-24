@@ -74,7 +74,9 @@ enum Desktop {
       let spaces = Spaces.entry(for: uuids[index], in: shown)
       return Display(
         id: ids[index], area: screens[index].area, bounds: screens[index].bounds,
-        space: spaces?.current ?? 0, desktops: spaces?.desktops, key: uuids[index])
+        space: spaces?.current ?? 0, desktops: spaces?.desktops, key: uuids[index],
+        // Without UUIDs their order is the best that is left.
+        desktopKeys: spaces.map { $0.keys ?? $0.desktops.indices.map { "\($0)" } })
     }
   }
 

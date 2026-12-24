@@ -1,9 +1,9 @@
 import AppKit
 import CoreGraphics
-import SpacegauchoCore
 import Testing
 
 @testable import Spacegaucho
+@testable import SpacegauchoCore
 
 private let mailApp = AppEntry(process: app(1), name: "Mail", bundle: "test.Mail")
 private let notesApp = AppEntry(process: app(2), name: "Notes", bundle: "test.notes")
@@ -46,23 +46,36 @@ private final class Session {
   }
   deinit { try? FileManager.default.removeItem(at: folder) }
 
-  lazy var manager = Manager(
-    folder: folder, shortcuts: keys, keyboard: FakeKeyboard(), secureInput: { false },
-    snapshot: { [world] in try world.connect($0).evidence },
-    connect: { [world] process, _ in try world.connect(process) },
-    running: { [unowned self] in running }, frontmost: { [unowned self] in frontmost },
-    activate: { [unowned self] in activated.append($0) },
-    screens: { [unowned self] in displays }, time: time, sources: sources,
-    held: { [unowned self] in held }, pointer: { [unowned self] in pointer },
-    windows: { [world] in
-      world.all.flatMap { process in
-        world.apps[process]!.windows.map { WindowSample(id: $0.key, frame: $0.value.frame) }
-      }
-    }, showLanding: { [unowned self] in landings.append($0) },
-    locked: { [unowned self] in locked }, transition: { [unowned self] _ in transition },
-    presence: { [unowned self] process in
-      running.contains { $0.process == process } ? .running : .exited
-    })
+  private var current: Manager?
+  var manager: Manager {
+    if current == nil { current = makeManager() }
+    return current!
+  }
+
+  /// Quit, and open the app again.
+  func relaunch() {
+    current = nil
+  }
+
+  private func makeManager() -> Manager {
+    Manager(
+      folder: folder, shortcuts: keys, keyboard: FakeKeyboard(), secureInput: { false },
+      snapshot: { [world] in try world.connect($0).evidence },
+      connect: { [world] process, _ in try world.connect(process) },
+      running: { [unowned self] in running }, frontmost: { [unowned self] in frontmost },
+      activate: { [unowned self] in activated.append($0) },
+      screens: { [unowned self] in displays }, time: time, sources: sources,
+      held: { [unowned self] in held }, pointer: { [unowned self] in pointer },
+      windows: { [world] in
+        world.all.flatMap { process in
+          world.apps[process]!.windows.map { WindowSample(id: $0.key, frame: $0.value.frame) }
+        }
+      }, showLanding: { [unowned self] in landings.append($0) },
+      locked: { [unowned self] in locked }, transition: { [unowned self] _ in transition },
+      presence: { [unowned self] process in
+        running.contains { $0.process == process } ? .running : .exited
+      })
+  }
 
   func start() async throws {
     if !manager.hasPreview { await manager.preview()?.value }
@@ -596,4 +609,110 @@ func aChoiceMadeDuringAPassStaysVisible() async throws {
     displays: [Display(id: 1, area: .zero), Display(id: 2, area: .zero)], names: [1: "Built-in"],
     tiles: [.init(display: 1, frame: .zero, app: "Mail")])
   #expect(diagram.summary == "Built-in: Mail. Display: no windows")
+}
+
+// MARK: Places
+
+extension Session {
+  fileprivate var file: URL { folder.appendingPathComponent("places.json") }
+  fileprivate var changed: Date? {
+    try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
+  }
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)), arguments: [true, false])
+func placesAreSavedOnChangesAndUsedByTheNextStart(_ relaunches: Bool) async throws {
+  let session = try Session()
+  session.manager.includeAll(true)
+  try await session.start()
+  await session.advance(.seconds(2))
+  session.keys.action?(.larger)
+  session.keys.action?(.sendNext)
+  await session.advance(.seconds(2))
+  let frames = [mailApp, notesApp, toolApp].map(session.frames)
+  let saved = try PlacesFile(directory: session.folder).load()
+  #expect(saved == session.manager.session.places)
+  #expect(saved.windows.map(\.app) == ["test.mail", "test.mail", "test.notes", "test.notes"])
+  let before = session.changed
+  await session.advance(.seconds(30))
+  #expect(session.changed == before, "Nothing changed, so nothing is written")
+
+  await session.stop()
+  #expect(session.changed == before)
+  #expect(session.frames(mailApp) == session.homes(mailApp))
+  if relaunches { session.relaunch() }
+  #expect(!session.manager.blocked)
+  await session.manager.preview()?.value
+  // The preview shows where the windows will go.
+  let plan = session.manager.plan.map(\.target)
+  try await session.start()
+  await session.advance(.seconds(2))
+  #expect(session.manager.plan.map(\.target) == plan)
+  #expect([mailApp, notesApp].map(session.frames) == Array(frames[..<2]))
+  await session.stop()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aRelaunchedAppGetsItsPlaceBackInTheHost() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(2))
+  let frames = session.frames(notesApp)
+  session.running = [mailApp, toolApp]
+  session.world.apps[notesApp.process] = nil
+  session.sources.receive?(.apps)
+  await session.advance(.seconds(5))
+  #expect(session.plan == [11, 12, 31, 32])
+
+  let again = AppEntry(process: app(2, launch: 2), name: "Notes", bundle: "Test.Notes")
+  for (id, frame) in zip([41, 42] as [UInt32], frames) {
+    session.world.open(id, in: again.process, at: frame)
+  }
+  session.world.allowed.insert(again.process)
+  session.running = [mailApp, again, toolApp]
+  session.sources.receive?(.apps)
+  await session.advance(.seconds(5))
+  #expect(session.plan == [11, 12, 31, 32, 41, 42])
+  #expect(session.frames(again) == frames)
+  await session.stop()
+}
+
+@MainActor
+@Test(
+  .timeLimit(.minutes(1)),
+  arguments: ["bad", #"{"version":2,"displays":[],"windows":[]}"#, #"{"version":1}"#])
+func unusablePlacesStayUntouchedAndStopNothing(_ text: String) async throws {
+  let session = try Session()
+  try Data(text.utf8).write(to: session.file)
+  #expect(!session.manager.blocked)
+  #expect(session.manager.activity.latestError?.contains("places.json") == true)
+  try await session.start()
+  await session.advance(.seconds(2))
+  #expect(session.plan.count == 6)
+  await session.stop()
+  #expect(session.manager.pending.isEmpty)
+  #expect(try String(contentsOf: session.file, encoding: .utf8) == text)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func placesThatCannotBeSavedAreReportedOnceAndTilingGoesOn() async throws {
+  let session = try Session()
+  _ = session.manager
+  // Nothing can replace a folder that is not empty.
+  try FileManager.default.createDirectory(
+    at: session.file.appendingPathComponent("full"), withIntermediateDirectories: true)
+  try await session.start()
+  for _ in 0..<3 {
+    session.keys.action?(.larger)
+    await session.advance(.seconds(2))
+  }
+  #expect(session.manager.automatic)
+  #expect(session.plan.count == 6)
+  let errors = session.manager.activity.entries.filter { $0.line.contains("Save places") }
+  #expect(errors.count == 1)
+  await session.stop()
+  #expect(session.manager.pending.isEmpty)
 }

@@ -8,8 +8,7 @@ The Rust app is the source for macOS behavior. It is kept outside this repositor
 
 ## Order of work
 
-1. T4 on two displays.
-2. W3 and W4: Spaces, Mission Control and remembered places.
+1. T4 on two displays, with Spaces, Mission Control and remembered places.
 
 Every write to a window goes through a [move batch](architecture.md#move-batches).
 
@@ -59,6 +58,15 @@ Shared workspaces that span all displays, like virtual desktops in GNOME, are ma
 2. Nothing is written while a Space is changing or Mission Control is open.
 
 Sending a window to another Space has no public API, so there is no command for it. The user drags the window in Mission Control. See D2 in the [roadmap](roadmap.md#deferred-candidates).
+
+## Remembered places
+
+The built part is in [architecture](architecture.md#remembered-places). The reasons:
+
+- **The tree itself is kept, not a frame per window.** A window that returns to its leaf gets its split, share and neighbors back with no code of its own. It is the same thing as a minimized window.
+- **One mechanism for all three restarts.** An app that exits, Spacegaucho that quits and a Mac that restarts all leave places that wait for a window.
+- **No titles.** Two windows of the same size can swap their places. That is the price of saving nothing private.
+- **Limits of time and number.** The 60 s and 10 s come from the Rust app and the 50 places are a guess well below what a [worker thread can save](architecture.md#remembered-places). The owner has not confirmed them.
 
 ## Testing on real windows
 

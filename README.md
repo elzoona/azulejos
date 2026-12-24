@@ -31,6 +31,8 @@ The layouts and the gap are saved in `~/Library/Application Support/Spacegaucho 
 
 Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. To edit it, quit the preview first. If the file is invalid, the preview logs an error, uses defaults and leaves the file unchanged. The Rust app's configuration is never read.
 
+Beside it, `places.json` remembers where windows belong, see [after a restart](#after-a-restart). It holds bundle identifiers, display and desktop UUIDs, sizes and positions, and no window titles or document paths. To forget all places, quit the preview and delete the file. If it is damaged or from a newer version, the preview logs an error, starts without it and leaves it unchanged.
+
 ## Inspect a failure
 
 Click **Log** beside **Accessibility…** or press **⇧⌘L**. Retry **Preview** and choose **Copy latest error**. Errors name the app when it is known. If a window did not end up where it should, the error gives the wanted and the actual size and position. A failed Accessibility call includes its operation, attribute where applicable, symbolic error and numeric code. The window number is its position in that observation.
@@ -81,6 +83,16 @@ If you turn off Accessibility access, tiling stops and the original frames stay 
 
 The menu bar item shows the status and has the main commands. Closing the window keeps tiling running. Use the menu bar item to open it again, to stop or to quit.
 
+### After a restart
+
+When you quit an app and open it again, its windows return to their display, tile and size, or float where they did. The same happens when Spacegaucho or the Mac restarts, once you start tiling again.
+
+- Windows are told apart by size and position, because titles are not saved. Two windows of one app can swap places.
+- A window that you close while its app goes on running is forgotten.
+- An app has a minute to open its windows again. One that you open later is new.
+- A window returns to a desktop only while that desktop is shown. macOS decides on which one it opens.
+- Apps you exclude are forgotten.
+
 ### Shortcuts
 
 Shortcuts work only during automatic tiling. Change, clear or reset each one in **Settings → Shortcuts**.
@@ -110,7 +122,7 @@ Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so
 
 ### Floats
 
-A float leaves the layout and stays where you put it, at any size. It belongs to the display its center is on. If that display is disconnected, the float moves to another one and returns later. Otherwise only sending it to another display moves it. macOS has no public way to keep another app's window above all others, so a float can be covered. Floats last until you stop.
+A float leaves the layout and stays where you put it, at any size. It belongs to the display its center is on. If that display is disconnected, the float moves to another one and returns later. Otherwise only sending it to another display moves it. macOS has no public way to keep another app's window above all others, so a float can be covered.
 
 Drag a float to an edge of any display to snap it there. The sides and the bottom give it that half, the corners a quarter and the top the whole display. It stays a float and the tiles do not change. Drag it away and it gets its size back. An outline shows the result while you drag, and there is none where the float stays as you drop it.
 

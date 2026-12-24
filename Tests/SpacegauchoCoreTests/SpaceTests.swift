@@ -461,6 +461,23 @@ func aRestoreGoesOnWhenTheSpaceIsShown() async throws {
   #expect(located.everywhere == [4])
 }
 
+@Test func desktopsAreNamedByTheUUIDsOfTheWindowServer() {
+  func keys(_ uuids: [Any?]) -> [String]? {
+    let spaces = uuids.enumerated().map { index, uuid -> [String: Any] in
+      var space: [String: Any] = ["ManagedSpaceID": index + 1, "type": 0]
+      space["uuid"] = uuid
+      return space
+    }
+    return Spaces.parse([
+      ["Display Identifier": "A", "Current Space": spaces[0], "Spaces": spaces]
+    ])[0].keys
+  }
+  // The first desktop ever made has an empty one.
+  #expect(keys(["", "one"]) == ["", "one"])
+  #expect(keys(["one", nil]) == nil)
+  #expect(keys(["one", "one"]) == nil)
+}
+
 @Test func onlyASurfaceThatCoversADisplayIsMissionControl() {
   let displays = [left, right]
   func isOverview(_ layer: Int, _ bundle: String?, _ frame: CGRect) -> Bool {

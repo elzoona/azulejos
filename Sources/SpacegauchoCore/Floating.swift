@@ -54,6 +54,37 @@ public struct FloatingWindow: Equatable, Sendable {
   }
 }
 
+/// Saved without its display, which the desktop it is listed under tells.
+extension FloatingWindow: Codable {
+  private enum CodingKeys: CodingKey { case offset, size, unsnapped }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    home = 0
+    offset = try values.decode(CGPoint.self, forKey: .offset)
+    size = try values.decode(CGSize.self, forKey: .size)
+    unsnapped = try values.decodeIfPresent(CGSize.self, forKey: .unsnapped)
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var values = encoder.container(keyedBy: CodingKeys.self)
+    try values.encode(offset, forKey: .offset)
+    try values.encode(size, forKey: .size)
+    try values.encodeIfPresent(unsnapped, forKey: .unsnapped)
+  }
+
+  /// Only what is saved.
+  var settled: FloatingWindow {
+    var float = self
+    (float.home, float.host, float.pending) = (0, nil, nil)
+    return float
+  }
+
+  var isUsable: Bool {
+    [size, unsnapped ?? size].allSatisfy { CGRect(origin: offset, size: $0).isUsable }
+  }
+}
+
 extension Arrangement {
   func display(_ id: UInt32) -> Display? { displays.first { $0.id == id } }
 

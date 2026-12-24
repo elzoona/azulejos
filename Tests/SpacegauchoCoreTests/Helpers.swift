@@ -1,8 +1,8 @@
 import CoreGraphics
-import SpacegauchoCore
 import Testing
 
 @testable import Spacegaucho
+@testable import SpacegauchoCore
 
 /// The app of `Fake`, `Worker` and `AutomaticSession`.
 let fakeApp = ProcessIdentity(pid: 73, launchedAt: 99)
@@ -55,8 +55,10 @@ extension Automatic {
   }
 
   /// Every slot in display and tree order, whether or not its window can be shown, then the floats.
+  /// Without the places that wait for an app.
   var order: [Int] {
     arrangement.tilings.sorted { $0.key < $1.key }.flatMap(\.value.tree.slots)
+      .filter { slot in !arrangement.departed.contains { $0.id == slot } }
       + arrangement.floats.keys.sorted()
   }
 }

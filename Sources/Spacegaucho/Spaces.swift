@@ -27,6 +27,9 @@ enum Spaces {
     let display: String
     let current: UInt64
     let desktops: [UInt64]
+    /// The UUIDs of the desktops, which macOS keeps when it restarts. That of the first one ever made
+    /// is empty.
+    var keys: [String]?
     /// Those of fullscreen windows.
     var fullscreen: [UInt64] = []
   }
@@ -48,11 +51,14 @@ enum Spaces {
         let spaces = entry["Spaces"] as? [[String: Any]]
       else { return nil }
       let isDesktop = { (space: [String: Any]) in (space["type"] as? NSNumber)?.intValue == 0 }
-      let desktops = spaces.filter(isDesktop).compactMap(id)
+      let own = spaces.filter { isDesktop($0) && id($0) != nil }
+      let desktops = own.compactMap(id)
+      let keys = own.compactMap { $0["uuid"] as? String }
       return desktops.isEmpty
         ? nil
         : Shown(
           display: display, current: current, desktops: desktops,
+          keys: Set(keys).count == desktops.count ? keys : nil,
           fullscreen: spaces.filter { !isDesktop($0) }.compactMap(id))
     }
   }

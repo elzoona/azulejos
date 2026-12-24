@@ -51,7 +51,7 @@ private struct Simulation {
     for _ in 0..<Int.random(in: 0...2, using: &dice) { open(in: process) }
   }
 
-  private mutating func open(in process: ProcessIdentity) {
+  private mutating func open(in process: ProcessIdentity, at frame: CGRect? = nil) {
     guard world.apps.values.reduce(0, { $0 + $1.windows.count }) < 14,
       let area = world.displays.filter(\.showsDesktop).randomElement(using: &dice)?.area
     else { return }
@@ -59,10 +59,10 @@ private struct Simulation {
     // never that of a tile.
     let origin = CGPoint(
       x: area.minX + CGFloat(nextWindow) * 7 + 1, y: area.minY + CGFloat(nextWindow) * 3 + 1)
-    let kind = Int.random(in: 0..<6, using: &dice)
-    world.open(
-      nextWindow, in: process, at: CGRect(origin: origin, size: CGSize(width: 405, height: 304))
-    ) { window in
+    let usual = CGRect(origin: origin, size: CGSize(width: 405, height: 304))
+    let isUsable = world.displays.contains { $0.showsDesktop && $0.area.intersects(frame ?? usual) }
+    let kind = frame == nil ? Int.random(in: 0..<6, using: &dice) : 6
+    world.open(nextWindow, in: process, at: isUsable ? frame ?? usual : usual) { window in
       if kind == 0 { window.grid = CGSize(width: 9, height: 19) }
       if kind == 1 { window.minimum = CGSize(width: 400, height: 250) }
       if kind == 2 { window.maximum = CGSize(width: 700, height: 600) }
@@ -166,7 +166,34 @@ private struct Simulation {
     }
   }
 
+  /// Every app answers and every window can be reached.
+  private func showEverything() {
+    for process in world.all {
+      world.apps[process]?.hangs = false
+      world.apps[process]?.hidden = false
+      world.apps[process]?.stuck = []
+      for id in world.apps[process]!.order { world.apps[process]?.windows[id]?.exclusion = nil }
+    }
+  }
+
+  /// Stop and start again. The host does that only once every window is restored.
+  private mutating func restart() throws {
+    let canRestore = world.record.sessions.allSatisfy { session in
+      session.originals.allSatisfy { world.apps[session.process]?.windows[$0.id] != nil }
+    }
+    guard canRestore, world.displays.count == 2 else { return }
+    showEverything()
+    let shown = world.displays
+    try eachPair { try world.stop() }
+    world.displays = shown
+    #expect(try world.restart())
+    world.check("Restart")
+    lastDisplays = []
+    log.append("restart")
+  }
+
   private mutating func change() throws {
+    if chance(4) { return try restart() }
     if hasSpaces, chance(25) { return chance(60) ? show() : take() }
     let process = world.all.randomElement(using: &dice)
     switch Int.random(in: 0..<23, using: &dice) {
@@ -175,6 +202,7 @@ private struct Simulation {
       log.append("launch")
     case 1:
       guard world.apps.count > 1, let process else { return }
+      let old = world.apps[process]!
       world.apps[process] = nil
       exited.insert(process)
       excluded.remove(process)
@@ -182,7 +210,11 @@ private struct Simulation {
       if chance(50) {
         let again = ProcessIdentity(pid: process.pid, launchedAt: process.launchedAt + 1)
         world.apps[again] = World.App()
-        open(in: again)
+        // Often with windows where they were, but not exactly on a tile of another one.
+        for window in old.windows.sorted(by: { $0.key < $1.key }).map(\.value) where chance(60) {
+          open(in: again, at: window.frame.offsetBy(dx: 3, dy: 3))
+        }
+        if chance(50) { open(in: again) }
       }
     case 2...5:
       guard let process else { return }
@@ -351,12 +383,7 @@ private struct Simulation {
     // Everything answers again, so everything can be tiled and then restored.
     if hasSpaces, world.displays.count == 1 { plug() }
     world.displays = displays
-    for process in world.all {
-      world.apps[process]?.hangs = false
-      world.apps[process]?.hidden = false
-      world.apps[process]?.stuck = []
-      for id in world.apps[process]!.order { world.apps[process]?.windows[id]?.exclusion = nil }
-    }
+    showEverything()
     var placed: Set<UInt32> = []
     for index in 0...(hasSpaces ? 1 : 0) {
       if hasSpaces { world.show(displays[0].desktops[index], displays[1].desktops[index]) }

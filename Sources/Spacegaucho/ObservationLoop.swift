@@ -24,9 +24,12 @@ struct SystemTime: LoopTime {
   }
 }
 
-/// Runs passes, previews and restores one at a time, away from the main thread.
+/// Runs passes, previews, restores and saves of places one at a time, away from the main thread.
 struct SerialWorker: Sendable {
   private let queue = DispatchQueue(label: "Spacegaucho Accessibility", qos: .userInitiated)
+
+  /// In the order of these calls.
+  func start(_ work: @escaping @Sendable () -> Void) { queue.async(execute: work) }
 
   func run<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
     await withCheckedContinuation { continuation in
@@ -50,6 +53,8 @@ final class ObservationLoop {
     /// The running apps to tile.
     let apps: [ProcessIdentity]
     let frontmost: ProcessIdentity?
+    /// Their bundle identifiers, of those that have one.
+    let bundles: [ProcessIdentity: String]
   }
 
   struct Update {
@@ -292,7 +297,7 @@ final class ObservationLoop {
         displays: displays, settings: settings, apps: apps,
         reads: pass.reads, resting: pass.resting, exited: exited, released: released,
         frontmost: request.frontmost, commands: commands.entries, heldAt: heldAt,
-        pointer: heldPointer, overview: overview),
+        pointer: heldPointer, overview: overview, bundles: request.bundles),
       lease: lease, connect: connect, journal: journal, time: time)
     let worker = worker
     Task {

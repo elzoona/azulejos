@@ -40,6 +40,15 @@ The reference app handles more cases than are listed here. Add them when their b
 | While the screen is locked, Accessibility reports every window as gone | Rust app | Runs no pass while locked | [Observation loop](architecture.md#observation-loop) |
 | An app that hangs blocks each call until its timeout | Apple | Uses a 500 ms timeout and reads that app less often | `ObservationSchedule` |
 
+## Quitting and launching apps
+
+| Behavior | Known by | What the code does | Evidence |
+| --- | --- | --- | --- |
+| An app that quits can close its windows one by one before its process exits | Rust app | Remembers windows that closed less than 10 s before the exit | `windowsClosedJustBeforeTheExitAreRemembered` |
+| A relaunched app can open its windows at their last frames | Assumed. Depends on the app and on **Close windows when quitting an application** in System Settings | Prefers the place with the same frame, then the same size | `aRelaunchedAppGetsItsTilesBack` |
+| Its windows can appear one by one over several seconds | Assumed | Keeps places for 60 s after the app has windows | `windowsThatAppearOneByOneEachGetAPlace` |
+| macOS or the app chooses the Space on which a window opens again | Assumed | Gives a window only places on a desktop that is shown, or on a display that is away | `aWindowIsNotSentToADesktopThatIsNotShown` |
+
 ## Focus
 
 | Behavior | Known by | What the code does | Evidence |
@@ -80,7 +89,10 @@ Some apps, such as Arc, accept a focus request and still stay behind. The Rust a
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
 | A display can get another ID when it is connected again. Its UUID stays | Rust app | Uses the first ID seen for a UUID | `DisplayIdentities` |
-| Two monitors of the same model may be told apart only by their connector, so swapping the cables could swap their UUIDs | Assumed. Three displays, two of them the same model, have different UUIDs | Nothing. The layouts of the two would be swapped | None |
+| `CGSCopyManagedDisplaySpaces` gives each desktop a UUID. That of the first desktop ever made is an empty string. macOS also has them on disk, in `com.apple.spaces.plist` | Measured, 27.2.1, reading only | Names desktops by them in `places.json`, the empty one too. If they are missing or not unique it uses the order of the desktops | `desktopsAreNamedByTheUUIDsOfTheWindowServer` |
+| The UUIDs of desktops stay the same when the Mac restarts, but the IDs of Spaces and displays can change | Assumed, because the UUIDs are on disk | Finds saved places by UUID only | `everythingReturnsAfterTheMacRestarts`. P2 tests it |
+| macOS can reorder desktops by recent use, so their order does not name them | Apple, a setting under Desktop & Dock | Prefers the UUIDs | `Desktop` |
+| Two monitors of the same model may be told apart only by their connector, so swapping the cables could swap their UUIDs | Assumed. Three displays, two of them the same model, have different UUIDs | Nothing. The layouts and remembered places of the two would be swapped | None |
 | Displays disappear and return in steps | Assumed | Waits 500 ms, at most 2 s | `ObservationSchedule` |
 | With **Displays have separate Spaces** off, a fullscreen window turns the other displays black. Changing the setting needs a new login | Seen by the owner | Recommends leaving it on, and is built for that | [README](../README.md) |
 | Nothing public tells which Space a window is on or which one a display shows. The private window server calls do, for windows on every Space, including those that Accessibility does not list | Measured, 27.2, reading only. 152 windows took about 6 ms. `CGSCopyManagedDisplaySpaces` names displays by UUID | Looks the calls up at launch and only reads. Without them everything counts as one Space | `Spaces`, `SpaceTests.swift` |
@@ -94,6 +106,12 @@ Some apps, such as Arc, accept a focus request and still stay behind. The Rust a
 | A window assigned to all desktops is on several Spaces at once | Assumed | Leaves it alone | `Spaces.locate` |
 | No public API moves another app's window to a different Space | Apple offers none | Leaves that to Mission Control. See D2 in the [roadmap](roadmap.md) | None |
 | Lock notifications are held back from an app that is not active, unless it asks for immediate delivery | Apple | Asks for immediate delivery | `ObservationSources` |
+
+## Threads
+
+| Behavior | Known by | What the code does | Evidence |
+| --- | --- | --- | --- |
+| A dispatch worker thread has a stack of 512 KB, and running over it ends the app. Our split trees are read by recursion, one step for each level. In a debug build, encoding one crashed between 140 and 150 levels and arranging one between 200 and 240 | Measured, 27.2.1, in the test process | At most 50 places wait. Open windows on one desktop have no limit | `onlySoManyPlacesWait` |
 
 ## Permission, signing and launching
 

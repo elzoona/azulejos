@@ -84,6 +84,12 @@ final class Manager: ObservableObject {
   private let settings: SettingsFile
   /// Off until loading succeeds, so an invalid file or a second copy never overwrites settings.
   private var savesSettings = false
+  private let placesFile: PlacesFile
+  /// The same for the places of windows.
+  private var savesPlaces = false
+  private var placesFailed = false
+  /// As the last pass that counts left them.
+  private var places = SavedPlaces()
   var quitting: (() -> Void)?
 
   deinit {
@@ -132,6 +138,7 @@ final class Manager: ObservableObject {
     self.secureInput = secureInput
     journal = FileJournal(directory: folder)
     settings = SettingsFile(directory: folder)
+    placesFile = PlacesFile(directory: folder)
     do {
       try FileManager.default.createDirectory(
         at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -149,6 +156,7 @@ final class Manager: ObservableObject {
     }
     if !blocked {
       loadSettings()
+      loadPlaces()
       updateShortcuts()
     }
     keyboard.watch { [weak self] in self?.updateShortcuts() }
@@ -197,6 +205,41 @@ final class Manager: ObservableObject {
         SavedSettings(arranged, choice: choice, shortcuts: keys))
     } catch {
       activity.failure("Save settings", error)
+    }
+  }
+
+  // MARK: Places
+
+  private func loadPlaces() {
+    do {
+      places = try placesFile.load()
+      savesPlaces = true
+    } catch {
+      activity.record(
+        "Load places — places.json is invalid, unreadable or from a newer version. Windows do not return to earlier places, and the file is left unchanged.",
+        isError: true)
+    }
+  }
+
+  private func remember(_ next: SavedPlaces) {
+    guard next != places else { return }
+    places = next
+    guard savesPlaces else { return }
+    let file = placesFile
+    worker.start { [weak self] in
+      let result = Result { try file.save(next) }
+      Task { @MainActor in self?.savedPlaces(result) }
+    }
+  }
+
+  /// Nothing depends on this file, so tiling goes on. It is saved again with the next change.
+  private func savedPlaces(_ result: Result<Void, any Error>) {
+    switch result {
+    case .success: placesFailed = false
+    case .failure(let error):
+      // Once is enough for a disk that stays full.
+      if !placesFailed { activity.failure("Save places", error) }
+      placesFailed = true
     }
   }
 
@@ -309,6 +352,11 @@ final class Manager: ObservableObject {
 
   private var included: [ProcessIdentity] { apps.filter(isIncluded).map(\.process) }
 
+  private var bundles: [ProcessIdentity: String] {
+    Dictionary(apps.compactMap { app in app.bundle.map { (app.process, $0) } }) { first, _ in first
+    }
+  }
+
   func include(_ app: AppEntry, _ isIncluded: Bool) {
     decide(app, isIncluded)
     choiceChanged()
@@ -385,7 +433,7 @@ final class Manager: ObservableObject {
     do {
       session = try Automatic(
         previewing: evidence.map { ($0.process, $0.evidence) }, displays: displays,
-        settings: arranged)
+        settings: arranged, remembering: places, bundles: bundles)
     } catch {
       activity.failure("Preview", error)
       hasPreview = false
@@ -635,7 +683,7 @@ extension Manager {
         guard let self else { return nil }
         refreshApps()
         checkSecureInput()
-        return .init(apps: included, frontmost: currentFront())
+        return .init(apps: included, frontmost: currentFront(), bundles: bundles)
       },
       report: { [weak self] in self?.handle($0) })
   }
@@ -715,6 +763,7 @@ extension Manager {
           ? "No managed windows set aside" : "Set aside · " + aside.joined(separator: " · "))
     }
     session = update.engine
+    remember(session.places)
     displays = update.displays
     unreadable = Set(failing.keys)
     message = "Automatic tiling · \(plan.count) windows · \(session.members.count) apps"

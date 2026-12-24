@@ -12,7 +12,7 @@ This is a draft for roadmap item P3. It maps every user-facing feature in the Ru
 | Dropped | Left out of Swift. See [decisions](#decisions). |
 | Proposed drop | Recommended to leave out of Swift. The owner has not confirmed it. |
 
-The preview tiles every included app on every display. It saves the layout, the gap, the choice of apps and the shortcuts between launches. "Settings" in the Rust column means the app's Settings window.
+The preview tiles every included app on every display. It saves the layout, the gap, the choice of apps, the shortcuts and the places of windows between launches. "Settings" in the Rust column means the app's Settings window.
 
 ## Shortcuts and focus
 
@@ -29,7 +29,7 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 | Resize a tile | Option+- and Option+= change it by 50 points. The CLI also sets an exact width or height. | Partial | T2 | By 50 points. An exact size needs a CLI. `sizesBalanceTurnAndFullscreenLayout` |
 | Balance a split | `balance` equalizes the immediate split | Supported | T2 | `sizesBalanceTurnAndFullscreenLayout` |
 | Fullscreen Layout | Option+Shift+F stacks all tiles at full size without native fullscreen | Supported | T2 | `sizesBalanceTurnAndFullscreenLayout` |
-| Float or retile | Option+Shift+Space. The state survives switches and restarts. | Partial | T2, W4 | Lasts for the session. `aFloatLeavesTheTreeAndIsNotWrittenAnyMore`, `aFloatComesBackWithItsDisplay` |
+| Float or retile | Option+Shift+Space. The state survives switches and restarts. | Supported | T2, W4 | `aFloatReturnsAsAFloat`, `aFloatLeavesTheTreeAndIsNotWrittenAnyMore`, `aFloatComesBackWithItsDisplay` |
 | Pin | A float that shows on every workspace of its display | Dropped | None | A float does the same with one workspace per display. See [decisions](#decisions) |
 | Switch or send to a workspace | Option+1 to 0 and named letters. Shift sends the window. A repeat cycles windows. | Deferred | None | See [decisions](#decisions) |
 | Previous workspace | Option+Tab, across displays | Deferred | None | See [decisions](#decisions) |
@@ -92,8 +92,8 @@ Each display has one fixed workspace and no window is ever hidden. See [decision
 | Parking and switch rollback | Shows incoming windows before hiding outgoing ones. A timeout rolls back. | Deferred | None | See [decisions](#decisions) |
 | Remember focus per workspace | Restores the last tile or float. An empty workspace can be the target. | Deferred | None | See [decisions](#decisions) |
 | Follow external activation | The Dock or ⌘Tab switches to the window's workspace | Deferred | None | See [decisions](#decisions) |
-| Restore after restart | Order, splits, weights, floats and focus | Planned | W4 | |
-| Remembered placements | `window-memory.json` puts windows back after an app relaunch or reboot | Planned | W4 | Without titles or document paths |
+| Restore after restart | Order, splits, weights, floats and focus | Partial | W4 | Everything but focus, after tiling is started again. `aNewSessionPutsWindowsBackWhereTheyWere`, `everythingReturnsAfterTheMacRestarts` |
+| Remembered placements | `window-memory.json` puts windows back after an app relaunch or reboot | Supported | W4 | `places.json`, without titles or document paths. `aRelaunchedAppGetsItsTilesBack`, `placesAreSavedOnChangesAndUsedByTheNextStart` |
 | Launch on switch | `launch` opens up to a list of apps for a workspace | Deferred | None | See [decisions](#decisions) |
 | Ghost Slots | Reserves and draws slots while those apps start | Deferred | None | See [decisions](#decisions) |
 | Workspace HUD | `hud`, `hud_style` and `hud_position` show icons or layouts at the top or bottom of each display | Deferred | None | See [decisions](#decisions) |
