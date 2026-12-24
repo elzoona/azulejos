@@ -2,7 +2,7 @@
 
 Drag a window to the top-left corner. It takes a quarter of the display. Open a second window. Which empty space does it get?
 
-Run this test from the repository root with Swift 6 on macOS 14 or later. It uses a fake desktop, so you can leave the preview closed.
+Run this test from the repository root with Swift 6 on macOS 15 or later. It uses a fake desktop, so you can leave the preview closed.
 
 ```sh
 scripts/test --filter theNextWindowFillsTheEmptyPlace

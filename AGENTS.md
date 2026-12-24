@@ -1,6 +1,6 @@
 # Working on Azulejos
 
-Build the macOS window manager in Swift 6 at the repository root. Target macOS 14 or later. The Swift preview and the installed Rust/Rune app have separate builds, identities and recovery state. Keep the Swift package independent of Cargo, Rune and the Rust app.
+Build the macOS window manager in Swift 6 at the repository root. Target macOS 15 or later. The Swift preview and the installed Rust/Rune app have separate builds, identities and recovery state. Keep the Swift package independent of Cargo, Rune and the Rust app.
 
 ## Start here
 

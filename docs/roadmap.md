@@ -2,7 +2,7 @@
 
 **Next task —** P2 and T4 need live qualification across apps, displays and Spaces, including restarts for W4. See the [order of work](design.md#order-of-work). Read [AGENTS.md](../AGENTS.md) and [architecture](architecture.md) first.
 
-**Proposed 1.0 outcome.** A macOS 14+ user can install a signed Swift app, grant Accessibility access, tile multiple apps across displays, navigate workspaces, configure rules and shortcuts, and recover every managed window after interruption. The app remains usable without Screen Recording, SIP changes or telemetry. The Rust app supplies behavior examples and migration cases. Decide feature parity explicitly in P3.
+**Proposed 1.0 outcome.** A macOS 15+ user can install a signed Swift app, grant Accessibility access, tile multiple apps across displays, navigate workspaces, configure rules and shortcuts, and recover every managed window after interruption. The app remains usable without Screen Recording, SIP changes or telemetry. The Rust app supplies behavior examples and migration cases. Decide feature parity explicitly in P3.
 
 The [Swift walkthrough](swift-walkthrough.md) introduces the core through the snapping, tab replacement and rollback tests.
 
