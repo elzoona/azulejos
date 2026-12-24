@@ -38,6 +38,7 @@ private func withFolder(_ body: (URL, URL) throws -> Void) throws {
 @Test(arguments: [
   "bad", #"{"version":2,"layout":"rows","gap":12}"#, #"{"version":1,"layout":"spiral","gap":12}"#,
   #"{"version":1,"layout":"rows","gap":49}"#, #"{"version":1,"layout":"rows","gap":-1}"#,
+  #"{"version":1,"layout":"rows","layouts":{"a":"spiral"},"gap":1}"#,
 ])
 func invalidSettingsUseDefaultsAndStayUntouched(_ text: String) throws {
   try withFolder { folder, file in

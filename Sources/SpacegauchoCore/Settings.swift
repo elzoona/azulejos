@@ -2,16 +2,14 @@ import Foundation
 
 public struct SavedSettings: Equatable, Sendable {
   public static let gaps: ClosedRange<CGFloat> = 0...48
-  public var layout: TileLayout
-  public var gap: CGFloat
+  public var arranged: LayoutSettings
   public var choice: AppChoice
   public var shortcuts: ShortcutSettings
   public init(
-    layout: TileLayout = .dwindle, gap: CGFloat = 8, choice: AppChoice = AppChoice(),
+    _ arranged: LayoutSettings = LayoutSettings(), choice: AppChoice = AppChoice(),
     shortcuts: ShortcutSettings = ShortcutSettings()
   ) {
-    self.layout = layout
-    self.gap = gap
+    self.arranged = arranged
     self.choice = choice
     self.shortcuts = shortcuts
   }
@@ -49,6 +47,8 @@ public struct SettingsFile: Sendable {
   private struct Contents: Codable {
     var version = 1
     var layout: String
+    /// By the UUID of the display.
+    var layouts: [String: String]?
     var gap: CGFloat
     var newApps: Bool?
     var included: [String]?
@@ -90,16 +90,26 @@ public struct SettingsFile: Sendable {
   private let file: URL
   public init(directory: URL) { file = directory.appendingPathComponent("settings.json") }
 
+  private static func layout(_ name: String) throws -> TileLayout {
+    guard let found = layouts.first(where: { $0.name == name }) else { throw SettingsError.invalid }
+    return found.layout
+  }
+
+  private static func name(_ layout: TileLayout) -> String {
+    layouts.first { $0.layout == layout }?.name ?? "dwindle"
+  }
+
   /// Returns nil if the file does not exist.
   public func load() throws -> SavedSettings? {
     let data: Data
     do { data = try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile { return nil }
     guard let contents = try? JSONDecoder().decode(Contents.self, from: data),
-      contents.version == 1, SavedSettings.gaps.contains(contents.gap),
-      let layout = Self.layouts.first(where: { $0.name == contents.layout })?.layout
+      contents.version == 1, SavedSettings.gaps.contains(contents.gap)
     else { throw SettingsError.invalid }
     return SavedSettings(
-      layout: layout, gap: contents.gap,
+      LayoutSettings(
+        layout: try Self.layout(contents.layout),
+        layouts: try (contents.layouts ?? [:]).mapValues(Self.layout), gap: contents.gap),
       choice: AppChoice(
         newApps: contents.newApps ?? true, included: contents.included ?? [],
         excluded: contents.excluded ?? []),
@@ -109,9 +119,11 @@ public struct SettingsFile: Sendable {
   public func save(_ settings: SavedSettings) throws {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    let name = Self.layouts.first { $0.layout == settings.layout }?.name ?? "dwindle"
+    let arranged = settings.arranged
     let contents = Contents(
-      layout: name, gap: settings.gap, newApps: settings.choice.newApps,
+      layout: Self.name(arranged.layout),
+      layouts: arranged.layouts.isEmpty ? nil : arranged.layouts.mapValues(Self.name),
+      gap: arranged.gap, newApps: settings.choice.newApps,
       included: settings.choice.included, excluded: settings.choice.excluded,
       shortcuts: settings.shortcuts.changes.isEmpty
         ? nil : settings.shortcuts.changes.mapValues(Entry.init))

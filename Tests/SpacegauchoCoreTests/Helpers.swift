@@ -34,7 +34,9 @@ extension Automatic {
     let now = time ?? .seconds(10) * Int(tracker.revision)
     var report = Report()
     try run(
-      Request(displays: displays, layout: layout, gap: gap, apps: [process], frontmost: process),
+      Request(
+        displays: displays, settings: LayoutSettings(layout: layout, gap: gap), apps: [process],
+        frontmost: process),
       journal: journal, lease: PassLease(), time: { now }, report: &report,
       open: { _, _ in Listed(backend: backend, evidence: evidence) })
     if let error = report.failures[process] { throw error }

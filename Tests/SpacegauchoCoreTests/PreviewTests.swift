@@ -96,12 +96,6 @@ final class FakeKeyboard: KeyboardSource {
   #expect(keys.registrations == 0)
   manager.startAutomatic()
   #expect(manager.automatic)
-  var layouts: [TileLayout] = [manager.layout]
-  for _ in 0..<3 {
-    keys.action?(.nextLayout)
-    layouts.append(manager.layout)
-  }
-  #expect(layouts == [.dwindle, .columns, .rows, .dwindle])
   for _ in 0..<32 { keys.action?(.widerGap) }
   #expect(manager.gap == 48)
   for _ in 0..<32 { keys.action?(.narrowerGap) }

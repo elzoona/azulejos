@@ -98,14 +98,35 @@ final class Delegate: NSObject, NSApplicationDelegate {
 struct Preferences: View {
   @ObservedObject var model: Manager
   var body: some View {
-    HStack {
-      Picker("Layout", selection: Binding(get: { model.layout }, set: { model.layout = $0 })) {
-        ForEach(TileLayout.allCases, id: \.self) { Text($0.name) }
-      }.pickerStyle(.segmented)
+    Form {
+      LayoutPickers(model: model)
       Stepper(
         "Gap \(Int(model.gap)) pt", value: Binding(get: { model.gap }, set: { model.gap = $0 }),
         in: SavedSettings.gaps, step: LayoutSettings.gapStep)
     }.disabled(!model.automatic && (model.busy || !model.pending.isEmpty))
+  }
+}
+
+/// The layout of every connected display, and that of all others.
+struct LayoutPickers: View {
+  @ObservedObject var model: Manager
+  var body: some View {
+    let names = Desktop.displayNames()
+    ForEach(model.connected, id: \.id) { display in
+      Picker(
+        names[display.id] ?? "Display",
+        selection: Binding(
+          get: { model.ownLayout(of: display) },
+          set: { model.perform(.displayLayout(display.key, $0)) })
+      ) {
+        Text("Default (\(model.layout.name))").tag(TileLayout?.none)
+        ForEach(TileLayout.allCases, id: \.self) { Text($0.name).tag(TileLayout?.some($0)) }
+      }
+    }
+    Picker("Default layout", selection: Binding(get: { model.layout }, set: { model.layout = $0 }))
+    {
+      ForEach(TileLayout.allCases, id: \.self) { Text($0.name) }
+    }
   }
 }
 

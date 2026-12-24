@@ -208,10 +208,93 @@ private func expectHome(_ world: World) throws {
   let world = try desk()
   // The new layout would undo an edit that comes before it. This one comes after.
   try world.pass(commands: [.layout(.rows), .move(.up), .move(.down), .larger, .widerGap])
-  #expect(world.layout == .rows)
-  #expect(world.gap == 2)
+  #expect(world.settings == LayoutSettings(layout: .columns, layouts: ["1": .rows], gap: 2))
   #expect(order(world) == [12, 11, 21])
   #expect((world.frame(11)?.height ?? 0) > (world.frame(12)?.height ?? 0))
+}
+
+private func layouts(_ world: World) -> [TileLayout] {
+  world.displays.map { world.engine.arrangement.layout(on: $0.id) }
+}
+
+@Test func aLayoutCommandChangesOnlyTheDisplayWithFocus() throws {
+  let world = try desk()
+  let other = world.engine.plan.filter { $0.display == 1 }
+  try focus(22, world)
+  world.open(23, in: two, at: CGRect(x: 1400, y: 60, width: 300, height: 200))
+  try world.pass(commands: [.nextLayout])
+  #expect(layouts(world) == [.columns, .rows])
+  #expect(world.frame(22)?.width == 1000 && world.frame(23)?.width == 1000)
+  #expect(world.engine.plan.filter { $0.display == 1 } == other)
+  // Each display goes on from the layout that it has.
+  try focus(11, world)
+  try world.pass(commands: [.nextLayout, .nextLayout])
+  #expect(layouts(world) == [.dwindle, .rows])
+  // Without a focused window it is the display that had one last.
+  world.frontmost = nil
+  world.now += .seconds(2)
+  try world.pass(commands: [.layout(.rows)])
+  #expect(layouts(world) == [.rows, .rows])
+  try expectHome(world)
+}
+
+@Test func aDisplayWithoutALayoutOfItsOwnFollowsTheDefault() throws {
+  let world = try desk()
+  try world.pass(commands: [.displayLayout("2", .rows), .defaultLayout(.dwindle)])
+  #expect(layouts(world) == [.dwindle, .rows])
+  let before = world.engine.arrangement
+  try world.pass(commands: [.displayLayout("1", .dwindle)])
+  #expect(world.engine.arrangement.tilings == before.tilings, "It looked like that already")
+  try world.pass(commands: [.defaultLayout(.columns), .displayLayout("2", nil)])
+  #expect(layouts(world) == [.dwindle, .columns])
+}
+
+/// Sizes that the user set are lost only on the display whose layout changes.
+@Test func anotherDisplaysLayoutLeavesSizesAndFullscreenAlone() throws {
+  let world = try desk()
+  try world.pass(commands: [.larger, .displayLayout("2", .rows)])
+  #expect(world.frame(11)?.width == 450)
+  try world.pass(commands: [.fullscreen, .displayLayout("2", .dwindle)])
+  #expect(world.frame(11) == world.displays[0].area)
+}
+
+@Test func aDisplayThatWasAwayComesBackWithItsLayout() throws {
+  let world = try desk()
+  world.open(23, in: two, at: CGRect(x: 1400, y: 60, width: 300, height: 200))
+  try world.pass(commands: [.displayLayout("2", .rows)])
+  let tiles = world.engine.plan
+  let both = world.displays
+  world.displays.removeLast()
+  try world.settle()
+  #expect(layouts(world) == [.columns])
+  #expect(Set(world.engine.plan.map(\.target.height)) == [800], "Guests join its columns")
+  try world.pass(commands: [.nextLayout, .layout(.columns)])
+  world.displays = both
+  try world.settle()
+  #expect(layouts(world) == [.columns, .rows])
+  #expect(world.engine.plan.map(\.target) == tiles.map(\.target))
+  // The default changes while it is away, and it follows that.
+  world.settings.layouts["2"] = nil
+  world.displays.removeLast()
+  try world.settle()
+  world.layout = .dwindle
+  world.displays = both
+  try world.settle()
+  #expect(layouts(world) == [.columns, .dwindle])
+  try expectHome(world)
+}
+
+/// The focus has moved to the other display by the time it is tried again.
+@Test func aLayoutCommandOfADiscardedPassKeepsItsDisplay() throws {
+  let world = try desk()
+  #expect(throws: Superseded.self) {
+    try world.pass(commands: [.nextLayout], isDiscarded: true)
+  }
+  #expect(world.settings.layouts.isEmpty)
+  try focus(22, world)
+  #expect(world.settings.layouts == ["1": .rows])
+  try world.settle()
+  #expect(layouts(world) == [.rows, .columns])
 }
 
 // MARK: Exactly once

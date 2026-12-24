@@ -56,6 +56,8 @@ final class ObservationLoop {
     let engine: Automatic
     let displays: [Display]
     let settings: LayoutSettings
+    /// The same with the commands that still wait, as the user expects them.
+    let wanted: LayoutSettings
     let report: Automatic.Report
     /// How often each app that failed in this pass has now failed in a row.
     let failures: [ProcessIdentity: Int]
@@ -287,7 +289,7 @@ final class ObservationLoop {
     let work = Self.work(
       engine,
       Automatic.Request(
-        displays: displays, layout: settings.layout, gap: settings.gap, apps: apps,
+        displays: displays, settings: settings, apps: apps,
         reads: pass.reads, resting: pass.resting, exited: exited, released: released,
         frontmost: request.frontmost, commands: commands.entries, heldAt: heldAt,
         pointer: heldPointer, overview: overview),
@@ -355,19 +357,21 @@ final class ObservationLoop {
       overview = false
       for entry in commands.entries {
         guard let outcome = done.outcomes[entry.id], outcome != .waiting else { continue }
-        settings.apply(entry.command)
+        settings.apply(done.resolved[entry.id] ?? entry.command)
         if case .refused(let reason) = outcome { refused.append((entry.command, reason)) }
       }
     case .discard: engine.carry(result.engine, at: time.now)
     }
     let expired = commands.settle(done, isDiscarded: decision == .discard, at: time.now)
+    var wanted = settings
+    for entry in commands.entries { wanted.apply(entry.command) }
     // Those that wait for an app are tried again when that is read again.
     let isReady = decision == .discard || !done.outcomes.values.contains(.waiting)
     if !commands.entries.isEmpty, isReady { schedule.receive(.command, at: time.now) }
     report(
       .update(
         Update(
-          engine: engine, displays: displays, settings: settings, report: done,
+          engine: engine, displays: displays, settings: settings, wanted: wanted, report: done,
           failures: Dictionary(
             uniqueKeysWithValues: done.failures.keys.map { ($0, schedule.failures(of: $0)) }),
           changed: !done.wrote.isEmpty || engine.plan.map(\.target) != before,

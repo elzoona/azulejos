@@ -11,7 +11,7 @@ extension Automatic {
     for entry in pass.request.commands {
       let subject = entry.subject.flatMap { slot in isPresent(slot) ? slot : nil } ?? current(pass)
       report.subjects[entry.id] = subject
-      let outcome = try carryOut(entry.command, about: subject, &pass, &report)
+      let outcome = try carryOut(entry.command, entry.id, about: subject, &pass, &report)
       report.outcomes[entry.id] = outcome
       if outcome == .waiting { return }
     }
@@ -22,16 +22,25 @@ extension Automatic {
   }
 
   private mutating func carryOut(
-    _ command: Command, about subject: Int?, _ pass: inout Pass, _ report: inout Report
+    _ command: Command, _ entry: UInt64, about subject: Int?, _ pass: inout Pass,
+    _ report: inout Report
   ) throws -> CommandQueue.Outcome {
     switch command {
     case .focusNext: return try cycle(from: subject, by: 1, &pass, &report)
     case .focusPrevious: return try cycle(from: subject, by: -1, &pass, &report)
     case .focus(let direction): return try focus(direction, from: subject, &pass, &report)
-    case .layout, .nextLayout, .gap, .widerGap, .narrowerGap:
-      var settings = LayoutSettings(layout: pass.request.layout, gap: pass.request.gap)
-      settings.apply(command)
-      (pass.request.layout, pass.request.gap) = (settings.layout, settings.gap)
+    case .layout, .nextLayout:
+      // Without a focused window it is about the display that had one last.
+      let slot = subject ?? arrangement.recency.first(where: isPresent)
+      let id = slot.flatMap(arrangement.shownDisplay)
+      guard let display = id.flatMap(arrangement.display) else { return .refused(.noWindow) }
+      let resolved = pass.request.settings.resolve(command, on: display)
+      report.resolved[entry] = resolved
+      pass.request.settings.apply(resolved)
+      arrange(pass)
+      return .done
+    case .displayLayout, .defaultLayout, .gap, .widerGap, .narrowerGap:
+      pass.request.settings.apply(command)
       arrange(pass)
       return .done
     // The host stops the session itself.

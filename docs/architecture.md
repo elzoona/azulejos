@@ -43,7 +43,9 @@ A window outside every display that was never managed is ignored, because apps k
 
 What is on screen is derived from the requested trees and never written back. Slots that are set aside are left out. Slots whose home display is away follow the tiles of another display. So a window that returns finds its place, and a display that returns finds its tree. A slot's home is the display with the greatest overlap when the slot is new. macOS can give a reconnected display another ID, so the host maps display UUIDs to the first ID it saw.
 
-A new window goes beside the tile that had focus last on its display. If the new window itself has the focus, the one before it counts. Changing the layout rebuilds every tree in its current order. Dwindle is the default. These rules come from the Rust app:
+A new window goes beside the tile that had focus last on its display. If the new window itself has the focus, the one before it counts. Dwindle is the default.
+
+Each display has its own layout, which all its Spaces share, or follows the default. Changing it rebuilds the trees of that display in their current order and leaves the others alone. `LayoutSettings` keeps the choices by `Display.key`, the UUID that macOS gives a display, since its ID can change. A display that is away keeps its trees. If its layout changed meanwhile, they are rebuilt when it returns. Its guests elsewhere follow the layout of the display they are on. A layout shortcut is about the display with focus, which only a pass knows. The pass reports the display in `Report.resolved`, and the host then saves it. These rules come from the Rust app:
 
 | Rule | Reason in the reference |
 | --- | --- |

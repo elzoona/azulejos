@@ -17,8 +17,7 @@ public struct JournalError: Error {
 public struct Automatic: Sendable {
   public struct Request: Sendable {
     public var displays: [Display]
-    public var layout: TileLayout
-    public var gap: CGFloat
+    public var settings: LayoutSettings
     /// Every process to manage, in the order in which new ones get their tiles.
     public var apps: [ProcessIdentity]
     /// Those of them that are due for a read. Others are read only if they have to be written.
@@ -41,15 +40,14 @@ public struct Automatic: Sendable {
     public var overview: Bool
 
     public init(
-      displays: [Display], layout: TileLayout = .dwindle, gap: CGFloat, apps: [ProcessIdentity],
+      displays: [Display], settings: LayoutSettings, apps: [ProcessIdentity],
       reads: Set<ProcessIdentity>? = nil, resting: Set<ProcessIdentity> = [],
       exited: Set<ProcessIdentity> = [], released: Set<ProcessIdentity> = [],
       frontmost: ProcessIdentity? = nil, commands: [CommandQueue.Entry] = [],
       heldAt: Duration? = nil, pointer: CGPoint? = nil, overview: Bool = false
     ) {
       self.displays = displays
-      self.layout = layout
-      self.gap = gap
+      self.settings = settings
       self.apps = apps
       self.reads = reads ?? Set(apps)
       self.resting = resting
@@ -82,6 +80,8 @@ public struct Automatic: Sendable {
     public var outcomes: [UInt64: CommandQueue.Outcome] = [:]
     /// The window each command was about.
     public var subjects: [UInt64: Int] = [:]
+    /// What commands for the display with focus came to, with that display named.
+    public var resolved: [UInt64: Command] = [:]
 
     public init() {}
   }
@@ -130,8 +130,8 @@ public struct Automatic: Sendable {
 
   /// The arrangement of windows that were only read, for a preview. The session can start from it.
   public init(
-    previewing evidence: [(ProcessIdentity, Evidence)], displays: [Display], layout: TileLayout,
-    gap: CGFloat
+    previewing evidence: [(ProcessIdentity, Evidence)], displays: [Display],
+    settings: LayoutSettings
   ) throws {
     let visible = evidence.map { process, evidence in
       (process, Self.reachable(evidence, displays) { _ in false })
@@ -139,7 +139,7 @@ public struct Automatic: Sendable {
     _ = try tracker.observe(cycle: 1, applications: visible)
     members = Set(evidence.map(\.0))
     self.displays = displays
-    arrange(Request(displays: displays, layout: layout, gap: gap, apps: evidence.map(\.0)))
+    arrange(Request(displays: displays, settings: settings, apps: evidence.map(\.0)))
   }
 
   /// Whether another read of this process soon can decide something.
@@ -172,7 +172,7 @@ public struct Automatic: Sendable {
 
   private mutating func arrange(_ request: Request, focused: Int? = nil) {
     arrangement.update(
-      tracker.slots, displays: request.displays, layout: request.layout, gap: request.gap,
+      tracker.slots, displays: request.displays, settings: request.settings,
       focused: focused, overview: request.overview)
     plan = arrangement.plan(tracker.slots)
   }

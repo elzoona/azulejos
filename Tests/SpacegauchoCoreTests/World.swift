@@ -42,8 +42,15 @@ final class World: Journal, @unchecked Sendable {
     Display(id: 2, area: CGRect(x: 1200, y: 0, width: 1000, height: 900)),
   ]
   var engine = Automatic()
-  var layout = TileLayout.dwindle
-  var gap: CGFloat = 8
+  var settings = LayoutSettings()
+  var layout: TileLayout {
+    get { settings.layout }
+    set { settings.layout = newValue }
+  }
+  var gap: CGFloat {
+    get { settings.gap }
+    set { settings.gap = newValue }
+  }
   var frontmost: ProcessIdentity?
   var lease = PassLease()
   /// As the host keeps it, across passes that are discarded.
@@ -142,9 +149,7 @@ final class World: Journal, @unchecked Sendable {
     }
     for entry in queue.entries {
       guard let outcome = report.outcomes[entry.id], outcome != .waiting else { continue }
-      var settings = LayoutSettings(layout: layout, gap: gap)
-      settings.apply(entry.command)
-      (layout, gap) = (settings.layout, settings.gap)
+      settings.apply(report.resolved[entry.id] ?? entry.command)
     }
     expired += queue.settle(report, isDiscarded: false, at: now)
     return report
@@ -158,7 +163,7 @@ final class World: Journal, @unchecked Sendable {
   ) throws {
     try engine.run(
       .init(
-        displays: displays, layout: layout, gap: gap, apps: managed, reads: due, resting: resting,
+        displays: displays, settings: settings, apps: managed, reads: due, resting: resting,
         exited: exited, released: released, frontmost: frontmost,
         commands: queue.entries, heldAt: heldAt, pointer: pointer, overview: overview),
       journal: self, lease: lease, time: { self.now }, report: &report,
@@ -234,7 +239,11 @@ final class World: Journal, @unchecked Sendable {
       window.frame = window.answer(to: frame)
       // A window that is moved to another display joins the Space that it shows.
       if window.space != nil {
-        window.space = world.space(at: window.frame)
+        // One that is larger than asked can reach far onto the next display. It does not join the Space
+        // of a fullscreen window by that.
+        let reached = world.space(at: window.frame)
+        let isDesktop = world.displays.contains { $0.space == reached && $0.showsDesktop }
+        window.space = isDesktop ? reached : world.space(at: frame)
         #expect(
           world.displays.contains { $0.space == window.space && $0.showsDesktop },
           "Window \(id) is moved behind a fullscreen window")

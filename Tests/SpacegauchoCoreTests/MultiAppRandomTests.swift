@@ -265,9 +265,15 @@ private struct Simulation {
         y: [bounds.minY, bounds.midY, bounds.maxY - 1].randomElement(using: &dice)!)
       log.append("drag \(id) to \(frame)")
     case 15:
-      world.layout = TileLayout.allCases.randomElement(using: &dice) ?? .dwindle
+      // Of all displays that have none of their own, or of one.
+      let next = TileLayout.allCases.randomElement(using: &dice) ?? .dwindle
+      if chance(50) {
+        world.layout = next
+      } else if let display = world.displays.randomElement(using: &dice) {
+        world.settings.layouts[display.key] = chance(70) ? next : nil
+      }
       world.gap = CGFloat(Int.random(in: 0...10, using: &dice) * 2)
-      log.append("\(world.layout) with gap \(world.gap)")
+      log.append("\(world.layout), \(world.settings.layouts) with gap \(world.gap)")
     case 16:
       guard let process else { return }
       if excluded.remove(process) == nil { excluded.insert(process) }

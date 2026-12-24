@@ -11,16 +11,17 @@ scripts/build-preview
 open ".build/preview/Spacegaucho Preview.app"
 ```
 
-It needs [Accessibility access](#test-real-windows) to see windows. The diagram then shows each display with its name and which app goes where. Switch between **Dwindle**, **Columns** and **Rows** or adjust the gap to see it change. Nothing moves until you start tiling. Both locally signed apps stay in `.build/preview`. Quit both before rebuilding. The build script stops if either is running. Use `scripts/rebuild-and-open` to rebuild and open both. Leave its terminal open and press Ctrl-C to restore any tiled windows and quit both apps. Nothing is installed or restarted.
+It needs [Accessibility access](#test-real-windows) to see windows. The diagram then shows each display with its name and which app goes where. Choose **Dwindle**, **Columns** or **Rows** for each display or adjust the gap to see it change. Nothing moves until you start tiling. Both locally signed apps stay in `.build/preview`. Quit both before rebuilding. The build script stops if either is running. Use `scripts/rebuild-and-open` to rebuild and open both. Leave its terminal open and press Ctrl-C to restore any tiled windows and quit both apps. Nothing is installed or restarted.
 
 ## Settings
 
-The layout and gap are saved in `~/Library/Application Support/Spacegaucho Swift Preview/settings.json`, created on first launch. It holds:
+The layouts and the gap are saved in `~/Library/Application Support/Spacegaucho Swift Preview/settings.json`, created on first launch. It holds:
 
 | Key | Value |
 | --- | --- |
 | `version` | 1 |
-| `layout` | `dwindle` (default), `columns` or `rows` |
+| `layout` | The default layout: `dwindle`, `columns` or `rows`. Displays without one of their own use it, also those you connect later |
+| `layouts` | The layout of each display you chose one for, by the UUID that macOS gives the display. Choose them in the window, the menu bar or Settings. It is kept while a display is disconnected |
 | `gap` | 0 to 48 points |
 | `newApps` | Whether apps you did not decide about are tiled. True by default |
 | `included`, `excluded` | Bundle identifiers of the apps you turned on or off |
@@ -92,7 +93,7 @@ Shortcuts work only during automatic tiling. Change, clear or reset each one in 
 | ⌃⌥↩ | Fullscreen Layout on and off. Every tile of the display covers it |
 | ⌃⌥⌘T | Turn the outermost split of the display |
 | ⌃⌥⌘F | Float the window, which takes it out of the layout, or put it back |
-| ⌃⌥⌘Space | Switch between dwindle, columns and rows. This arranges all windows again |
+| ⌃⌥⌘Space | Switch the display with focus between dwindle, columns and rows. This arranges its windows again, on all its Spaces |
 | ⌃⌥⌘= / ⌃⌥⌘- | Widen or narrow the gap by 2 points, from 0 to 48 |
 | ⌃⌥⌘⎋ | Stop and restore original frames |
 

@@ -32,7 +32,8 @@ private func complete(_ windows: [WindowSample], _ focus: UInt32? = nil) -> Evid
   var arrangement = Arrangement()
   func update(_ displays: [Display], focused: Int? = nil) {
     arrangement.update(
-      tracker.slots, displays: displays, layout: .columns, gap: 10, focused: focused)
+      tracker.slots, displays: displays, settings: LayoutSettings(layout: .columns, gap: 10),
+      focused: focused)
   }
   var plan: [Placement] { arrangement.plan(tracker.slots) }
   update([left, right], focused: 2)
@@ -70,7 +71,8 @@ private func makeBatch() throws -> MoveBatch {
   var tracker = WindowTracker()
   try observe(&tracker, windows)
   var arrangement = Arrangement()
-  arrangement.update(tracker.slots, displays: [right], layout: .rows, gap: 0)
+  arrangement.update(
+    tracker.slots, displays: [right], settings: LayoutSettings(layout: .rows, gap: 0))
   return MoveBatch(
     arrangement.plan(tracker.slots).map {
       Move(process: key, window: $0.window, target: $0.target)

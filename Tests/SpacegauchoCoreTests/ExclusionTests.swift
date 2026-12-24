@@ -253,7 +253,8 @@ private final class Changing: WindowBackend, Journal {
   _ = try observe(
     &tracker, .complete(windows: samples, focused: 1, allowsTabReplacement: true), at: 0)
   var arrangement = Arrangement()
-  arrangement.update(tracker.slots, displays: [area], layout: .columns, gap: 0)
+  arrangement.update(
+    tracker.slots, displays: [area], settings: LayoutSettings(layout: .columns, gap: 0))
   let plan = arrangement.plan(tracker.slots)
   #expect(plan.count == 3)
   let left = Display(id: 1, area: CGRect(x: -1000, y: 24, width: 1000, height: 800))

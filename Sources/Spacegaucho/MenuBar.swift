@@ -37,9 +37,8 @@ struct MenuBar: View {
       }
     }
     Divider()
-    Picker("Layout", selection: Binding(get: { model.layout }, set: { model.layout = $0 })) {
-      ForEach(TileLayout.allCases, id: \.self) { Text($0.name) }
-    }.disabled(!model.automatic && (model.busy || !model.pending.isEmpty))
+    Menu("Layout") { LayoutPickers(model: model) }.disabled(
+      !model.automatic && (model.busy || !model.pending.isEmpty))
     ForEach(Self.groups, id: \.name) { group in
       Menu(group.name) {
         ForEach(group.commands, id: \.self) { CommandButton(model: model, command: $0) }

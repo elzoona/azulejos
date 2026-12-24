@@ -126,7 +126,7 @@ private func press(_ text: String, _ keyboard: Keyboard) -> Press? {
     """
   try Data(text.utf8).write(to: url)
   var saved = try #require(try file.load())
-  #expect(saved.layout == .rows)
+  #expect(saved.arranged.layout == .rows)
   #expect(saved.shortcuts.chord(for: .fullscreen)?.symbols == "⌃⌥K")
   #expect(saved.shortcuts.resolve(on: american).problems[.turn] == .unreadable("what"))
   #expect(saved.shortcuts.resolve(on: american).problems[.float] != nil)

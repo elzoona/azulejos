@@ -432,8 +432,14 @@ func anInterruptionBetweenTheWritesOfTwoAppsKeepsBothRecoverable(
 }
 
 @Test(arguments: [
-  (#"{"version":1,"layout":"rows","gap":12}"#, SavedSettings(layout: .rows, gap: 12)),
-  (#"{"version":1,"layout":"columns","gap":0}"#, SavedSettings(layout: .columns, gap: 0)),
+  (
+    #"{"version":1,"layout":"rows","gap":12}"#,
+    SavedSettings(LayoutSettings(layout: .rows, gap: 12))
+  ),
+  (
+    #"{"version":1,"layout":"columns","gap":0}"#,
+    SavedSettings(LayoutSettings(layout: .columns, gap: 0))
+  ),
   (
     #"{"version":1,"layout":"dwindle","gap":8,"newApps":false,"included":["a"],"excluded":["B"]}"#,
     SavedSettings(choice: AppChoice(newApps: false, included: ["a"], excluded: ["b"]))
@@ -530,6 +536,53 @@ func theOutlineIsGoneInMissionControlAndAfterAStop() async throws {
   #expect(panel.ignoresMouseEvents && !panel.canBecomeKey && !panel.canBecomeMain)
   #expect(!panel.hidesOnDeactivate && !panel.canHide)
   #expect(panel.level > .normal && !panel.isOpaque)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aShortcutSavesTheLayoutOfTheDisplayWithFocus() async throws {
+  let session = try Session()
+  let (left, right) = (session.displays[0], session.displays[1])
+  try await session.start()
+  await session.advance(.seconds(3))
+  let manager = session.manager
+  session.keys.action?(.nextLayout)
+  #expect(manager.ownLayout(of: left) == nil, "Only a pass knows which display that is")
+  // A choice in the window shows at once, also while the shortcut waits.
+  manager.perform(.displayLayout(right.key, .rows))
+  #expect(manager.ownLayout(of: right) == .rows)
+  await session.advance(.seconds(1))
+  #expect(manager.ownLayout(of: left) == .columns && manager.ownLayout(of: right) == .rows)
+  #expect(manager.layout == .dwindle)
+  let saved = try #require(try SettingsFile(directory: session.folder).load())
+  #expect(saved.arranged.layouts == [left.key: .columns, right.key: .rows])
+  // Of two for the same display the later one counts.
+  session.keys.action?(.nextLayout)
+  manager.perform(.displayLayout(left.key, nil))
+  await session.advance(.seconds(1))
+  #expect(manager.ownLayout(of: left) == nil)
+  await session.stop()
+  #expect(manager.connected == session.displays)
+}
+
+/// The pass under way knows nothing of it, and its result must not turn the control back.
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aChoiceMadeDuringAPassStaysVisible() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  session.sources.receive?(.app(mailApp.process))
+  session.time.advance(by: .seconds(1))
+  #expect(!session.time.armed, "A pass is running")
+  session.manager.gap = 20
+  while !session.time.armed {
+    await Task.yield()
+    #expect(session.manager.gap == 20)
+  }
+  await session.advance(.seconds(1))
+  #expect(session.manager.gap == 20)
+  await session.stop()
 }
 
 @MainActor

@@ -633,7 +633,8 @@ private let screen = Display(id: 1, area: CGRect(x: 0, y: 0, width: 1000, height
 private func run(_ engine: inout Automatic, _ desk: Desk, gap: CGFloat) throws -> Automatic.Report {
   var report = Automatic.Report()
   try engine.run(
-    .init(displays: [screen], gap: gap, apps: [mail, notes]), journal: desk, lease: desk.lease,
+    .init(displays: [screen], settings: LayoutSettings(gap: gap), apps: [mail, notes]),
+    journal: desk, lease: desk.lease,
     time: { .zero }, report: &report, open: { process, _ in try desk.connect(process) })
   return report
 }

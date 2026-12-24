@@ -43,6 +43,10 @@ A float is a window that is excluded from the layout. There is one such state. P
 
 Floats snap to edges like windows do in macOS and Rectangle. This is our own snapping. The one of macOS has a single switch for all windows, so with it on, macOS would also move the tiles.
 
+## Layouts
+
+Each display has its own layout, as the owner asked on 2026-12-23. Its Spaces share it, so there is one choice per display and nothing to set up for a new Space. A display without a choice follows the default. The shortcut changes only the display with focus, like all other shortcuts do.
+
 ## Workspaces
 
 Each display has one fixed workspace. A window never changes display on its own. It moves only when the user moves it, or while its display is disconnected, and then it returns. Opening or closing a window rearranges only the display it is on.

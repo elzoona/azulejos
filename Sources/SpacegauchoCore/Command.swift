@@ -17,8 +17,13 @@ public enum Command: Hashable, Sendable {
   case fullscreen
   /// Take a window out of the layout, or put it back.
   case float
+  /// Arrange the display that has focus this way.
   case layout(TileLayout)
   case nextLayout
+  /// The same for the display with this key. Nil makes it follow the default again.
+  case displayLayout(String, TileLayout?)
+  /// For all displays without a layout of their own, also those that are connected later.
+  case defaultLayout(TileLayout)
   case gap(CGFloat)
   case widerGap, narrowerGap
   /// Stop tiling and restore the windows. It never waits in the queue.
@@ -52,6 +57,8 @@ public enum Command: Hashable, Sendable {
     case .layout(.columns): "layout-columns"
     case .layout(.rows): "layout-rows"
     case .nextLayout: "layout-next"
+    case .displayLayout: "layout-display"
+    case .defaultLayout: "layout-default"
     case .gap: "gap"
     case .widerGap: "gap-wider"
     case .narrowerGap: "gap-narrower"
@@ -83,23 +90,41 @@ extension Direction {
 /// pass applies them again in the order in which they were sent.
 public struct LayoutSettings: Equatable, Sendable {
   public static let gapStep: CGFloat = 2
+  /// For displays without one of their own.
   public var layout: TileLayout
+  /// Those that the user chose, by the key of the display. All its Spaces share it.
+  public var layouts: [String: TileLayout]
   public var gap: CGFloat
 
-  public init(layout: TileLayout = .dwindle, gap: CGFloat = 8) {
+  public init(
+    layout: TileLayout = .dwindle, layouts: [String: TileLayout] = [:], gap: CGFloat = 8
+  ) {
     self.layout = layout
+    self.layouts = layouts
     self.gap = gap
   }
 
-  /// Returns false for a command that is not about these.
+  public func layout(of display: Display) -> TileLayout { layouts[display.key] ?? layout }
+
+  /// What `layout` and `nextLayout` mean for this display. Others stay as they are.
+  func resolve(_ command: Command, on display: Display) -> Command {
+    switch command {
+    case .layout(let new): return .displayLayout(display.key, new)
+    case .nextLayout:
+      let all = TileLayout.allCases
+      let next = ((all.firstIndex(of: layout(of: display)) ?? 0) + 1) % all.count
+      return .displayLayout(display.key, all[next])
+    default: return command
+    }
+  }
+
+  /// Returns false for a command that is not about these, or that a pass has to resolve first.
   @discardableResult
   public mutating func apply(_ command: Command) -> Bool {
     let gaps = SavedSettings.gaps
     switch command {
-    case .layout(let new): layout = new
-    case .nextLayout:
-      let all = TileLayout.allCases
-      layout = all[((all.firstIndex(of: layout) ?? 0) + 1) % all.count]
+    case .displayLayout(let display, let new): layouts[display] = new
+    case .defaultLayout(let new): layout = new
     case .gap(let new): gap = min(max(new, gaps.lowerBound), gaps.upperBound)
     case .widerGap: gap = min(gap + Self.gapStep, gaps.upperBound)
     case .narrowerGap: gap = max(gap - Self.gapStep, gaps.lowerBound)

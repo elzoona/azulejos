@@ -102,7 +102,7 @@ Each display has one fixed workspace and no window is ever hidden. See [decision
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| Independent display layouts | Each display has its own tiles | Supported | B1 | `displaysReconnectAndTabKeepsWeightedSlot` |
+| Independent display layouts | Each display has its own tiles | Supported | B1, T7 | Also its own choice of dwindle, columns or rows. `displaysReconnectAndTabKeepsWeightedSlot`, `aLayoutCommandChangesOnlyTheDisplayWithFocus` |
 | Unplug and reconnect | Windows fall back to the main display and return | Partial | T4 | Trees return unchanged. The fallback is the display with the best overlap instead of main. Live check in T4. `treesReturnAfterADisplayWasAway` |
 | Pause on the built-in display | `pause_on_builtin_display` stops tiling without an external display | Unassigned | None | |
 | macOS Spaces | Assumes one Space per display. Holds changes while Spaces move and restores layouts on return. | Supported | W3 | Each Space has its own tiles on every display. Not tried on a real desktop. `longRandomSessionsAcrossSpacesKeepEveryInvariant` |
@@ -120,7 +120,7 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 | `route` rule | Sends an app's first or every new window to a workspace | Planned | U1 | |
 | Rule matching | `bundle_id`, exact `title` or part of it with `title_contains`. The first match wins. | Planned | U1 | Titles must stay out of logs and saved state |
 | No regex or app-space schemas | Left out on purpose | Proposed drop | None | Keep the Rust limit |
-| Config file | `config.toml`, checked, with atomic edits that keep comments | Partial | U1 | A JSON file with the layout, the gap, the choice of apps and the shortcuts. `invalidSettingsUseDefaultsAndStayUntouched`, `settingsOfEarlierPreviewsStillLoad` |
+| Config file | `config.toml`, checked, with atomic edits that keep comments | Partial | U1 | A JSON file with the layout of each display, the gap, the choice of apps and the shortcuts. `invalidSettingsUseDefaultsAndStayUntouched`, `settingsOfEarlierPreviewsStillLoad` |
 | Live reload | Applies edits and keeps the last valid file | Planned | U1 | In Rust, a new workspace letter gets its shortcuts at the next start |
 | Config paths | `SPACEGAUCHO_CONFIG` and `SPACEGAUCHO_APPLICATION_SUPPORT` | Unassigned | None | Swift tests inject a folder. The app has no override. |
 | Display scope | `SPACEGAUCHO_MANAGED_DISPLAY` limits test processes | Proposed drop | None | A Rust test aid |

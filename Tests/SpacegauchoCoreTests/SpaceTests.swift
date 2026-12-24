@@ -363,7 +363,7 @@ func missionControlCanTakeATileToAnotherDisplay(_ overview: Bool) throws {
   var arrangement = Arrangement()
   arrangement.update(
     tracker.slots, displays: [Display(id: 1, area: left, space: 10, desktops: [10, 11])],
-    layout: .dwindle, gap: 0)
+    settings: LayoutSettings(layout: .dwindle, gap: 0))
   #expect(arrangement.plan(tracker.slots).map(\.window.id) == [1])
 }
 

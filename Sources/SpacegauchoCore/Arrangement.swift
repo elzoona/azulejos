@@ -2,6 +2,8 @@ import CoreGraphics
 
 public struct Display: Equatable, Sendable {
   public let id: UInt32
+  /// Names it in the settings file. Unlike the ID it is the same after a restart.
+  public let key: String
   /// Without the menu bar and the Dock.
   public let area: CGRect
   /// With them. The pointer can go there.
@@ -12,9 +14,11 @@ public struct Display: Equatable, Sendable {
   public let desktops: [UInt64]
 
   public init(
-    id: UInt32, area: CGRect, bounds: CGRect? = nil, space: UInt64 = 0, desktops: [UInt64]? = nil
+    id: UInt32, area: CGRect, bounds: CGRect? = nil, space: UInt64 = 0, desktops: [UInt64]? = nil,
+    key: String? = nil
   ) {
     self.id = id
+    self.key = key ?? "\(id)"
     self.area = area
     self.bounds = bounds ?? area
     self.space = space
@@ -86,7 +90,8 @@ public struct Arrangement: Sendable {
   public private(set) var recency: [Int] = []
   /// Slots whose window left the desktop. Their siblings fill the space.
   private var aside: Set<Int> = []
-  private(set) var layout: TileLayout?
+  /// How the tiles of each display are arranged. One that is away keeps what it had.
+  private var layouts: [UInt32: TileLayout] = [:]
   /// Those given, and those of them that have room for tiles.
   private var given: [Display] = []
   private(set) var displays: [Display] = []
@@ -109,7 +114,7 @@ public struct Arrangement: Sendable {
   /// their desktop. `focused` may itself be new, and then the one before it counts. After
   /// `overview`, which is Mission Control, a window on another display was taken there by the user.
   public mutating func update(
-    _ slots: [Slot], displays: [Display], layout: TileLayout, gap: CGFloat, focused: Int? = nil,
+    _ slots: [Slot], displays: [Display], settings: LayoutSettings, focused: Int? = nil,
     overview: Bool = false
   ) {
     let changed = !isCurrent(displays)
@@ -119,10 +124,18 @@ public struct Arrangement: Sendable {
       for id in tilings.keys { tilings[id]?.minimums = [:] }
     }
     given = displays
+    let gap = settings.gap
     self.displays = displays.filter { display in
       let room = Room(area: display.area, gaps: Gaps(inner: gap, edges: gap))
       if let room { rooms[display.id] = room }
       return room != nil
+    }
+    var changedLayouts: [UInt32] = []
+    for display in self.displays {
+      let layout = settings.layout(of: display)
+      if let old = layouts.updateValue(layout, forKey: display.id), old != layout {
+        changedLayouts.append(display.id)
+      }
     }
     let present = Set(slots.map(\.id))
     homes = homes.filter { present.contains($0.key) }
@@ -147,13 +160,12 @@ public struct Arrangement: Sendable {
       let visible = tiling.tree.slots.filter { !aside.contains($0) && present.contains($0) }
       tiling.sync(
         members, beside: recency.first(where: visible.contains) ?? visible.last,
-        layout: layout, in: room, seen: seen[id])
+        layout: layout(on: id.display), in: room, seen: seen[id])
       tilings[id] = members.isEmpty ? nil : tiling
     }
     if let focused, present.contains(focused) { focus(on: focused) }
 
-    if let old = self.layout, old != layout { rebuild(layout) }
-    self.layout = layout
+    for id in changedLayouts { rebuild(id) }
     let connected = Set(self.displays.map(\.id))
     let before = hosts
     hosts = [:]
@@ -166,8 +178,8 @@ public struct Arrangement: Sendable {
       guard let room = rooms[id.display] else { continue }
       let old = tiling.tree.slots.filter(present.contains)
       tiling.sync(
-        shown(on: id), beside: recency.first(where: old.contains) ?? old.last, layout: layout,
-        in: room)
+        shown(on: id), beside: recency.first(where: old.contains) ?? old.last,
+        layout: layout(on: id.display), in: room)
       edited[id] = tiling
     }
   }
@@ -178,22 +190,24 @@ public struct Arrangement: Sendable {
     for (id, var tiling) in edited {
       guard let room = rooms[id.display], tilings[id] != nil else { continue }
       tiling.sync(
-        tiling.tree.slots.filter { homes[$0] == id }, beside: nil, layout: layout ?? .dwindle,
-        in: room)
+        tiling.tree.slots.filter { homes[$0] == id }, beside: nil,
+        layout: layout(on: id.display), in: room)
       if !tiling.tree.isEmpty { tilings[id] = tiling }
     }
     edited = [:]
   }
 
-  /// Arrange every display again in its current order.
-  private mutating func rebuild(_ layout: TileLayout) {
+  func layout(on display: UInt32) -> TileLayout { layouts[display] ?? .dwindle }
+
+  /// Arrange every desktop of a display again in its current order.
+  private mutating func rebuild(_ display: UInt32) {
     func rebuilt(_ all: [Home: Tiling]) -> [Home: Tiling] {
       var all = all
-      for (id, old) in all {
+      for (id, old) in all where id.display == display {
         guard let room = rooms[id.display] else { continue }
         // This leaves Fullscreen Layout, where the choice could not be seen.
         var tiling = Tiling()
-        tiling.sync(old.tree.slots, beside: nil, layout: layout, in: room)
+        tiling.sync(old.tree.slots, beside: nil, layout: layout(on: display), in: room)
         tiling.minimums = old.minimums
         all[id] = tiling
       }
@@ -299,7 +313,7 @@ public struct Arrangement: Sendable {
       return own
     }
     var view = edited[home] ?? own
-    view.sync(slots, beside: nil, layout: layout ?? .dwindle, in: room)
+    view.sync(slots, beside: nil, layout: layout(on: display), in: room)
     let shown = Set(slots)
     view.minimums = tilings.values.reduce(into: [:]) { all, tiling in
       all.merge(tiling.minimums.filter { shown.contains($0.key) }) { own, _ in own }

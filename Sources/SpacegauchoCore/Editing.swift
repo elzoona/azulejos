@@ -80,12 +80,13 @@ extension Arrangement {
 
   /// Take a tile out of every tree.
   mutating func remove(_ slot: Int) {
-    let layout = layout ?? .dwindle
     func removed(_ all: [Home: Tiling]) -> [Home: Tiling] {
       var all = all
       for (id, var tiling) in all where tiling.tree.slots.contains(slot) {
         guard let room = rooms[id.display] else { continue }
-        tiling.sync(tiling.tree.slots.filter { $0 != slot }, beside: nil, layout: layout, in: room)
+        tiling.sync(
+          tiling.tree.slots.filter { $0 != slot }, beside: nil,
+          layout: layout(on: id.display), in: room)
         all[id] = tiling.tree.isEmpty ? nil : tiling
       }
       return all
@@ -99,7 +100,7 @@ extension Arrangement {
   /// Give a slot a tile on a connected display, beside a tile there or the one that had focus last.
   mutating func place(_ slot: Int, on display: UInt32, beside target: Int?) {
     guard let room = rooms[display] else { return }
-    let layout = layout ?? .dwindle
+    let layout = layout(on: display)
     let isTemporary = isTemporary(display)
     var seen = view(display)
     let visible = seen.tree.slots

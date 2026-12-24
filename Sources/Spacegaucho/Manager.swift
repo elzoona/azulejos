@@ -26,10 +26,15 @@ final class Manager: ObservableObject {
   @Published private var unnamed: [ProcessIdentity: Bool] = [:]
   /// What the user chose. A running session follows through the command queue.
   @Published private var arranged = LayoutSettings()
+  /// For displays without a layout of their own.
   var layout: TileLayout {
     get { arranged.layout }
-    set { perform(.layout(newValue)) }
+    set { perform(.defaultLayout(newValue)) }
   }
+  /// Also before the first preview and after a stop.
+  var connected: [Display] { displays.isEmpty ? screens() : displays }
+  /// Nil if the display follows the default.
+  func ownLayout(of display: Display) -> TileLayout? { arranged.layouts[display.key] }
   var gap: CGFloat {
     get { arranged.gap }
     set { perform(.gap(newValue)) }
@@ -169,7 +174,7 @@ final class Manager: ObservableObject {
     do {
       let saved = try settings.load()
       if let saved {
-        arranged = LayoutSettings(layout: saved.layout, gap: saved.gap)
+        arranged = saved.arranged
         choice = saved.choice
         keys = saved.shortcuts
         for word in keys.unknown {
@@ -189,7 +194,7 @@ final class Manager: ObservableObject {
     guard savesSettings else { return }
     do {
       try settings.save(
-        SavedSettings(layout: layout, gap: gap, choice: choice, shortcuts: keys))
+        SavedSettings(arranged, choice: choice, shortcuts: keys))
     } catch {
       activity.failure("Save settings", error)
     }
@@ -380,7 +385,7 @@ final class Manager: ObservableObject {
     do {
       session = try Automatic(
         previewing: evidence.map { ($0.process, $0.evidence) }, displays: displays,
-        layout: layout, gap: gap)
+        settings: arranged)
     } catch {
       activity.failure("Preview", error)
       hasPreview = false
@@ -660,9 +665,15 @@ extension Manager {
     let plan = update.engine.plan
     let report = update.report
     if update.changed {
+      let layouts = update.displays.map { update.settings.layout(of: $0).name }
       activity.record(
-        "Reflow · \(plan.count) windows · \(update.settings.layout.name) · gap \(Int(update.settings.gap)) pt"
+        "Reflow · \(plan.count) windows · \(layouts.joined(separator: ", ")) · gap \(Int(update.settings.gap)) pt"
       )
+    }
+    // A shortcut changes the display with focus, and only the pass knew which one that is.
+    if update.wanted != arranged {
+      arranged = update.wanted
+      saveSettings()
     }
     if let process = report.focused { activate(process) }
     for (command, reason) in update.refused {
