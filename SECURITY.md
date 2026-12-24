@@ -12,11 +12,11 @@ use the repository's **Security > Report a vulnerability** flow.
 
 Include the affected revision, macOS version and architecture, impact, minimal reproduction, and any
 suggested mitigation. Redact window titles, bundle IDs where sensitive, local paths beyond those
-needed to explain the issue, and the contents of `parked-windows.json` or `workspace-state.json`.
+needed to explain the issue, and the contents of the preview’s `restore.json` and `settings.json`.
 
 The maintainer will acknowledge the report, assess scope, and coordinate disclosure when practical.
 No response-time guarantee applies while the project remains experimental.
 
 ## Scope
 
-The Swift preview uses Accessibility to inspect and reposition selected windows. It resolves the private _AXUIElementGetWindow symbol for window identity. The [recovery journal](docs/architecture.md) contains process and window identifiers and frames. Do not include it in public reports. The Swift app has no updater, telemetry or control socket. For the earlier Rust application see its [security policy](https://github.com/elzoona/spacegaucho/blob/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust/SECURITY.md).
+The Swift preview uses Accessibility to inspect and reposition selected windows. It resolves the private `_AXUIElementGetWindow` symbol for window identity and uses private window server calls to read [Spaces](docs/architecture.md#spaces). Settings can identify apps and displays. The [recovery journal](docs/architecture.md) contains process and window identifiers and frames. Do not include it in public reports. The Swift app has no updater, telemetry or control socket. For the earlier Rust application see its [security policy](https://github.com/elzoona/spacegaucho/blob/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust/SECURITY.md).

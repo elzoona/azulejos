@@ -1,4 +1,4 @@
-base = "dev"
+base = "main"
 check = "scripts/check"
 deps = []
 lockfiles = []

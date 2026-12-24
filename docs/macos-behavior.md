@@ -34,7 +34,7 @@ The reference app handles more cases than are listed here. Add them when their b
 | Accessibility lists only the windows on the current Space | Rust app | Asks the window server which windows still exist. Never takes one missing window for a closed one | [Excluded windows](architecture.md#excluded-windows) |
 | The window server also lists background tabs and closed windows that an app keeps | Assumed | Never uses that list as proof that a window is open | `WindowTracker` |
 | Changing a native tab changes the window ID. For a moment the app can list both tabs or neither | Rust app | Keeps the slot for a settle period | [`ghosttyReplayPreservesSlot`](../Tests/SpacegauchoCoreTests/ReplayTests.swift) · [Swift walkthrough](swift-walkthrough.md#3-identify-the-window) |
-| There is no public way to get the window ID of an Accessibility element | Apple offers none | Looks up the private `_AXUIElementGetWindow` and stops if it is missing | `Accessibility` |
+| There is no public way to get the window ID of an Accessibility element | Apple offers none | Looks up the private `_AXUIElementGetWindow` and fails the AX connection with `AccessError.unsupported` if it is missing. Only denied or disabled access counts as permission loss | `Accessibility` |
 | A minimized standard window can be reported as a dialog | Assumed | Checks for minimized before the kind of window | `Exclusion.classify` |
 | Some windows do not answer for every attribute | Rust app | Reads attributes only when needed and tells a missing one from a failed read | `Accessibility.lacking` |
 | While the screen is locked, Accessibility reports every window as gone | Rust app | Runs no pass while locked | [Observation loop](architecture.md#observation-loop) |
@@ -95,17 +95,21 @@ Some apps, such as Arc, accept a focus request and still stay behind. The Rust a
 | Two monitors of the same model may be told apart only by their connector, so swapping the cables could swap their UUIDs | Assumed. Three displays, two of them the same model, have different UUIDs | Nothing. The layouts and remembered places of the two would be swapped | None |
 | Displays disappear and return in steps | Assumed | Waits 500 ms, at most 2 s | `ObservationSchedule` |
 | With **Displays have separate Spaces** off, a fullscreen window turns the other displays black. Changing the setting needs a new login | Seen by the owner | Recommends leaving it on, and is built for that | [README](../README.md) |
-| Nothing public tells which Space a window is on or which one a display shows. The private window server calls do, for windows on every Space, including those that Accessibility does not list | Measured, 27.2, reading only. 152 windows took about 6 ms. `CGSCopyManagedDisplaySpaces` names displays by UUID | Looks the calls up at launch and only reads. Without them everything counts as one Space | `Spaces`, `SpaceTests.swift` |
+| Nothing public tells which Space a window is on or which one a display shows. The private window server calls do, for windows on every Space, including those that Accessibility does not list | Measured, 27.2, reading only. 152 windows took about 6 ms. `CGSCopyManagedDisplaySpaces` names displays by UUID | Looks the calls up at launch and only reads. Without the connection or either Space lookup everything counts as one Space. Animation detection is independent | `Spaces`, `SpaceTests.swift` |
 | Most closed windows that an app keeps, and most background tabs, are on no Space | Measured, 27.2 | Treats a window without a Space as unknown, never as moved or closed | `WindowTracker` |
 | A fullscreen window has a Space of its own. While a display shows it, a window moved there would be behind it | The Space of its own is from the Rust app. The rest is assumed | Puts no tile, float or restored window on a display that shows one | `aRestoreWaitsForTheDesktopOfItsDisplay` |
-| While Spaces slide, windows report frames on the way | Rust app | Reads and writes nothing until 700 ms after the change | `ObservationSchedule.slide` |
+| While Spaces slide, windows report frames on the way | Rust app | Holds automatic passes for 700 ms after a Space notification or the end of a detected transition | `ObservationSchedule.slide` |
 | `SLSManagedDisplayIsAnimating` says whether a display is changing its Space | Rust app. On 27.2 the call exists and was false at rest. Its answer during a slide was not measured | Waits while it is true. The notification for a new Space starts the wait too | `Spaces.transition` |
-| Mission Control, App Exposé and Show Desktop cover a display with a window of the Dock on layer 18. From macOS 27 it belongs to the window manager, on layer 18 or 19. Stage Manager has small ones there | Rust app | Reads and writes nothing while they are there | `Spaces.isOverview` |
+| Mission Control, App Exposé and Show Desktop cover a display with a window of the Dock on layer 18. From macOS 27 it belongs to the window manager, on layer 18 or 19. Stage Manager has small ones there | Rust app | Holds automatic passes while detected. Manual preview and standalone restore have no such initial check | `Spaces.isOverview` |
 | No app but the user can take a window to another Space. An app can move its window to another display, as long as that Space is shown | Assumed | Follows a window to a new Space. After Mission Control it follows it to a new display too, and otherwise puts it back | `Arrangement.followSpaces` |
 | The Spaces of a display that is disconnected move to another display, and macOS moves the windows of a Space that is removed | Assumed | Keeps the tiles under the display and Space they had. A Space with a new ID keeps its arrangement if all its windows went there | `Arrangement.followSpaces` |
-| A window assigned to all desktops is on several Spaces at once | Assumed | Leaves it alone | `Spaces.locate` |
+| A window assigned to all desktops is on several Spaces at once | Assumed | Filters it from tiling when multiple memberships are reported. Restoration of a previously managed, still bound window does not recheck this filter | `Spaces.locate`, `Accessibility.exclusion` |
 | No public API moves another app's window to a different Space | Apple offers none | Leaves that to Mission Control. See D2 in the [roadmap](roadmap.md) | None |
 | Lock notifications are held back from an app that is not active, unless it asks for immediate delivery | Apple | Asks for immediate delivery | `ObservationSources` |
+
+## Swift build tools
+
+A clean `scripts/test` run at `8cf678f` produced the Spacegaucho executable before running tests. The [test target](../Package.swift) depends on both Swift targets, so [the check script](../scripts/check) uses that build once. Recheck this if the test dependencies change. Bundling and signing still require `scripts/build-preview`.
 
 ## Threads
 
@@ -117,7 +121,7 @@ Some apps, such as Arc, accept a focus request and still stay behind. The Rust a
 
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
-| Accessibility access follows the signature. With a stable certificate it survived a rebuild with another code hash. An ad hoc build can lose it | Measured with `scripts/check-accessibility` for the certificate | Signs with one pinned identity | B8 in the [roadmap](roadmap.md) |
+| Accessibility access follows the signature. With a stable certificate it survived a rebuild with another code hash. An ad hoc build can lose it | Measured with `scripts/check-accessibility` for the certificate | Uses a pinned identity when configured, otherwise selects Apple Development or falls back to ad hoc signing unless overridden | B8 in the [roadmap](roadmap.md) |
 | After the bundle of a running app is replaced, Accessibility calls that involve it can fail with `kAXErrorAPIDisabled` (-25211), even though access is granted | Seen | The build stops while a preview app runs | `scripts/build-preview` |
 | A program without an app bundle runs as a background process and cannot be chosen as an app | Seen | The build leaves only app bundles in its output | B11 in the [roadmap](roadmap.md) |
 | A program can use Accessibility on its own windows without permission, on its main thread. The same calls from a background thread hung | Measured, 27.2.1 | Nothing. Useful for trying things on a disposable window | None |

@@ -1,6 +1,6 @@
 # Rust to Swift compatibility
 
-This is a draft for roadmap item P3. It maps every user-facing feature in the Rust [controls](https://github.com/elzoona/spacegaucho/blob/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust/docs/controls.md), [configuration](https://github.com/elzoona/spacegaucho/blob/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust/docs/configuration.md) and [limitations](https://github.com/elzoona/spacegaucho/blob/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust/docs/limitations.md) to the Swift code or a [roadmap](roadmap.md) ID. It describes the working tree on 2026-12-23. The [decisions](#decisions) section records the owner's choices for 1.0. The unassigned features still need an answer.
+This is a draft for roadmap item P3. It maps every user-facing feature in the Rust [controls](https://github.com/elzoona/spacegaucho/blob/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust/docs/controls.md), [configuration](https://github.com/elzoona/spacegaucho/blob/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust/docs/configuration.md) and [limitations](https://github.com/elzoona/spacegaucho/blob/9f8bf59e64d0cfd6e1ffe7ca01aaa549c153b4fd/reference/rust/docs/limitations.md) to the Swift code or a [roadmap](roadmap.md) ID. Swift behavior was reviewed on 2026-12-24. The [decisions](#decisions) section records the owner's choices for 1.0. The unassigned features still need an answer.
 
 | Status | Meaning |
 | --- | --- |
@@ -30,7 +30,7 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 | Balance a split | `balance` equalizes the immediate split | Supported | T2 | `sizesBalanceTurnAndFullscreenLayout` |
 | Fullscreen Layout | Option+Shift+F stacks all tiles at full size without native fullscreen | Supported | T2 | `sizesBalanceTurnAndFullscreenLayout` |
 | Float or retile | Option+Shift+Space. The state survives switches and restarts. | Supported | T2, W4 | `aFloatReturnsAsAFloat`, `aFloatLeavesTheTreeAndIsNotWrittenAnyMore`, `aFloatComesBackWithItsDisplay` |
-| Pin | A float that shows on every workspace of its display | Dropped | None | A float does the same with one workspace per display. See [decisions](#decisions) |
+| Pin | A float that shows on every workspace of its display | Dropped | None | A float leaves the tile tree and stays on its macOS Space. It does not follow Space switches. See [decisions](#decisions) |
 | Switch or send to a workspace | Option+1 to 0 and named letters. Shift sends the window. A repeat cycles windows. | Deferred | None | See [decisions](#decisions) |
 | Previous workspace | Option+Tab, across displays | Deferred | None | See [decisions](#decisions) |
 | Step along workspaces | `switch next` or `prev`, and `move next` or `prev`, on one display | Deferred | None | See [decisions](#decisions) |
@@ -79,7 +79,7 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 
 ## Workspaces
 
-Each display has one fixed workspace and no window is ever hidden. See [decisions](#decisions).
+Each display has one fixed workspace with a separate arrangement per macOS Space. The preview never parks windows. See [decisions](#decisions).
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
@@ -106,7 +106,7 @@ Each display has one fixed workspace and no window is ever hidden. See [decision
 | Unplug and reconnect | Windows fall back to the main display and return | Partial | T4 | Trees return unchanged. The fallback is the display with the best overlap instead of main. Live check in T4. `treesReturnAfterADisplayWasAway` |
 | Pause on the built-in display | `pause_on_builtin_display` stops tiling without an external display | Unassigned | None | |
 | macOS Spaces | Assumes one Space per display. Holds changes while Spaces move and restores layouts on return. | Supported | W3 | Each Space has its own tiles on every display. Not tried on a real desktop. `longRandomSessionsAcrossSpacesKeepEveryInvariant` |
-| Mission Control | Holds changes while it is open. Parked windows can shrink its thumbnails. | Supported | W3 | Nothing is written while it is open, and nothing is parked. A window dragged to another Space or display there stays there. Not tried on a real desktop |
+| Mission Control | Holds changes while it is open. Parked windows can shrink its thumbnails. | Supported | W3 | The automatic loop waits while it detects an overview. Standalone restoration has no initial overview check. A window dragged to another Space or display there stays there. Not tried on a real desktop |
 
 ## Rules and configuration
 
@@ -179,13 +179,13 @@ All eight are off by default in Rust.
 | --- | --- | --- | --- | --- |
 | macOS version | 14 or later, not checked on clean machines | Supported | Q1 | [Package](../Package.swift) sets the minimum. Q1 tests the versions. |
 | Processor | Release downloads are Apple silicon only | Planned | Q3 | The preview builds for the Mac it runs on. See [decisions](#decisions). |
-| Private window ID symbol | Needed to match windows. No SIP change. | Supported | Q1 | [Accessibility](../Sources/Spacegaucho/Accessibility.swift) stops if it is missing. Q1 adds a test. |
+| Private window ID symbol | Needed to match windows. No SIP change. | Supported | Q1 | [Accessibility](../Sources/Spacegaucho/Accessibility.swift) fails the connection if it is missing. This does not itself end the session. Q1 adds a test. |
 | Mac App Store | Not possible with private symbols | Proposed drop | None | Swift has the same limit |
 | Self-moving windows | Windows that keep leaving the parking spot become `parking_exempt` | Deferred | None | See [decisions](#decisions) |
 
 ## Features without a roadmap ID
 
-The owner has not asked for these, so they are not planned for 1.0: a shortcut for the last used window, the lone-window size limit, mouse follows focus, Option-click keeps the app visible, pause on the built-in display, config path overrides, web links, a saved journal with `doctor`, the suggested arrangement in the setup tour and update channels.
+P3 still needs a decision on a shortcut for the last used window, the lone-window size limit, mouse follows focus, Option-click keeps the app visible, pause on the built-in display, config path overrides, web links, a saved journal with `doctor`, the suggested arrangement in the setup tour and update channels.
 
 ## Differences in the Rust sources
 
@@ -209,4 +209,4 @@ On 2026-12-23:
 - **Focus:** it goes with a window that is sent to another display. The pointer stays.
 - **Pinned windows:** removed later the same day, because the owner found the name unclear. Float is the only way to take a window out of the layout. See [floats](design.md#floats).
 - **Kept for 1.0:** remembered window positions, keyboards other than US and Mission Control. Trackpad swipes switch workspaces, so they are deferred with those.
-- **Real windows:** the owner tests with everyday apps instead of the test windows.
+- **Real windows:** the owner has tried everyday apps. P2 and T4 still need isolated qualification.

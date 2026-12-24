@@ -2,7 +2,7 @@
 
 For a worked example, start with the [Swift walkthrough](swift-walkthrough.md).
 
-How the preview grows from tiling every app to a complete manager. [Architecture](architecture.md) describes what exists. This describes what comes next and why. When a part is built, move its description there and delete it here.
+These are the reasons behind the preview’s design. See [architecture](architecture.md) for implementation details and the [roadmap](roadmap.md) for progress and open checks.
 
 **What matters most.** It has to work, stay simple and be good with several displays. When a feature needs complicated code or a hack, leave it to macOS and document the limit until there is a better way.
 
@@ -10,7 +10,7 @@ The Rust app is the source for macOS behavior. It is kept outside this repositor
 
 ## Order of work
 
-1. T4 on two displays, with Spaces, Mission Control and remembered places.
+1. Qualify automatic tiling and the W3 Spaces behavior and the remembered places of W4 with P2 and T4. Investigate the extra write on return to a Space in T9.
 
 Every write to a window goes through a [move batch](architecture.md#move-batches).
 
@@ -52,18 +52,15 @@ The top edge gives the upper half, like every other edge gives its half. The own
 
 ## Layouts
 
-Each display has its own layout, as the owner asked on 2026-12-23. Its Spaces share it, so there is one choice per display and nothing to set up for a new Space. A display without a choice follows the default. The shortcut changes only the display with focus, like all other shortcuts do.
+Each display has its own layout, as the owner asked on 2026-12-23. Its Spaces share it, so there is one choice per display and nothing to set up for a new Space. A display without a choice follows the default. The layout shortcut targets the display with focus. The gap applies to every display.
 
 ## Workspaces
 
 Each display has one fixed workspace. A window never changes display on its own. It moves only when the user moves it, or while its display is disconnected, and then it returns. Opening or closing a window rearranges only the display it is on.
 
-Commands are the same in every mode. Focusing, moving and cycling continue onto the next display.
+Directional focus, tile moves and window cycling can cross displays.
 
-Shared workspaces that span all displays, like virtual desktops in GNOME, are macOS Spaces with "Displays have separate Spaces" turned off. The owner chose this on 2026-12-23 to keep the manager simple. Spacegaucho has no workspace mode of its own, hides nothing and needs no parking. The owner keeps separate Spaces on, because otherwise a fullscreen video turns the other displays black. That is the main setup to build and test for. Its part is:
-
-1. Each Space keeps its own arrangement on every display (W3). Leaving a Space never retires, moves or restores its windows, and returning changes nothing. This holds with separate Spaces on or off.
-2. Nothing is written while a Space is changing or Mission Control is open.
+Shared workspaces that span all displays, like virtual desktops in GNOME, are macOS Spaces with "Displays have separate Spaces" turned off. The owner chose this on 2026-12-23 to keep the manager simple. Spacegaucho has no workspace mode of its own, hides nothing and needs no parking. The owner keeps separate Spaces on, because otherwise a fullscreen video turns the other displays black. That is the main setup to build and test for. The [Spaces implementation](architecture.md#spaces) tracks arrangements in both configurations. The automatic loop waits for detected transitions. P2 and T4 still need to verify that behavior on real displays.
 
 Sending a window to another Space has no public API, so there is no command for it. The user drags the window in Mission Control. See D2 in the [roadmap](roadmap.md#deferred-candidates).
 

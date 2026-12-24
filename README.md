@@ -1,6 +1,6 @@
 # Spacegaucho
 
-Spacegaucho Preview is a Swift 6 window manager for macOS 14 and later. It tiles the windows of the apps you include on every display and restores their original frames when you stop. It moves nothing until you confirm the list of apps. Each display has one fixed workspace, and no window is ever hidden.
+Spacegaucho Preview is a Swift 6 window manager for macOS 14 and later. It tiles the windows of the apps you include on every display and attempts to restore their original frames when you stop or quit. Automatic tiling starts only after you confirm the app selection. Each display keeps a separate arrangement for each macOS Space. Spacegaucho never parks windows offscreen.
 
 It started as a fork of [Spaceman](https://github.com/anomalyco/spaceman) and became an app written from scratch, inspired by some of Spaceman's features. See the [history](#history).
 
@@ -15,7 +15,7 @@ scripts/build-preview
 open ".build/preview/Spacegaucho Preview.app"
 ```
 
-It needs [Accessibility access](#test-real-windows) to see windows. The diagram then shows each display with its name and which app goes where. Choose **Dwindle**, **Columns** or **Rows** for each display or adjust the gap to see it change. Nothing moves until you start tiling. Both locally signed apps stay in `.build/preview`. Quit both before rebuilding. The build script stops if either is running. Use `scripts/rebuild-and-open` to rebuild and open both. Leave its terminal open and press Ctrl-C to restore any tiled windows and quit both apps. Nothing is installed or restarted.
+It needs [Accessibility access](#test-real-windows) to see windows. The diagram then shows each display with its name and which app goes where. Choose **Dwindle**, **Columns** or **Rows** for each display or adjust the gap to see it change. Nothing moves until you start tiling. Both locally signed apps stay in `.build/preview`. Quit both before rebuilding. The build script stops if either is running. Use `scripts/rebuild-and-open` to rebuild and open both. Leave its terminal open and press Ctrl-C to request a normal quit. If the recovery file remains, the script leaves Test Windows open so you can reopen the preview and retry restoration. Nothing is installed or restarted.
 
 ## Settings
 
@@ -26,7 +26,7 @@ The layouts and the gap are saved in `~/Library/Application Support/Spacegaucho 
 | `version` | 1 |
 | `layout` | The default layout: `dwindle`, `columns` or `rows`. Displays without one of their own use it, also those you connect later |
 | `layouts` | The layout of each display you chose one for, by the UUID that macOS gives the display. Choose them in the window, the menu bar or Settings. It is kept while a display is disconnected |
-| `gap` | 0 to 48 points |
+| `gap` | 0 to 48 points between tiles and around the edges, default 8 |
 | `newApps` | Whether apps you did not decide about are tiled. True by default |
 | `included`, `excluded` | Bundle identifiers of the apps you turned on or off |
 | `shortcuts` | The shortcuts you changed, such as `"float": "control+option+k"`. Empty text turns one off |
@@ -61,25 +61,25 @@ With multiple identities, set `SPACEGAUCHO_PREVIEW_IDENTITY` to the 40-character
 
 ## Test real windows
 
-Start with a few everyday apps whose work is saved.
+Use an isolated desktop with disposable windows. For the sample app, run `open ".build/preview/Test Windows.app"`. It opens three windows, and ⌘N adds one. Keep them open until you verify restoration.
 
 1. Pause or quit every other window manager, including the installed Spacegaucho. Confirm parked windows have been restored. Quit Rectangle in particular. The default shortcuts use the same keys, and macOS can give both apps a key without telling either.
 2. Click **Accessibility…** and allow **Spacegaucho Preview** in System Settings. Add the built app if needed. Reopen it if macOS requires it. For repeated builds, see [preview signing](#keep-accessibility-permission-across-rebuilds).
-3. Click **Include none**, then turn on two or three apps. The list shows how many windows of each will be tiled. Apps that are turned off are never read or moved. **Include none** also turns off **Also tile apps that are opened later**.
+3. Click **Include none**, then turn on two or three apps. The list shows how many windows of each will be tiled. The preview skips Accessibility reads for excluded apps. **Include none** also turns off **Also tile apps that are opened later**.
 4. Click **Preview** if windows changed since. The diagram shows where they will go.
-5. Confirm **Other window managers are off** and click **Start automatic tiling**. The windows of the listed apps are moved and resized now. If the running apps changed meanwhile, the list is shown again and needs another confirmation.
+5. Confirm **Other window managers are off** and click **Start automatic tiling**. The windows of the listed apps are moved and resized now. If the set of included processes changed meanwhile, the list is shown again and needs another confirmation.
 6. Try several Spaces. Switch between them, drag a window to another one in Mission Control and play a video in fullscreen on one display. Each Space should keep its tiles, and nothing should move during a change.
 7. Click **Stop and restore** and check that every window is back, also those on other Spaces once you go there. Then include more apps.
 
-To try it without everyday apps, run `open ".build/preview/Test Windows.app"`. It opens three disposable windows, and ⌘N adds one.
+Compare positions and sizes with the originals. Restoration accepts up to one point less height. If the original is taller than the current usable area, the preview also accepts a shorter window that reaches the maximum usable height within one point. It logs that adjustment and removes the saved original. See [restoration](docs/architecture.md#restoration).
 
-After an interruption, reopen the preview, reconnect displays, show minimized, hidden and fullscreen windows and choose **Restore originals**. If an app has exited, **Clear exited apps** removes its entries. If the recovery file is damaged or was written by a newer version, the preview says which, leaves the file unchanged and moves nothing. Keep the recovery file intact while any windows need restoration. See [recovery and limitations](docs/architecture.md).
+After an interruption, reopen the preview, reconnect displays, show minimized, hidden and fullscreen windows and confirm **Other managers are off** before choosing **Restore originals**. If an app has exited, **Clear exited apps** removes its entries. If the recovery file is damaged or was written by a newer version, the preview says which, leaves the file unchanged and moves nothing. Keep the recovery file intact while any windows need restoration. See [recovery and limitations](docs/architecture.md).
 
 ## Automatic tiling and shortcuts
 
-Tiling lasts until you stop or quit. New windows go beside the focused one. The manager responds to window, display and app changes and also checks every few seconds. When a window is minimized, hidden or in fullscreen, the others fill its space. It returns to its place when you show it. When a display is disconnected its tiles move to another one, and they return with it. Dialogs, panels and windows that cannot be resized are left alone. Tiling pauses while the Mac or its displays sleep and while the screen is locked.
+Tiling runs until you stop, quit or encounter a session-ending error. New tiles normally go beside the focused tile. The manager responds to window, display and app changes and also checks every few seconds. When a window is minimized, hidden or in fullscreen, the others fill its space. It returns to its place when you show it. When a display is disconnected its tiles move to another one, and they return with it. Dialogs, panels and windows that cannot be resized are left alone. Tiling pauses while the Mac or its displays sleep and while the screen is locked.
 
-You can turn apps on and off while tiling runs. Turning one off restores its windows. An app that does not answer keeps its place and is tried again, less and less often. If moving its windows fails three times in a row, they are restored and the app is left alone until you turn it off and on. Open **Log** for the reason. An app that needs more space than its tile gets it from the others.
+You can turn apps on and off while tiling runs. Turning one off attempts to restore its windows. Unresolved originals stay saved. An app that does not answer keeps its place and is tried again, less and less often. If moving its windows fails three times in a row, the manager attempts restoration and leaves the app alone until you turn it off and on or relaunch it. Open **Log** for the reason. An app that needs more space than its tile gets it from the others.
 
 If you turn off Accessibility access, tiling stops and the original frames stay saved. Allow access again and click **Restore originals**.
 
@@ -124,17 +124,17 @@ Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so
 
 ### Floats
 
-A float leaves the layout and stays where you put it, at any size. It belongs to the display its center is on. If that display is disconnected, the float moves to another one and returns later. Otherwise only sending it to another display moves it. macOS has no public way to keep another app's window above all others, so a float can be covered.
+A float leaves the layout and stays where you put it, at any size. It belongs to the display its center is on. If that display is disconnected, the float moves to another one and returns later. macOS has no public way to keep another app's window above all others, so a float can be covered.
 
-Drag a float to an edge of any display to snap it there. It gets the same parts as a tile, see below. It stays a float and the tiles do not change. Drag it away and it gets its size back. An outline shows the result while you drag, and there is none where the float stays as you drop it.
+Drag a float to an edge of any display to snap it there. It uses the same edge and corner targets as a tile. It stays a float and the tiles do not change. Drag it away and it gets its previous size back unless you resized it meanwhile. An outline shows the result while you drag, and there is none where the float stays as you drop it.
 
 ### Pointer
 
 Drag the edge of a tile to resize the split. Drop a tile in the middle of another one to swap them, or near one of its sides to put it there. Drop it on another display to move it there. The center of the dragged window decides there, not the pointer. Any other move snaps back when you release the button. An outline shows where the window will go when you release the button. On macOS 15 and later, turn off tiling by dragging to a screen edge in System Settings under **Desktop & Dock**, or macOS also moves the window. It has one switch for all windows, so it cannot be on for floats only. Turn off dragging windows to the top of the screen to enter Mission Control there too.
 
-You can also take a tile to an edge of any display, and there the pointer decides:
+At a display edge, the last pointer position sampled with the button down decides where a tile or float goes. The top includes the menu bar.
 
-| Release the pointer at | The tile gets |
+| Release the pointer at | Target |
 | --- | --- |
 | The left or right edge | That half |
 | The bottom edge | The lower half |
@@ -158,13 +158,13 @@ Workspaces are macOS Spaces. Spacegaucho adds none of its own.
 | **Displays have separate Spaces** off | A Space covers all displays and they switch together, like virtual desktops in GNOME. A fullscreen window on one display turns the others black. Log out and in again after changing it |
 
 - **Moving a window to another Space:** drag it in Mission Control. There is no shortcut for this, because macOS offers no supported way for one app to move another app's window between Spaces.
-- **Each Space has its own tiles.** They stay as they are while you are on another one. Nothing moves while Spaces slide or Mission Control is open.
-- **Stopping:** windows on another Space cannot be restored until you go there. The app says how many are left and restores them when you show that Space. If you quit first, use **Restore originals** at the next launch.
-- **Windows assigned to all desktops** are left alone.
+- **Each Space has its own tiles.** They stay as they are while you are on another one. Automatic tiling waits when it detects a Space transition or Mission Control. Wait for the desktop to settle before stopping or restoring. Space detection relies on [private macOS calls](docs/architecture.md#spaces).
+- **Stopping:** windows on another Space cannot be restored until you go there. The app shows the pending count. When it recognizes a Space or fullscreen display as the blocker, it retries after a Space change. If entries remain, show the windows and choose **Restore originals**. If you quit first, use **Restore originals** at the next launch.
+- **Windows assigned to all desktops** are skipped for tiling when macOS reports multiple Space memberships. A previously saved original can still be restored.
 
 ## Development
 
-Run `scripts/test` for the Swift tests or `scripts/check` for formatting, build, tests and whitespace checks. See the [contributor guide](AGENTS.md).
+Run `scripts/test` to build the Swift package and run its tests. CI runs `scripts/check` on pull requests and pushes to `main`. It also checks preview signing selection, formatting and local Git whitespace errors. See the [contributor guide](AGENTS.md).
 
 ## History
 

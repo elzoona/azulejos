@@ -6,7 +6,7 @@ The root Swift package has two products. SpacegauchoCore provides the determinis
 
 ## Snapshot and layout
 
-Previews read every included app, one after another, on a background worker. An app that is not included is never read. The host takes its display snapshot on the main actor and converts visible frames to Accessibility coordinates using the primary screen's upper edge. AX objects stay within one synchronous worker operation. [Excluded windows](#excluded-windows) lists which windows are eligible. The adapter dynamically resolves the private `_AXUIElementGetWindow` symbol and fails closed when unavailable.
+Previews read every included app, one after another, on a background worker. The preview skips AX snapshots of excluded apps. The system window list can still contain their metadata. Releasing an app or restoring saved originals can require another AX connection. The host takes its display snapshot on the main actor and converts visible frames to Accessibility coordinates using the primary screen's upper edge. AX objects stay within one synchronous worker operation. [Excluded windows](#excluded-windows) lists which windows are eligible. The adapter dynamically resolves the private `_AXUIElementGetWindow` symbol and fails closed when unavailable.
 
 Process identity combines PID and launch time. The [Ghostty replay](../Tests/Fixtures/ghostty-tab-replacement.json) exercises a physical ID change within one slot. A unique missing slot can transfer to a unique focused candidate at matching geometry when tab matching is enabled. Incomplete observations do not advance retirement. The fourth complete miss retires a missing slot. During automatic tiling a miss counts only when its read starts at least 400 ms after the last counted one ended, so frequent reads cannot shorten this period. An explicit process termination retires its slots immediately. The host takes snapshots on demand or in a serialized loop during automatic tiling.
 
@@ -16,7 +16,7 @@ A window ID that returns within the settle period of the same process launch is 
 
 ## Excluded windows
 
-`Exclusion.classify` in the core is the only eligibility rule. The adapter reads the attributes and reports every window it can identify as eligible with a frame or excluded with a reason. A window that cannot be read fails the read of its app, so it is never taken for closed or excluded.
+`Exclusion.classify` checks AX attributes and window level. The adapter also filters by Space. The adapter reads the attributes and reports every window it can identify as eligible with a frame or excluded with a reason. During observation, a failed required window read fails the app snapshot. Focus is optional. Panels without a distinct ID can be skipped. During restoration, the adapter tolerates individual read failures so other windows can still be restored.
 
 | Reason | Source | Siblings |
 | --- | --- | --- |
@@ -25,15 +25,15 @@ A window ID that returns within the settle period of the same process launch is 
 | Fullscreen | `AXFullScreen` | Fill at once |
 | On another Space | The window server names a Space that no display shows | Stay on that Space |
 | On every Space | The window server names several | Fill at once |
-| Auxiliary | Any subrole except a standard window, or a window level above normal | Stay |
+| Auxiliary | Any subrole except a standard window, or a known nonzero window level | Stay |
 | Modal | `AXModal` | Stay |
 | Fixed | Position or size cannot be set | Stay |
 
-A window that was never managed gets no slot, so dialogs do not disturb the tiles. A managed window that becomes excluded keeps its slot, its place in the tree, home display and first original. For the last three reasons (auxiliary, modal and fixed) it is still visible in its tile, so siblings filling that space would cover it.
+A window that was never managed gets no slot, so dialogs do not disturb the tiles. A managed window that becomes excluded keeps its slot, home display and first original. Its tree position normally survives unless a later edit displaces it. For the last three reasons (auxiliary, modal and fixed) it is still visible in its tile, so siblings filling that space would cover it.
 
 The slot lasts as long as the window does, with no time limit. If the window then leaves every list, the usual settle period confirms the close. Accessibility lists only the current Space, so the adapter also asks the window server which windows exist (`CGWindowListCopyWindowInfo`, IDs, owners and levels only). It includes background tabs and closed windows that an app keeps, so it cannot prove a window is open. It is used in two cases: a hidden, minimized or fullscreen window, or one on another Space, that is not listed is kept, and when no eligible window is listed at all, no slot counts a miss. A window that an app keeps after closing it can therefore hold an unseen slot until another window appears.
 
-Excluded windows are never written. The state is read again before each write. If a window becomes excluded during a pass, the writes to its app in that pass are undone and the app is read again soon. Restoration skips excluded windows, keeps their entries and says so. It never unminimizes a window or leaves fullscreen. The Activity Log records a count per reason.
+Excluded windows are omitted from tiling. Before a write the adapter rechecks AX eligibility using the window level from the snapshot. It does not query Space membership again for a bound window. If a window becomes excluded during a pass, the writes to its app in that pass are undone and the app is read again soon. Restoration retains entries for exclusions the backend reports. A window assigned to all desktops is filtered from the snapshot, but an existing binding does not repeat that filter during restoration. It never unminimizes a window or leaves fullscreen. The Activity Log records a count per reason.
 
 Known limits: a tab selected while its group is fullscreen returns as a new tile at the end. Browser popups that present themselves as standard windows are tiled until there are app rules (U1).
 
@@ -41,7 +41,7 @@ A window outside every display that was never managed is ignored, because apps k
 
 ## Layout
 
-`Arrangement` keeps one requested [Tiling](../Sources/SpacegauchoCore/Tiling.swift) for each `Home`, which is one desktop of one display. A Tiling is a [split tree](../Sources/SpacegauchoCore/LayoutTree.swift) of slot IDs with learned minimum sizes beside it. The tree never sees windows, processes or displays. It holds every slot of its desktop, even while the window is minimized, another Space is shown or the display is disconnected.
+`Arrangement` keeps one requested [Tiling](../Sources/SpacegauchoCore/Tiling.swift) for each `Home`, which is one desktop of one display. A Tiling is a [split tree](../Sources/SpacegauchoCore/LayoutTree.swift) of slot IDs with learned minimum sizes beside it. The tree works with slot IDs and geometry. [Snap](../Sources/SpacegauchoCore/Snap.swift) represents empty places with negative leaf IDs. They participate in sizing and gaps but produce no window writes. It normally retains tiled slots when windows are minimized, a different Space is shown or the display is disconnected. Floats and slots displaced by an [edit](#edits) stay outside the tree.
 
 What is on screen is derived from the requested trees and never written back. Slots that are set aside are left out. Slots whose home display is away follow the tiles of another display. So a window that returns finds its place, and a display that returns finds its tree. A slot's home is the display with the greatest overlap when the slot is new. macOS can give a reconnected display another ID, so the host maps display UUIDs to the first ID it saw.
 
@@ -63,7 +63,7 @@ Frames are whole points and neighbors share exact seams. The sum of tiles and ga
 
 ### Spaces
 
-[Spaces](../Sources/Spacegaucho/Spaces.swift) asks the window server which Space each display shows and which one each window is on. It uses private calls that only read. If one is missing, everything counts as one Space.
+[Spaces](../Sources/Spacegaucho/Spaces.swift) asks the window server which Space each display shows and which one each window is on. It uses private calls that only read. If the connection, display list or window membership lookup is unavailable, the preview falls back to one Space. Losing only `SLSManagedDisplayIsAnimating` disables direct slide detection. Space notifications and the overview check still work independently.
 
 | Situation | Effect |
 | --- | --- |
@@ -115,7 +115,7 @@ Commands and gestures change the arrangement in [Editing](../Sources/Spacegaucho
 | Situation | What an edit changes |
 | --- | --- |
 | Every tile is on screen | The tree of the display |
-| Some windows are minimized or hidden | The tree, with their places and shares kept. Sizes are read from the tiles on screen |
+| Some windows are minimized or hidden | Normally their places and shares stay in the tree. If a hidden slot would displace a requested vacancy, the visible edit wins and the displaced slot is placed afresh when it returns |
 | Guests from a display that is away are shown | A copy beside the trees. When the displays change the guests return to the places they had, and the display keeps what was done to its own tiles |
 
 Fullscreen Layout is a flag beside the tree, so turning it off returns the same tiles. Choosing a layout or turning the split ends it.
@@ -177,7 +177,7 @@ Nothing depends on this file. If it is damaged, unreadable or from a newer versi
 
 After a move the center of the window decides. In the outer quarter of another tile the tile docks to that side, and in the middle the two swap. On another display it moves there. If the pointer was at an edge of a display when the button was last seen down, that decides instead, and the tile is [snapped](#snapping) there. The edges are those of the whole display, and the menu bar counts as the top. The gesture keeps the pointer, so a snap survives a discarded pass. The host samples it with the button, so a tile thrown at an edge and released within about 20 ms can miss it. In Fullscreen Layout only an edge or another display counts (#392). If several windows changed, the focused one was dragged.
 
-While a window is dragged, an [outline](../Sources/Spacegaucho/LandingOutline.swift) shows where it will go. It fades in and out, and glides between places on the same display unless Reduce Motion is on. `Automatic.landing` carries out the drop on a copy of the session, with the code of a real one, so the two cannot differ. It takes the frames from the window server, because apps are not read during a drag. The moved window that is furthest in front counts. There is no outline for a resize, for a float that stays where it is dropped, during a Space change, in Mission Control, or after a display showed another Space, until the next pass. An app that refuses the size can still end up larger than the outline.
+While a window is dragged, an [outline](../Sources/Spacegaucho/LandingOutline.swift) shows where it will go. It fades in and out, and glides between places on the same display unless Reduce Motion is on. `Automatic.landing` carries out the drop on a copy of the session, using the same placement logic as the real drop. The pointer and window frames can change between samples. It takes the frames from the window server, because apps are not read during a drag. The moved window that is furthest in front counts. There is no outline for a resize, for a float that stays where it is dropped, during a Space change, in Mission Control, or after a display showed another Space, until the next pass. An app that refuses the size can still end up larger than the outline.
 
 ## Commands
 
@@ -187,7 +187,7 @@ Shortcuts, the menu bar and the window all send a [Command](../Sources/Spacegauc
 - If the pass is discarded its layout is gone, and the commands are carried out again from the last committed one. Each remembers which window it was about, because focus may have moved since. A window that was raised is not raised again.
 - A command that needs an app that does not answer waits, and holds back those after it. It is dropped after 5 s, because a late effect would surprise.
 - At most 32 wait, and 8 of the same in a row, so a held key builds no backlog.
-- Layout and gap change in the settings at once and in the session when their turn comes. Stop never waits.
+- Explicit layout selections and gap changes update settings immediately. Layout shortcuts wait for a pass to identify the display with focus. Consecutive absolute gap values collapse to the last one. Stop bypasses the queue.
 
 Commands about a window need a managed window with focus. If the app that has the keyboard is not managed, or a dialog has focus, they do nothing and the log says why. Directions then bring focus back to the last managed window. While this app is in front, commands are about the app before it.
 
@@ -214,17 +214,17 @@ The manager sends events to a bounded main-actor log shared with a separate Swif
 
 ## Automatic sessions
 
-`Automatic` in the core is the session of any number of processes. `Automatic.run` is one pass. The host requires explicit consent for the set of apps on screen. If the running apps changed since the preview, it shows the list again instead of starting. It then registers the [shortcuts](#shortcuts). One that is refused is named and does not prevent the start, because the menu bar item and the window can always stop. No Dock shortcuts are disabled. The [shortcut table](../README.md#shortcuts) lists the bindings.
+`Automatic` in the core is the session of any number of processes. `Automatic.run` is one pass. The host requires explicit consent for the set of apps on screen. If the set of included process identities changed since the preview, it shows the list again instead of starting. It then registers the [shortcuts](#shortcuts). One that is refused is named and does not prevent the start, because the menu bar item and the window can always stop. No Dock shortcuts are disabled. The [shortcut table](../README.md#shortcuts) lists the bindings.
 
 ### Which apps
 
-Every regular app can be included, except this app and other copies of it. `AppChoice` holds the user's decisions by bundle identifier and whether undecided apps are included. An app without a bundle identifier can only be excluded until it exits. Every pass compares the running apps with the managed ones:
+Every regular app can be included, except this app and other copies of it. `AppChoice` holds the user's decisions by bundle identifier and whether undecided apps are included. For an app without a bundle identifier, either choice lasts only for that process launch. Every pass compares the running apps with the managed ones:
 
 | Change | Effect |
 | --- | --- |
 | Included app launches | It is read at once and its windows join the layout |
 | Managed app exits | Its slots and saved originals are dropped at once, and its [places](#remembered-places) wait. Only a confirmed exit counts |
-| Managed app is excluded | Its windows are restored and it is never read or written again. Windows that cannot be restored keep their originals until the session ends |
+| Managed app is excluded | The session attempts restoration and stops managing the app. Unresolved entries remain available for later recovery, including after the session ends |
 | App relaunches | A new process identity with new slots, which take the places that wait |
 
 ### One pass
@@ -274,7 +274,7 @@ An event reads only its app. This is safe because no app is written without a re
 | Space settling | 700 ms | Frames are not final while Spaces slide |
 | Held mouse button or no display | 100 ms | Checks again soon after release |
 
-A pass does not start while a Space changes or Mission Control is open, and one that is running then goes stale. Shortcuts and settings changes skip the quiet period and both rests, but not display or Space settling. They do not bring forward the retry of an app that failed.
+The loop holds new passes during detected slides and overviews. It checks again when a pass returns and discards stale results. Detection can lag behind the desktop, so writes can already have occurred. Manual preview and standalone restoration run outside this loop. Shortcuts and settings changes skip the quiet period and both rests, but not display or Space settling. They do not bring forward the retry of an app that failed.
 
 Each pass has a generation and a lease. Stop, a display change, sleep and wake make the pass stale and revoke its lease. The worker checks the lease before it saves the journal and before every move, so at most the move under way completes. A stale result is never committed. Frames it already changed keep their journal entries. The next pass starts from the last committed layout, plus the window identities, written frames, exits and released apps that the stale pass left behind. Without these, a tab change before the next pass would look like a new window whose original is our own tile. Commands and gestures are kept for the next pass. Missing windows get a new settle period. The host also compares displays when a pass returns, in case the change event is late. No pass runs during sleep. After wake the first pass waits for displays to settle, reads everything again and gives missing windows a new settle period.
 
@@ -293,7 +293,7 @@ The `com.apple.screenIsLocked` and `com.apple.screenIsUnlocked` distributed noti
 
 ### Move batches
 
-`MoveBatch` moves windows of any number of processes under one lease and one display snapshot. Every write of a session goes through it. A pass uses one batch for each process, because a batch is undone as a whole and a failing app should lose only its own changes. If windows of two apps swap places they overlap for a moment, which is harmless. A batch across processes is for actions that must happen together, such as a workspace switch.
+`MoveBatch` moves windows of any number of processes under one lease and one display snapshot. It handles placement writes. Releasing an app uses `Moves.restore` with a leased backend. A pass uses one batch for each process, because a batch is undone as a whole and a failing app should lose only its own changes. If windows of two apps swap places they overlap for a moment, which is harmless. Cross-process batches are exercised by the batch tests. Switching macOS Spaces does not initiate such a batch.
 
 1. The record on disk must be the one the caller names, which holds what the session saved so far. Anything else is unresolved recovery.
 2. Every process is opened by its exact launch. Every window must still be listed, eligible and at its planned frame. The target must be on a display of the snapshot, and so must that frame unless its original is already saved. Any mismatch cancels the batch before the first save.
@@ -307,7 +307,7 @@ The lease also applies to the rollback. After a display change the old snapshot 
 
 An app that hangs or exits fails the batch and keeps its own entries. The other apps' windows are still put back. If the save after a rollback fails, extra entries stay for windows that are already back, which is harmless.
 
-Each write resizes, positions and resizes the window again. See [macOS behavior](macos-behavior.md#moving-and-resizing) for what was measured. The second resize is needed because macOS limits the first to the space available at the old position. An original that reaches below the usable area would be cut off there too, so `putBack` passes that area, and the window gets its size at the top of it and is moved down last. Tiles never need this, because they are inside the area. A window that filled the area comes back one point short and counts as restored. One that is taller than the area is restored as tall as macOS allows and logged with both sizes and its frame after each call, and its entry is dropped. Only a restore accepts that. The undo of a failed batch keeps the entry, so no original is lost without a log entry.
+Each write resizes, positions and resizes the window again. See [macOS behavior](macos-behavior.md#moving-and-resizing) for what was measured. The second resize is needed because macOS limits the first to the space available at the old position. An original that reaches below the usable area would be cut off there too, so `putBack` passes that area, and the window gets its size at the top of it and is moved down last. Tiles never need this, because they are inside the area. Restoration accepts the original position and width with up to one point missing from the height. One that is taller than the area is restored as tall as macOS allows and logged with both sizes and its frame after each call, and its entry is dropped. Only a restore accepts that. The undo of a failed batch keeps the entry, so no original is lost without a log entry.
 
 ### Recovery record
 
@@ -333,9 +333,9 @@ The preview does not move windows if it cannot use the record. It leaves the fil
 
 ### Restoration
 
-`Moves.restore` opens each process by its exact launch. An app that cannot be opened, a window that fails, or an original on a missing display keeps its own entries. Everything else is still restored. Entries are removed in one save at the end, and only for windows whose frame was read back. Repeating it is safe, because a window that is already back is not written. It has no lease. The host passes the displays that are present when it starts.
+`Moves.restore` opens each process by its exact launch. An app that cannot be opened, a window that fails, or a saved frame outside every current usable area keeps its entries. The record has no display UUID. A different display occupying the same coordinates can qualify. The display with the longest overlap along the top edge determines the fullscreen check and sizing area. Everything else is still restored. Entries are removed in one save at the end, and only for windows whose frame was read back. Repeating it is safe, because a window that is already back is not written. For stop, quit and manual recovery the host takes one display snapshot at the start and supplies no pass lease or initial transition check.
 
-A normal quit attempts restoration of moves initiated in this run. After an interruption the next launch waits for explicit restoration. Reconnect missing displays and expose the original windows first. Restoration uses the original physical IDs. A minimized, hidden or fullscreen window keeps its entry until it is shown and restoration is repeated. A window on another Space also keeps it, and so does one whose original is on a display that shows a fullscreen window. The host continues that restoration by itself when a Space change shows them, until the app quits. If a window has closed or changed identity, its entry may remain until the original process exits. The preview does not infer a replacement during recovery. Once the process has exited, use **Clear exited apps**. It drops the entries of apps that certainly exited and keeps those of all others. Do not delete a pending journal.
+A normal quit attempts restoration of moves initiated in this run. After an interruption the next launch waits for explicit restoration. Reconnect missing displays and expose the original windows first. Restoration uses the original physical IDs. A minimized, hidden or fullscreen window keeps its entry until it is shown and restoration is repeated. A window on another Space also keeps it, and so does one whose original is on a display that shows a fullscreen window. If any failure was `.elsewhere` or `.displayCovered`, a Space change schedules a retry of the pending record after 700 ms. The retry waits out detected transitions. Other failures alone require a manual retry. If a window has closed or changed identity, its entry may remain until the original process exits. The preview does not infer a replacement during recovery. Once the process has exited, use **Clear exited apps**. It drops the entries of apps that certainly exited and keeps those of all others. Do not delete a pending journal.
 
 ## Verification and next steps
 
