@@ -105,18 +105,18 @@ private let area = CGRect(x: 0, y: 0, width: 1000, height: 600)
     locked: { desktop.locked }, transition: { _ in desktop.transition })
   m.confirmed = true
   m.restore()
-  while m.busy { await Task.yield() }
+  await waitWhile { m.busy }
   #expect(w.writes.isEmpty && w.record == saved)
   desktop.locked = false
   desktop.transition = .overview
   m.confirmed = true
   m.restore()
-  while m.busy { await Task.yield() }
+  await waitWhile { m.busy }
   #expect(w.writes.isEmpty && w.record == saved)
   desktop.transition = nil
   m.confirmed = true
   m.restore()
-  while m.busy { await Task.yield() }
+  await waitWhile { m.busy }
   #expect(w.frame(1) == area && w.record.isEmpty)
 }
 

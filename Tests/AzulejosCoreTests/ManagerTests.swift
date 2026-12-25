@@ -336,7 +336,7 @@ extension RecoveryRecord {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func failedMovesUndoOnlyTheirPassAndARestoreCanBeRepeated() async throws {
   let worker = Worker(visible: [1, 2])
   let session = try await AutomaticSession(worker)

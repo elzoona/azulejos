@@ -91,13 +91,15 @@ private final class Session {
     let end = time.now + duration
     while true {
       let due = await time.idle()
+      // Cancelling the stream ends idle without delivering a deadline.
+      guard !Task.isCancelled else { return }
       guard due <= end else { break }
       time.advance(by: due - time.now)
     }
     time.advance(by: end - time.now)
   }
 
-  func idle() async { while manager.busy { await Task.yield() } }
+  func idle() async { await waitWhile { manager.busy } }
   func stop() async {
     keys.action?(.stop)
     await idle()
@@ -111,10 +113,23 @@ private final class Session {
   var plan: Set<UInt32> { Set(manager.plan.map(\.window.id)) }
 }
 
+@MainActor
+@Test(hostTestLimit)
+func cancellingAdvanceLeavesTheClockAtTheLastDeliveredTime() async throws {
+  let session = try Session()
+  session.time.advance(by: .seconds(2))
+  let advancing = Task { await session.advance(.seconds(10)) }
+  await waitWhile { !session.time.isWaiting }
+  advancing.cancel()
+  await advancing.value
+  #expect(session.time.now == .seconds(2))
+  #expect(!session.time.isWaiting)
+}
+
 // MARK: Before the start
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func thePreviewShowsTheExactSetAndExcludedAppsAreNeverRead() async throws {
   let session = try Session()
   let manager = session.manager
@@ -146,7 +161,7 @@ func thePreviewShowsTheExactSetAndExcludedAppsAreNeverRead() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func excludingInThePreviewNeedsNoOtherReadAndResetsTheConfirmation() async throws {
   let session = try Session()
   let manager = session.manager
@@ -163,7 +178,7 @@ func excludingInThePreviewNeedsNoOtherReadAndResetsTheConfirmation() async throw
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func anAppThatStartsAfterThePreviewNeedsAnotherConfirmation() async throws {
   let session = try Session()
   let manager = session.manager
@@ -183,7 +198,7 @@ func anAppThatStartsAfterThePreviewNeedsAnotherConfirmation() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func anUnreadableAppIsShownAndDoesNotStopTheOthers() async throws {
   let session = try Session()
   session.world.apps[notesApp.process]?.hangs = true
@@ -205,7 +220,7 @@ func anUnreadableAppIsShownAndDoesNotStopTheOthers() async throws {
 // MARK: While it runs
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func excludingARunningAppRestoresItAndSavesTheChoice() async throws {
   let session = try Session()
   let manager = session.manager
@@ -235,7 +250,7 @@ func excludingARunningAppRestoresItAndSavesTheChoice() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func anAppSetToFloatLeavesTheLayoutAndTheChoiceIsSaved() async throws {
   let session = try Session()
   await session.manager.preview()?.value
@@ -270,7 +285,7 @@ func anAppSetToFloatLeavesTheLayoutAndTheChoiceIsSaved() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)), arguments: [true, false])
+@Test(hostTestLimit, arguments: [true, false])
 func anAppOpenedLaterFollowsTheSetting(isIncluded: Bool) async throws {
   let session = try Session()
   let manager = session.manager
@@ -303,7 +318,7 @@ func anAppOpenedLaterFollowsTheSetting(isIncluded: Bool) async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func anAppWithoutABundleIsExcludedOnlyUntilItExits() async throws {
   let session = try Session()
   let manager = session.manager
@@ -320,7 +335,7 @@ func anAppWithoutABundleIsExcludedOnlyUntilItExits() async throws {
 
 /// The note from R1 in T3.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func aFocusCommandSurvivesADiscardedPass() async throws {
   let session = try Session()
   try await session.start()
@@ -339,7 +354,7 @@ func aFocusCommandSurvivesADiscardedPass() async throws {
 
 /// The tree of a discarded pass is gone, so the command is carried out again, and only once.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func aTileCommandIsCarriedOutOnceAfterADiscardedPass() async throws {
   let session = try Session()
   try await session.start()
@@ -363,7 +378,7 @@ func aTileCommandIsCarriedOutOnceAfterADiscardedPass() async throws {
 
 /// A click on our own window makes this app the frontmost one.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func buttonsActOnTheWindowThatHadFocusBefore() async throws {
   let session = try Session()
   try await session.start()
@@ -383,7 +398,7 @@ func buttonsActOnTheWindowThatHadFocusBefore() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func aDragIsReadOnceTheButtonIsReleased() async throws {
   let session = try Session()
   try await session.start()
@@ -410,7 +425,7 @@ func aDragIsReadOnceTheButtonIsReleased() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)), arguments: [ObservationEvent.locked, .sleep, .displays])
+@Test(hostTestLimit, arguments: [ObservationEvent.locked, .sleep, .displays])
 func anInterruptionBetweenTheWritesOfTwoAppsKeepsBothRecoverable(
   _ event: ObservationEvent
 ) async throws {
@@ -428,7 +443,8 @@ func anInterruptionBetweenTheWritesOfTwoAppsKeepsBothRecoverable(
   }
   session.manager.confirmed = true
   session.manager.startAutomatic()
-  while !session.interrupted { await Task.yield() }
+  await waitWhile { !session.interrupted }
+  try Task.checkCancellation()
   if event == .sleep { session.sources.receive?(.wake) }
   if event == .locked { session.sources.receive?(.unlocked) }
   _ = await session.time.idle()
@@ -514,7 +530,7 @@ func settingsOfEarlierPreviewsStillLoad(_ text: String, _ expected: SavedSetting
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func theLastPointerWithTheButtonDownDecidesASnap() async throws {
   let session = try Session()
   try await session.start()
@@ -534,7 +550,7 @@ func theLastPointerWithTheButtonDownDecidesASnap() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func theOutlineFollowsADragAndShowsWhatTheReleaseDoes() async throws {
   let session = try Session()
   try await session.start()
@@ -566,7 +582,7 @@ func theOutlineFollowsADragAndShowsWhatTheReleaseDoes() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func theOutlineIsGoneInMissionControlAndAfterAStop() async throws {
   let session = try Session()
   try await session.start()
@@ -596,7 +612,7 @@ func theOutlineIsGoneInMissionControlAndAfterAStop() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func aShortcutSavesTheLayoutOfTheDisplayWithFocus() async throws {
   let session = try Session()
   let (left, right) = (session.displays[0], session.displays[1])
@@ -624,7 +640,7 @@ func aShortcutSavesTheLayoutOfTheDisplayWithFocus() async throws {
 
 /// The pass under way knows nothing of it, and its result must not turn the control back.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func aChoiceMadeDuringAPassStaysVisible() async throws {
   let session = try Session()
   try await session.start()
@@ -633,10 +649,11 @@ func aChoiceMadeDuringAPassStaysVisible() async throws {
   session.time.advance(by: .seconds(1))
   #expect(!session.time.armed, "A pass is running")
   session.manager.gap = 20
-  while !session.time.armed {
-    await Task.yield()
+  await waitWhile {
     #expect(session.manager.gap == 20)
+    return !session.time.armed
   }
+  try Task.checkCancellation()
   await session.advance(.seconds(1))
   #expect(session.manager.gap == 20)
   await session.stop()
@@ -665,7 +682,7 @@ extension Session {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)), arguments: [true, false])
+@Test(hostTestLimit, arguments: [true, false])
 func placesAreSavedOnChangesAndUsedByTheNextStart(_ relaunches: Bool) async throws {
   let session = try Session()
   session.manager.includeAll(true)
@@ -698,7 +715,7 @@ func placesAreSavedOnChangesAndUsedByTheNextStart(_ relaunches: Bool) async thro
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func aRelaunchedAppGetsItsPlaceBackInTheHost() async throws {
   let session = try Session()
   try await session.start()
@@ -725,7 +742,7 @@ func aRelaunchedAppGetsItsPlaceBackInTheHost() async throws {
 
 @MainActor
 @Test(
-  .timeLimit(.minutes(1)),
+  hostTestLimit,
   arguments: ["bad", #"{"version":2,"displays":[],"windows":[]}"#, #"{"version":1}"#])
 func unusablePlacesStayUntouchedAndStopNothing(_ text: String) async throws {
   let session = try Session()
@@ -741,7 +758,7 @@ func unusablePlacesStayUntouchedAndStopNothing(_ text: String) async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func placesThatCannotBeSavedAreReportedOnceAndTilingGoesOn() async throws {
   let session = try Session()
   _ = session.manager
@@ -762,7 +779,7 @@ func placesThatCannotBeSavedAreReportedOnceAndTilingGoesOn() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func menuListsManagedWindows() async throws {
   let session = try Session()
   let manager = session.manager
@@ -794,7 +811,7 @@ func menuListsManagedWindows() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func menuFocusRaisesOnlyTheSelectedBindingIncludingFloats() async throws {
   let session = try Session()
   let manager = session.manager
@@ -854,7 +871,7 @@ func menuFocusRaisesOnlyTheSelectedBindingIncludingFloats() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func menuChecksOnlyTheFrontAppsObservedWindowIncludingFloats() async throws {
   let session = try Session()
   let manager = session.manager

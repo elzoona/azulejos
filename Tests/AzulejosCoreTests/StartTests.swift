@@ -47,7 +47,7 @@ private final class Launch {
     trusted: { [unowned self] in trusted }, askAccess: { [unowned self] in asked += 1 },
     rival: { [unowned self] in rival })
 
-  func settle() async { while manager.busy && !manager.automatic { await Task.yield() } }
+  func settle() async { await waitWhile { manager.busy && !manager.automatic } }
   /// Let the next check run.
   func wait() async {
     time.advance(by: .seconds(3))
@@ -56,7 +56,7 @@ private final class Launch {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func tilingStartsByItselfUntilTheUserStopsIt() async throws {
   let launch = try Launch()
   let manager = launch.manager
@@ -68,7 +68,7 @@ func tilingStartsByItselfUntilTheUserStopsIt() async throws {
   _ = await launch.time.idle()
   #expect(!launch.world.writes.isEmpty)
   manager.perform(.stop)
-  while manager.busy { await Task.yield() }
+  await waitWhile { manager.busy }
   #expect(!manager.automatic && !manager.wantsTiling && manager.pending.isEmpty)
   await launch.wait()
   #expect(!manager.automatic, "It stays off")
@@ -76,11 +76,11 @@ func tilingStartsByItselfUntilTheUserStopsIt() async throws {
   await launch.settle()
   #expect(manager.automatic)
   manager.perform(.stop)
-  while manager.busy { await Task.yield() }
+  await waitWhile { manager.busy }
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func tilingWaitsForAccessibilityAndAsksOnce() async throws {
   let launch = try Launch()
   let manager = launch.manager
@@ -93,11 +93,11 @@ func tilingWaitsForAccessibilityAndAsksOnce() async throws {
   await launch.wait()
   #expect(manager.automatic && !manager.needsAccess)
   manager.perform(.stop)
-  while manager.busy { await Task.yield() }
+  await waitWhile { manager.busy }
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func tilingWaitsForAnotherWindowManagerToQuit() async throws {
   let launch = try Launch()
   let manager = launch.manager
@@ -115,12 +115,12 @@ func tilingWaitsForAnotherWindowManagerToQuit() async throws {
   await launch.settle()
   #expect(manager.automatic)
   manager.perform(.stop)
-  while manager.busy { await Task.yield() }
+  await waitWhile { manager.busy }
 }
 
 /// After a crash the windows go back first, so their true originals are saved again.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func anInterruptedSessionIsRestoredBeforeTilingStarts() async throws {
   let launch = try Launch()
   let home = try #require(launch.world.frame(1))
@@ -142,13 +142,13 @@ func anInterruptedSessionIsRestoredBeforeTilingStarts() async throws {
   #expect(saved[safari].first { $0.id == 1 }?.frame == home)
   #expect(saved[gone].isEmpty)
   manager.perform(.stop)
-  while manager.busy { await Task.yield() }
+  await waitWhile { manager.busy }
   #expect(launch.world.frame(1) == home)
 }
 
 /// One try is enough. Its reason stays readable until something changes.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func anIncompleteRestoreKeepsTilingOffUntilItSucceeds() async throws {
   let launch = try Launch()
   let home = try #require(launch.world.frame(1))
@@ -169,12 +169,12 @@ func anIncompleteRestoreKeepsTilingOffUntilItSucceeds() async throws {
   await launch.settle()
   #expect(manager.automatic)
   manager.perform(.stop)
-  while manager.busy { await Task.yield() }
+  await waitWhile { manager.busy }
 }
 
 /// Something else deletes our files, so starting again would only repeat it.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func aRecoveryRecordThatDisappearsTurnsTilingOff() async throws {
   let launch = try Launch()
   let manager = launch.manager
@@ -194,7 +194,7 @@ func aRecoveryRecordThatDisappearsTurnsTilingOff() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func invalidGapCannotOverrideExclusionsAtLaunch() async throws {
   let launch = try Launch()
   let file = launch.folder.appendingPathComponent("settings.json")
@@ -209,7 +209,7 @@ func invalidGapCannotOverrideExclusionsAtLaunch() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func launchRecoveryWaitsThroughLockAndTransition() async throws {
   let launch = try Launch()
   let home = try #require(launch.world.frame(1))
@@ -232,13 +232,13 @@ func launchRecoveryWaitsThroughLockAndTransition() async throws {
   #expect(manager.automatic)
   _ = await launch.time.idle()
   manager.stopAutomatic()
-  while manager.busy { await Task.yield() }
+  await waitWhile { manager.busy }
   #expect(launch.world.frame(1) == home && launch.world.record.isEmpty)
 }
 
 /// The restore cannot start then. Nobody asks for it again, so it has to be waited for.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func tilingComesBackAfterAccessIsLostWhileTheMacIsLocked() async throws {
   let launch = try Launch()
   let manager = launch.manager
@@ -271,6 +271,6 @@ func tilingComesBackAfterAccessIsLostWhileTheMacIsLocked() async throws {
   _ = await launch.time.idle()
   #expect(launch.world.record[safari].first { $0.id == 1 }?.frame == home)
   manager.perform(.stop)
-  while manager.busy { await Task.yield() }
+  await waitWhile { manager.busy }
   #expect(launch.world.frame(1) == home && launch.world.record.isEmpty)
 }

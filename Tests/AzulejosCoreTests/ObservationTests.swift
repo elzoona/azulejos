@@ -33,7 +33,7 @@ extension AutomaticSession {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func burstsAndDelayedResultsRunOnePassAtATime() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -71,7 +71,7 @@ func burstsAndDelayedResultsRunOnePassAtATime() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func resultAfterADisplayChangeNeverWrites() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -104,7 +104,7 @@ func resultAfterADisplayChangeNeverWrites() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)), arguments: [ObservationEvent.displays, .sleep])
+@Test(hostTestLimit, arguments: [ObservationEvent.displays, .sleep])
 func passThatGoesStaleBetweenWritesStopsAndStaysRecoverable(_ event: ObservationEvent)
   async throws
 {
@@ -142,7 +142,7 @@ func passThatGoesStaleBetweenWritesStopsAndStaysRecoverable(_ event: Observation
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func geometryThatChangesWithoutAnEventIsNotCommitted() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -165,7 +165,7 @@ func geometryThatChangesWithoutAnEventIsNotCommitted() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func sleepSuspendsPassesUntilAFreshReadAfterWake() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -204,7 +204,7 @@ func sleepSuspendsPassesUntilAFreshReadAfterWake() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func sleepWithAPassInFlightStopsItBeforeItsFirstWrite() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -224,7 +224,7 @@ func sleepWithAPassInFlightStopsItBeforeItsFirstWrite() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func stopBeforeTheReadCompletesWritesNothing() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -245,7 +245,7 @@ func stopBeforeTheReadCompletesWritesNothing() async throws {
 enum PermissionLoss: CaseIterable, Sendable { case untrusted, readDisabled, writeDisabled }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)), arguments: PermissionLoss.allCases)
+@Test(hostTestLimit, arguments: PermissionLoss.allCases)
 func permissionLossEndsTheSessionAndKeepsOriginals(_ loss: PermissionLoss) async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -287,7 +287,7 @@ func permissionLossEndsTheSessionAndKeepsOriginals(_ loss: PermissionLoss) async
 
 /// The window did move, so the next pass finds it where it belongs.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func failedReadbackAfterAMoveIsConfirmedByTheNextPass() async throws {
   let worker = Worker(visible: all)
   worker.failReadback = (2, AccessError.incomplete("Readback"))
@@ -310,7 +310,7 @@ func failedReadbackAfterAMoveIsConfirmedByTheNextPass() async throws {
 
 /// The windows are put back each time, and after three times the app is left alone.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func repeatedlyFailedMovesSetTheAppAside() async throws {
   let worker = Worker(visible: all)
   worker.fake.failMove = 2
@@ -361,7 +361,7 @@ func repeatedlyFailedMovesSetTheAppAside() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+@Test(hostTestLimit, arguments: [false, true])
 func unsettledReadsAreRetriedMoreAndMoreRarely(movedDuringRead: Bool) async throws {
   let worker = Worker(visible: all)
   if movedDuringRead {
@@ -404,7 +404,7 @@ func unsettledReadsAreRetriedMoreAndMoreRarely(movedDuringRead: Bool) async thro
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func focusSurvivesARetryAndItsRefusalDoesNotEndTheSession() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -435,7 +435,7 @@ func focusSurvivesARetryAndItsRefusalDoesNotEndTheSession() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func missingNotificationsDegradeToPolling() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -463,7 +463,7 @@ func missingNotificationsDegradeToPolling() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func heldMouseButtonDelaysThePassUntilRelease() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -487,7 +487,7 @@ func heldMouseButtonDelaysThePassUntilRelease() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func settingsChangesDoNotWaitForTheFallback() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -510,7 +510,7 @@ func settingsChangesDoNotWaitForTheFallback() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func applicationExitRetiresItsSlotsAndKeepsTheSession() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -558,7 +558,7 @@ private let first = ProcessIdentity(pid: 1, launchedAt: 1)
 private let second = ProcessIdentity(pid: 2, launchedAt: 1)
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func eventThreadCoalescesCallbacksAndEndsOnStop() async throws {
   let received = Received()
   let posted = DispatchSemaphore(value: 0)
@@ -597,7 +597,7 @@ func eventThreadCoalescesCallbacksAndEndsOnStop() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func eventThreadStoppedDuringRegistrationNeverReports() async throws {
   let received = Received()
   let entered = DispatchSemaphore(value: 0)
@@ -629,7 +629,7 @@ private final class LaunchedApp: NSRunningApplication, @unchecked Sendable {
 
 /// Private notification centers stand in for the workspace, and no window is registered.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func systemNotificationsBecomeEvents() async throws {
   let workspace = NotificationCenter()
   let application = NotificationCenter()
@@ -676,7 +676,7 @@ func systemNotificationsBecomeEvents() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)), arguments: [ObservationEvent.sleep, .locked])
+@Test(hostTestLimit, arguments: [ObservationEvent.sleep, .locked])
 func missingWindowGetsAFullSettlePeriodAfterWake(_ event: ObservationEvent) async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -703,7 +703,7 @@ func missingWindowGetsAFullSettlePeriodAfterWake(_ event: ObservationEvent) asyn
 
 /// Another app is registered while the first one fails, and the first is tried again.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func failedRegistrationReportsPollingAndIsRepeated() async throws {
   let received = Received()
   let attempts = OSAllocatedUnfairLock(initialState: 0)
@@ -726,7 +726,7 @@ func failedRegistrationReportsPollingAndIsRepeated() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func stopRestoresFromMemoryWhenTheJournalDisappearedBetweenPasses() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)

@@ -42,7 +42,7 @@ private final class Host {
     transition: { _ in nil },
     presence: { [unowned self] in presence[$0] ?? .running })
 
-  func idle() async { while manager.busy { await Task.yield() } }
+  func idle() async { await waitWhile { manager.busy } }
 
 }
 
@@ -51,7 +51,7 @@ private func session(_ process: ProcessIdentity, _ ids: [UInt32]) -> Session {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func pendingRecordOfTwoAppsRestoresOneAndClearsTheOther() async throws {
   let record = RecoveryRecord([session(mail, [1, 2]), session(notes, [3, 4])])
   let host = try Host(record)

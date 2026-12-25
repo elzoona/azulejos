@@ -289,7 +289,7 @@ extension AutomaticSession {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func minimizedAndHiddenWindowsReturnAndSessionStaysQuiet() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -324,7 +324,7 @@ func minimizedAndHiddenWindowsReturnAndSessionStaysQuiet() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func stopLeavesAMinimizedWindowAloneAndItsFrameSaved() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -346,7 +346,7 @@ func stopLeavesAMinimizedWindowAloneAndItsFrameSaved() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func windowMinimizedDuringAPassIsNotWrittenAndThePassIsRepeated() async throws {
   let worker = Worker(visible: all)
   worker.holdMove = 1
@@ -371,7 +371,7 @@ func windowMinimizedDuringAPassIsNotWrittenAndThePassIsRepeated() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func closingEveryWindowStillRetiresTheSlots() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -400,7 +400,7 @@ enum LockCase: CaseIterable, Sendable {
 
 /// First note from R1. A locked screen gives complete but empty lists.
 @MainActor
-@Test(.timeLimit(.minutes(1)), arguments: LockCase.allCases)
+@Test(hostTestLimit, arguments: LockCase.allCases)
 func emptyListsBehindALockedScreenKeepEverySlot(_ scenario: LockCase) async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -462,7 +462,7 @@ func emptyListsBehindALockedScreenKeepEverySlot(_ scenario: LockCase) async thro
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func aSessionStartedWhileLockedWaitsAndFailedReadsThenCostNoAttempt() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -497,7 +497,7 @@ func aSessionStartedWhileLockedWaitsAndFailedReadsThenCostNoAttempt() async thro
 
 /// A tab selected while no pass could run, as in the paused case (#753).
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func tabSelectedWhileLockedKeepsItsSlotAndOriginal() async throws {
   let worker = Worker(visible: all)
   let session = try await AutomaticSession(worker)
@@ -535,7 +535,7 @@ enum StaleCase: CaseIterable, Sendable {
 
 /// Second note from R1. A tab change after a discarded pass must not look like a new window.
 @MainActor
-@Test(.timeLimit(.minutes(1)), arguments: StaleCase.allCases)
+@Test(hostTestLimit, arguments: StaleCase.allCases)
 func tabSwitchAfterADiscardedPassKeepsSlotAndFirstOriginal(_ scenario: StaleCase) async throws {
   let worker = Worker(visible: scenario == .newWindow ? [1, 3] : all)
   let session = try await AutomaticSession(worker)
