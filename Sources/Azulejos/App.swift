@@ -207,7 +207,7 @@ struct AppList: View {
   private func status(_ app: AppEntry) -> String {
     guard model.isIncluded(app) else { return "Ignored" }
     if model.session.setAside.contains(app.process) {
-      return "Set aside after failed moves. Turn off and on to retry"
+      return "Set aside, see the log. Turn it off and on, or reopen the app"
     }
     if model.unreadable.contains(app.process) { return "Not responding" }
     return switch model.windowCount(app.process) {
