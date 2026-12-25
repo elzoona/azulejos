@@ -141,9 +141,9 @@ public struct Tiling: Equatable, Sendable {
     // Main is a place, unless the other one is empty.
     if min(first, second) >= 0 {
       if main?.slot == first {
-        main?.slot = second
+        main = main?.with(second)
       } else if main?.slot == second {
-        main?.slot = first
+        main = main?.with(first)
       }
     }
     return true
@@ -174,8 +174,29 @@ public struct Tiling: Equatable, Sendable {
     guard !isFullscreen, let old = main?.slot ?? tree.slots.first, tree.swap(slot, old) else {
       return false
     }
-    main = MainTile(slot: slot, share: main?.share ?? MainTile.share)
+    main = main?.with(slot) ?? MainTile(slot: slot)
     return true
+  }
+
+  /// The same for a listed app. Fullscreen Layout does not matter, because nobody asked.
+  mutating func lead(_ slot: Int) {
+    guard let old = main?.slot else { return }
+    tree.trade(slot, old)
+    main = main?.with(slot)
+  }
+
+  mutating func choose(over apps: Set<String>) { main?.over = apps }
+
+  /// Give the main tile the share that the list has for its app. After that it has its usual one
+  /// again. Nothing changes while the same rule applies, so a share changed by hand stays.
+  mutating func share(by rule: MainRule?, in room: Room) {
+    guard var tile = main, tile.rule != rule else { return }
+    if tile.rule == nil { tile.usual = tree.mainShare(of: tile.slot, in: room) ?? tile.share }
+    tile.share = rule.map { Double($0.percent) / 100 } ?? tile.usual ?? MainTile.share
+    if rule == nil { tile.usual = nil }
+    tile.rule = rule
+    main = tile
+    tree.share(tile.share, toMain: tile.slot, in: room)
   }
 
   /// Give a slot's place to another one, whose window may accept other sizes.

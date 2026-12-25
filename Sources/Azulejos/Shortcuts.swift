@@ -187,6 +187,7 @@ extension Command {
     case .nextLayout: "Next layout on this display"
     case .displayLayout: "Set the layout of a display"
     case .defaultLayout: "Set the default layout"
+    case .mainApp: "Set a main app"
     case .gap: "Set the gap"
     case .widerGap: "Widen gaps"
     case .narrowerGap: "Narrow gaps"

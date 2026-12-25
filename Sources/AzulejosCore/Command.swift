@@ -29,6 +29,8 @@ public enum Command: Hashable, Sendable {
   /// For all displays without a layout of their own, also those that are connected later.
   case defaultLayout(TileLayout)
   case gap(CGFloat)
+  /// Make the first window of this app the main one, with this many percent. Nil takes it off the list.
+  case mainApp(String, Int?)
   case widerGap, narrowerGap
   /// Stop tiling and restore the windows. It never waits in the queue.
   case stop
@@ -68,6 +70,7 @@ public enum Command: Hashable, Sendable {
     case .displayLayout: "layout-display"
     case .defaultLayout: "layout-default"
     case .gap: "gap"
+    case .mainApp: "main-app"
     case .widerGap: "gap-wider"
     case .narrowerGap: "gap-narrower"
     case .stop: "stop"
@@ -103,13 +106,18 @@ public struct LayoutSettings: Equatable, Sendable {
   /// Those that the user chose, by the key of the display. All its Spaces share it.
   public var layouts: [String: TileLayout]
   public var gap: CGFloat
+  /// The apps for the Main layout with their percent. See `MainRule`.
+  public private(set) var mainApps: [String: Int]
 
   public init(
-    layout: TileLayout = .dwindle, layouts: [String: TileLayout] = [:], gap: CGFloat = 8
+    layout: TileLayout = .dwindle, layouts: [String: TileLayout] = [:], gap: CGFloat = 8,
+    mainApps: [String: Int] = [:]
   ) {
     self.layout = layout
     self.layouts = layouts
     self.gap = gap
+    self.mainApps = [:]
+    for app in mainApps.keys.sorted() { apply(.mainApp(app, mainApps[app])) }
   }
 
   public func layout(of display: Display) -> TileLayout { layouts[display.key] ?? layout }
@@ -136,6 +144,11 @@ public struct LayoutSettings: Equatable, Sendable {
     case .gap(let new): gap = min(max(new, gaps.lowerBound), gaps.upperBound)
     case .widerGap: gap = min(gap + Self.gapStep, gaps.upperBound)
     case .narrowerGap: gap = max(gap - Self.gapStep, gaps.lowerBound)
+    case .mainApp(let app, let percent):
+      let range = SavedSettings.mainPercents
+      mainApps[app.lowercased()] = percent.map {
+        min(max($0, range.lowerBound), range.upperBound)
+      }
     default: return false
     }
     return true

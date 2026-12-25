@@ -62,6 +62,8 @@ Each display has its own layout, decided on 2026-12-23. Its Spaces share it, so 
 
 **Main**, decided on 2026-12-25, keeps one window large, such as a browser beside a few terminals. The main window has 3/4 rather than half, because that was the wish. Its place belongs to the user: focus, new windows and other windows of the same app never change it. It is a rule for the split tree like the other layouts, not a second way to compute frames, so edits and recovery stay the same. Copying the layouts of AwesomeWM was considered and dropped. **Make Main** uses ⌃⌥⌘↩, which Rectangle leaves free and which is close to the ⌃⌥↩ for Fullscreen Layout.
 
+**Main apps**, decided on 2026-12-25, make a browser the main window without a command each time. The list decides only when a window opens, so it never works against Make Main. A share changed by hand is about this window for now and not a new setting, so the list keeps its number and applies it the next time. The range is 50% to 90%: below that it is not the main window, and above it the stack is of no use.
+
 ## Workspaces
 
 Each display has one fixed workspace. A window never changes display on its own. It moves only when the user moves it, or while its display is disconnected, and then it returns. Opening or closing a window rearranges only the display it is on.

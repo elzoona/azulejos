@@ -101,11 +101,14 @@ public struct Arrangement: Sendable {
   /// Slots by last focus, the most recent first.
   public private(set) var recency: [Int] = []
   /// Slots whose window left the desktop, and places without a window. Their siblings fill the space.
-  private var aside: Set<Int> = []
+  private(set) var aside: Set<Int> = []
   /// Slots that are set aside and lost their place in the tree. See `rearrange`.
   public internal(set) var unplaced: Set<Int> = []
   /// How the tiles of each display are arranged. One that is away keeps what it had.
   var layouts: [UInt32: TileLayout] = [:]
+  /// The apps that become main, and what that means for each slot. See `MainRule`.
+  var mainApps: Set<String> = []
+  var mainRules: [Int: MainRule] = [:]
   /// Those given, and those of them that have room for tiles.
   private var given: [Display] = []
   private(set) var displays: [Display] = []
@@ -166,9 +169,14 @@ public struct Arrangement: Sendable {
     if let focused, known.contains(focused) { focus(on: focused) }
 
     followSpaces(slots.filter { floats[$0.id] == nil }, afterOverview: overview && !changed)
+    func placed() -> Set<Int> { Set(slots.map(\.id).filter { homes[$0] != nil }) }
+    let old = placed()
     claim(slots, apps: apps)
+    let returned = placed().subtracting(old)
+    list(settings.mainApps, slots, apps: apps)
     floatNew(slots, apps: apps, opened: opened)
     let tiled = slots.filter { floats[$0.id] == nil }
+    let new = Set(tiled.map(\.id)).subtracting(old)
     let waiting = departed.filter { $0.float == nil }
     aside = Set(tiled.filter { !$0.keepsTile }.map(\.id) + waiting.map(\.id))
     unplaced.formIntersection(aside)
@@ -189,6 +197,7 @@ public struct Arrangement: Sendable {
       tiling.sync(
         members, beside: recency.first(where: visible.contains) ?? visible.last,
         layout: layout(on: id.display), in: room, seen: seen[id], lead: focused)
+      promote(in: &tiling, new: new, returned: returned, focused: focused)
       tilings[id] = members.isEmpty ? nil : tiling
     }
     if let focused, present.contains(focused) { focus(on: focused) }
@@ -208,8 +217,10 @@ public struct Arrangement: Sendable {
       tiling.sync(
         shown(on: id), beside: recency.first(where: old.contains) ?? old.last,
         layout: layout(on: id.display), in: room)
+      promote(in: &tiling, new: new, returned: returned, focused: focused)
       edited[id] = tiling
     }
+    shareMain()
     corners = corners.filter { present.contains($0.key) }
     for display in self.displays where display.showsDesktop {
       guard let room = rooms[display.id] else { continue }
@@ -246,7 +257,9 @@ public struct Arrangement: Sendable {
         let shown = old.tree.slots.filter { !aside.contains($0) }
         tiling.sync(
           old.tree.slots, beside: nil, layout: layout(on: display), in: room,
-          lead: recency.first(where: shown.contains) ?? shown.first)
+          lead: recency.first(where: shown.contains)
+            ?? shown.first { mainRules[$0] != nil } ?? shown.first)
+        noteChoice(in: &tiling, before: nil)
         tiling.minimums = old.minimums
         all[id] = tiling
       }
@@ -385,6 +398,10 @@ public struct Arrangement: Sendable {
     }
     var view = edited[home] ?? own
     view.sync(slots, beside: nil, layout: layout(on: display), in: room)
+    // With guests only, one of them is main. Otherwise the tree already has the share.
+    if own.main == nil, edited[home] == nil, let main = view.main {
+      view.share(by: mainRules[main.slot], in: room)
+    }
     let shown = Set(slots)
     view.minimums = tilings.values.reduce(into: [:]) { all, tiling in
       all.merge(tiling.minimums.filter { shown.contains($0.key) }) { own, _ in own }
