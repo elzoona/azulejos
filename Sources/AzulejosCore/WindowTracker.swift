@@ -16,6 +16,14 @@ public struct WindowSample: Codable, Equatable, Sendable {
 
   /// Only recovery samples carry this. Older journals omit it.
   var awaitingWrite: Bool?
+  var pendingTarget: CGRect?
+
+  func rebound(to id: UInt32) -> Self {
+    var copy = WindowSample(id: id, frame: frame)
+    copy.awaitingWrite = awaitingWrite
+    copy.pendingTarget = pendingTarget
+    return copy
+  }
 
   public init(id: UInt32, frame: CGRect) {
     self.id = id

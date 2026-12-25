@@ -201,6 +201,16 @@ public struct CommandQueue: Sendable {
 
   public mutating func clear() { entries = [] }
 
+  /// Preserve explicit preferences, never a command whose subject may have changed.
+  public mutating func discardWindowCommands() {
+    entries.removeAll {
+      switch $0.command {
+      case .defaultLayout, .displayLayout, .gap, .widerGap, .narrowerGap: false
+      default: true
+      }
+    }
+  }
+
   /// Take over what a pass did with the entries it was given. Returns the commands given up on.
   ///
   /// The layout of a discarded pass is gone, so its commands stay, each for the window it was about.

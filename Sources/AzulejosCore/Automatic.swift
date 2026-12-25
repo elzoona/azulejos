@@ -735,53 +735,51 @@ extension Automatic {
     let listed = Dictionary(windows.map { ($0.id, $0.frame) }) { first, _ in first }
     // One on a desktop is a window of its own. A tab in the background is on none.
     let open = Set(listed.keys).union(excluded.keys).union(spaces.keys)
-    let panels = open.filter { excluded[$0] == .auxiliary }
     func frame(_ id: UInt32) -> CGRect? { listed[id] ?? surfaces?[id]?.frame }
+    let candidates = open.subtracting(saved.map(\.id))
     var result = saved
-    var isLost = false
-    /// Windows without an original. A panel is unlikely to be tiled, but it can become a window.
-    func others() -> [UInt32] {
-      let rest = open.subtracting(result.map(\.id))
-      return rest.subtracting(panels).sorted() + rest.intersection(panels).sorted()
-    }
-    func give(_ entry: WindowSample, to id: UInt32) {
-      result.append(WindowSample(id: id, frame: entry.frame))
-      places[id] = LastPlace(
-        frames: [frame(id)].compactMap { $0 }, isTile: places[entry.id]?.isTile == true)
-    }
+    var claimed = Set<UInt32>()
+    // Resolve the whole batch before transferring any original. Matching a size
+    // alone cannot distinguish display migration from an unrelated new window.
     for entry in saved {
       if let frame = frame(entry.id) { places[entry.id]?.frames = [frame] }
-      guard !open.contains(entry.id), let last = places[entry.id]?.frames else { continue }
-      if last.isEmpty, !existing.contains(entry.id) { isLost = true }
-      for id in others() {
-        guard let frame = frame(id), last.contains(where: { tracker.matches($0, frame) })
-        else { continue }
-        give(entry, to: id)
+      guard !open.contains(entry.id), let last = places[entry.id] else { continue }
+      let matches = candidates.filter { id in
+        guard let current = frame(id) else { return false }
+        return last.frames.contains { tracker.matches($0, current) }
       }
-    }
-    // When displays change, macOS moves windows and keeps their size. One with the size of a tile did
-    // not get that from the user.
-    for entry in saved where !existing.contains(entry.id) && !open.contains(entry.id) {
-      guard let last = places[entry.id], last.isTile,
-        !result.contains(where: { $0.id != entry.id && $0.frame == entry.frame })
-      else {
+      guard let id = matches.first else {
+        if !existing.contains(entry.id), !candidates.isEmpty {
+          if last.frames.isEmpty { return (saved, false) }
+          if last.isTile,
+            candidates.contains(where: { id in
+              guard let size = frame(id)?.size else { return false }
+              let candidate = CGRect(origin: .zero, size: size)
+              return last.frames.contains {
+                tracker.matches(CGRect(origin: .zero, size: $0.size), candidate)
+              }
+            })
+          {
+            return (saved, false)
+          }
+        }
         continue
       }
-      let id = others().first { id in
-        guard let size = frame(id)?.size else { return false }
-        func hasSize(_ frame: CGRect) -> Bool {
-          tracker.matches(
-            CGRect(origin: .zero, size: frame.size), CGRect(origin: .zero, size: size))
-        }
-        return last.frames.contains(where: hasSize) && !hasSize(entry.frame)
-      }
-      if let id { give(entry, to: id) }
+      // A translated original (a common float placement) can be another
+      // window's own frame. It supplies no evidence of a layout resize.
+      guard matches.count == 1, claimed.insert(id).inserted,
+        let current = frame(id),
+        !tracker.matches(
+          CGRect(origin: .zero, size: current.size),
+          CGRect(origin: .zero, size: entry.frame.size))
+      else { return (saved, false) }
+      result.append(entry.rebound(to: id))
+      places[id] = LastPlace(frames: [frame(id)].compactMap { $0 }, isTile: last.isTile)
     }
     let ids = Set(result.map(\.id))
-    let isKnown = !isLost || panels.isSuperset(of: others())
     places = places.filter { ids.contains($0.key) }
     takenOver[process] = places.isEmpty ? nil : places
-    return (result, isKnown)
+    return (result, true)
   }
 
   /// Follow identity changes in the saved originals. A window that first appears exactly in a tile,
@@ -808,9 +806,7 @@ extension Automatic {
         if let index = result.firstIndex(where: { $0.id == old }),
           !result.contains(where: { $0.id == current })
         {
-          var replacement = WindowSample(id: current, frame: result[index].frame)
-          replacement.awaitingWrite = result[index].awaitingWrite
-          result[index] = replacement
+          result[index] = result[index].rebound(to: current)
         }
       case .inserted(let id, let window):
         guard !result.contains(where: { $0.id == window }),

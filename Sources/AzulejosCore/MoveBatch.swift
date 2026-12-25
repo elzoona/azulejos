@@ -55,11 +55,29 @@ public struct MoveBatch: Sendable {
         saved[move.process].append(move.window)
       }
     }
+    // A crash or a full disk after AX times out must leave sufficient evidence
+    // to distinguish an earlier tile from delivery of the requested frame.
+    var armed = saved
+    for move in moves where move.window.frame != move.target {
+      guard let index = saved[move.process].firstIndex(where: { $0.id == move.window.id }) else {
+        continue
+      }
+      if let target = saved[move.process][index].pendingTarget, move.window.frame != target {
+        throw MoveError.awaitingWrite
+      }
+      saved[move.process][index].pendingTarget = nil
+      saved[move.process][index].awaitingWrite = nil
+      if backends[move.process]?.canQueueWrites == true {
+        armed[move.process][index].pendingTarget = move.target
+        armed[move.process][index].awaitingWrite = true
+      }
+    }
     try lease.check()
-    if saved != record { try journal.replace(record, with: saved) }
+    if armed != record { try journal.replace(record, with: armed) }
     var started: [Move] = []
+    let results: [MoveResult]
     do {
-      return try moves.map { move in
+      results = try moves.map { move in
         guard move.window.frame != move.target, let backend = backends[move.process] else {
           return MoveResult(move: move, frame: move.window.frame)
         }
@@ -71,9 +89,11 @@ public struct MoveBatch: Sendable {
       }
     } catch {
       let uncertain = (error as? any WindowWriteError)?.mayApplyLater == true ? started.last : nil
-      undo(started, saved, continuing: record, backends, journal, uncertain: uncertain)
+      undo(started, armed, continuing: record, backends, journal, uncertain: uncertain)
       throw error
     }
+    if saved != armed { try journal.replace(armed, with: saved) }
+    return results
   }
 
   /// Everything that can be known before the first write.
@@ -137,19 +157,23 @@ public struct MoveBatch: Sendable {
       remaining[uncertain.process][index].awaitingWrite = true
     }
     for move in moves {
+      if move == uncertain { continue }
+      if let index = remaining[move.process].firstIndex(where: { $0.id == move.window.id }),
+        move.window.frame != move.target
+      {
+        remaining[move.process][index].pendingTarget = nil
+        remaining[move.process][index].awaitingWrite = nil
+      }
       if started.contains(move) {
         guard let backend = backends[move.process],
           (try? Moves.putBack(move.window, backend, displays)) != nil
         else { continue }
       }
-      // A readback during rollback can precede the effect of a timed-out write.
-      // Keep the first original until a later restore or confirmed closure.
-      if move == uncertain { continue }
       // An older entry holds the first original, which is not where this batch found the window.
       guard !record[move.process].contains(where: { $0.id == move.window.id }) else { continue }
       remaining[move.process].removeAll { $0.id == move.window.id }
     }
-    // If this fails, extra entries stay. They describe windows that are already back.
+    // If cleanup fails, the durable intent remains conservative.
     if remaining != saved { try? journal.replace(saved, with: remaining) }
   }
 }

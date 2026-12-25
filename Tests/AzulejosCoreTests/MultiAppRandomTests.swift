@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 
 @testable import Azulejos
@@ -541,6 +542,19 @@ func longRandomSessionsWithFloatRulesKeepEveryInvariant(seed: UInt64) throws {
 func longRandomSessionsWithTakeoversKeepEveryInvariant(seed: UInt64) throws {
   var simulation = Simulation(seed: seed, spaces: seed % 4 != 3, takesOver: true)
   do { try simulation.run(steps: 80) } catch {
+    Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
+  }
+}
+
+/// Combine takeover, float rules and changing Spaces within the same session.
+private let mixedSeeds: [UInt64] =
+  ProcessInfo.processInfo.environment["AZULEJOS_STRESS"] == "1"
+  ? Array(0..<1500) : Array(0..<200) + [898, 948, 977, 1153, 1303, 1344]
+
+@Test(arguments: mixedSeeds)
+func mixedRecoverySessions(seed: UInt64) throws {
+  var simulation = Simulation(seed: seed, spaces: true, rules: true, takesOver: true)
+  do { try simulation.run(steps: 100) } catch {
     Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
   }
 }

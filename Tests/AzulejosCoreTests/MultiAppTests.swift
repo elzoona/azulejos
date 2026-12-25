@@ -231,7 +231,8 @@ private func expectHome(_ world: World, _ sourceLocation: SourceLocation = #_sou
   #expect(world.frame(21) != place(300))
 
   // The queued move arrives.
-  world.apps[one]?.windows[12]?.frame = CGRect(x: 40, y: 40, width: 300, height: 300)
+  world.apps[one]?.windows[12]?.frame = try #require(
+    world.record[one].first { $0.id == 12 }?.pendingTarget)
   world.apps[one]?.stuck = []
   try world.settle()
   world.check()

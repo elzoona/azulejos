@@ -7,8 +7,10 @@ import os
 
 private let area = CGRect(x: 0, y: 0, width: 1000, height: 600)
 
-@Test(arguments: [true, false])
-func timedOutWriteThatLandsAfterRollbackStillHasAnOriginal(stopBeforeDelivery: Bool) throws {
+@Test(arguments: [true, false], [true, false])
+func timedOutWriteThatLandsAfterRollbackStillHasAnOriginal(stopBeforeDelivery: Bool, reflow: Bool)
+  throws
+{
   final class Delayed: WindowBackend {
     var frameNow = area
     var pending: CGRect?
@@ -27,18 +29,38 @@ func timedOutWriteThatLandsAfterRollbackStillHasAnOriginal(stopBeforeDelivery: B
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
   defer { try? FileManager.default.removeItem(at: folder) }
-  let journal = FileJournal(directory: folder)
+  // Once the write starts, even a full disk cannot undo its protection.
+  let writes = OSAllocatedUnfairLock(initialState: 0)
+  let journal = FileJournal(directory: folder) { step in
+    if step == .replace
+      && writes.withLock({
+        $0 += 1
+        return $0 > 1
+      })
+    {
+      throw POSIXError(.ENOSPC)
+    }
+  }
   let displays = World().displays
   let p = app(1)
+  var prior = RecoveryRecord()
+  if reflow {
+    prior[p] = [WindowSample(id: 1, frame: area)]
+    try FileJournal(directory: folder).save(prior)
+    backend.frameNow = area.insetBy(dx: 10, dy: 10)
+  }
   let move = Move(
-    process: p, window: WindowSample(id: 1, frame: area), target: area.insetBy(dx: 30, dy: 30))
+    process: p, window: WindowSample(id: 1, frame: backend.frameNow),
+    target: area.insetBy(dx: 30, dy: 30))
   #expect(throws: AccessError.self) {
     try MoveBatch([move], displays: displays).apply(
-      connect: { _ in backend }, journal: journal, lease: PassLease())
+      continuing: prior, connect: { _ in backend }, journal: journal, lease: PassLease())
   }
   let reopened = FileJournal(directory: folder)
   let record = try reopened.load()
   #expect(record[p].first?.frame == area)
+  #expect(record[p].first?.pendingTarget == move.target)
+  #expect(writes.withLock { $0 } == 1)
   var shortened: [Shortened] = []
   if stopBeforeDelivery {
     let left = try Moves.restore(
@@ -190,4 +212,37 @@ func concurrentReplacementPreventsStaleJournalMutation(_ mutation: FileJournal.S
   let next = mutation == .remove ? RecoveryRecord() : old
   #expect(throws: MoveError.stale) { try race.replace(old, with: next) }
   #expect(try j.load() == newer)
+}
+
+@MainActor @Test(hostTestLimit, arguments: [false, true])
+func failedRestoreCannotForgetAChangedJournal(replaced: Bool) async throws {
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  let j = FileJournal(directory: folder)
+  let p = app(1)
+  let saved = RecoveryRecord([Session(process: p, originals: [WindowSample(id: 1, frame: area)])])
+  try j.save(saved)
+  let w = World()
+  w.allowed = [p]
+  w.file = j
+  w.open(1, in: p, at: area.insetBy(dx: 50, dy: 50), home: area)
+  w.apps[p]?.hidden = true
+  let other = RecoveryRecord([
+    Session(process: app(2), originals: [WindowSample(id: 2, frame: area)])
+  ])
+  let m = Manager(
+    folder: folder, shortcuts: FakeKeys(), keyboard: FakeKeyboard(),
+    connect: { p, _ in
+      if replaced {
+        try j.save(other)
+      } else {
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("restore.json"))
+      }
+      return try w.connect(p)
+    }, running: { [] }, screens: { w.displays }, locked: { false }, transition: { _ in nil })
+  m.restoreNow()
+  await waitWhile { m.busy }
+  #expect(m.blocked && m.pending == saved)
+  #expect(try j.load() == (replaced ? other : saved))
 }

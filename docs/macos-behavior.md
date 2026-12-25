@@ -18,7 +18,9 @@ The reference app handles more cases than are listed here. Add them when their b
 
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
-| A timed-out write can arrive after Stop has read the original frame | Simulated both delivery orders, including reopening the file | Keep the original marked until a verified move back or closure | `timedOutWriteThatLandsAfterRollbackStillHasAnOriginal` |
+| A delayed reflow can arrive after Stop reads the earlier tile | Simulated first moves and reflows, Stop before and after delivery, disk exhaustion and journal reopen | Save the destination before writing and wait for evidence of delivery | `timedOutWriteThatLandsAfterRollbackStillHasAnOriginal` |
+| Same-size windows and several identical frames can coexist across Spaces | Simulated replacements during a restart | Require a unique match in both directions and reject size-only transfers | `TakeoverTests.swift` |
+| An app launch can suspend observation while focus changes | Simulated a competing manager for a minute | Discard queued window actions instead of applying them at resume | `aCommandDuringARivalSessionCannotActOnLaterFocus` |
 | An app can be ignored after a pass has read it but before it moves | Injected the rule change during another app’s move | Revoke the pass immediately | `ignoringAnAppStopsItsMovesInTheCurrentPass` |
 | A second manager can start after login and rearrange a tiled window | Simulated a rival and a changed frame after startup | Suspend tiling passes until the rival exits | `aRivalStartingLaterSuspendsWritesUntilItExits` |
 | A resize is cut off one point above the Dock, or above the bottom of a display without the Dock, measured from the window's position at that moment. The call still reports success | Measured, 27.2.1. With a 58 point Dock on a 982 point display every resize ended at 923 | Sizes, moves, then sizes again | `tallTargetSurvivesResizeClippingAtOldPosition` |
@@ -115,7 +117,7 @@ Some apps, such as Arc, accept a focus request and still stay behind. The Rust a
 | AX can omit a window while the window server still reports it at the same frame as a focused neighbor | Assumed, simulated by `aVisibleWindowCannotGiveItsOriginalToAFocusedNeighbor` | Keeps the original with the visible window |
 | A tab can change while the app is excluded after a failed restore | Assumed, simulated by `aTabSwitchDuringFailedReleaseKeepsTheOriginal` | Reconciles outstanding slots on the first complete read after rejoining |
 | A tab can change while Azulejos is not running, or on a Space that is not shown. The new one stands exactly where the old one was tiled | Assumed from how tabs swap, simulated by `aTabThatChangedWhileNothingWasTiledGetsTheOriginal` and `aTabThatChangesOnAHiddenSpaceAfterTheTakeoverGetsTheOriginal` | Finds it by that frame and gives it the original of the old one |
-| When displays change, macOS moves windows and can keep their size | Assumed, simulated by `longRandomSessionsWithTakeoversKeepEveryInvariant` | A window that has the size of the tile of a closed one gets the original of that after a restart |
+| When displays change, macOS moves windows and can keep their size | Assumed, simulated by `longRandomSessionsWithTakeoversKeepEveryInvariant` | A size match alone is ambiguous. Keep the unresolved original and set the app aside |
 | A window can overlap a remaining display by a few points after the display above it disconnects | Assumed, simulated by `aSliverOnAnotherDisplayDoesNotPermitRestoration` | Leaves new windows like this alone and keeps existing originals until their top edge has a display again |
 | A window with a usable AX binding can belong to several Spaces or a fullscreen Space | Assumed, simulated by `writeChecksRespectSpaceMembershipEvenWithAnAXHandle` | Checks observed and fresh Space membership before writes, including rollback and restore |
 | A transition may hide a window from both lists, including just after an app rejoins | Assumed, synthetic omissions in `RecoverySafetyTests.swift` | Discards uncommitted closure decisions and requires repeated complete misses for saved windows without slots |
@@ -150,6 +152,7 @@ With `pipefail`, `ps | grep -q` can fail although it found a match. `grep` leave
 
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
+| A file can disappear while a hidden app prevents all progress | Deleted a temporary journal during restore | Recheck even without a save, preserve memory and rebuild only if still absent | `failedRestoreCannotForgetAChangedJournal` |
 | Atomic rename alone can replace a newer record, and unlink can delete it | Injected another save just before each operation on temporary files | Compare under a directory lock held through mutation and sync | `concurrentReplacementPreventsStaleJournalMutation` |
 | `Data.write` with `.atomic` replaces a symbolic link by a file and leaves its target as it was | Measured, 27.2, with a temporary folder | Resolves the link before it saves the settings or places, so a file linked by a dotfile manager stays linked | `savingKeepsALinkToTheSettings` |
 

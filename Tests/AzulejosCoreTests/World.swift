@@ -245,6 +245,7 @@ final class World: Journal, @unchecked Sendable {
   }
 
   private struct Connection: WindowConnection {
+    var canQueueWrites: Bool { world.apps[process]?.queuesMoves == true }
     let world: World
     let process: ProcessIdentity
     let evidence: Evidence

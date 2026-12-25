@@ -155,6 +155,7 @@ final class Desk: Journal, @unchecked Sendable {
   }
 
   private struct Connection: WindowConnection {
+    var canQueueWrites: Bool { false }
     let desk: Desk
     let process: ProcessIdentity
     var evidence: Evidence {
@@ -532,6 +533,7 @@ func everyFailurePointOfABatchIsRecoverable(_ start: Start) throws {
 }
 
 private struct Plain: WindowBackend {
+  var canQueueWrites: Bool { false }
   let read: (UInt32) -> CGRect
   let write: (UInt32, CGRect) throws -> Void
   func exclusion(_ id: UInt32) throws -> Exclusion? { nil }

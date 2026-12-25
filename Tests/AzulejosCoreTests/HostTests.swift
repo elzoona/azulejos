@@ -382,7 +382,8 @@ func stopDuringTickReleasesShortcutsThenRestoresAfterTheWorkerFinishes() async t
   #expect(worker.fake.moved == [1, 2])
   #expect(!manager.automatic)
   // Window 3 was never written and needs no entry.
-  #expect(manager.pending.originals == Array(saved.originals[...1]))
+  let written = saved.originals.prefix(2).map { WindowSample(id: $0.id, frame: $0.frame) }
+  #expect(manager.pending.originals == written)
   await session.releaseAndFinish()
   #expect(worker.steps == [.tick, .move(2), .restore])
   #expect(worker.fake.frames == Fake().frames)
