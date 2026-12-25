@@ -341,7 +341,7 @@ final class CheckedJournal: Journal {
     do { actual = try base.load() } catch { throw JournalError(underlying: error) }
     guard actual == expected else {
       // Rebuild a missing record from the last successful save, then stop for restoration.
-      if actual.isEmpty { try persist(expected) }
+      if actual.isEmpty { try persist(expected, replacing: actual) }
       throw MoveError.pending
     }
     return actual
@@ -351,8 +351,10 @@ final class CheckedJournal: Journal {
     try persist(record)
   }
 
-  private func persist(_ record: RecoveryRecord) throws {
-    do { try base.save(record) } catch { throw JournalError(underlying: error) }
+  private func persist(_ record: RecoveryRecord, replacing prior: RecoveryRecord? = nil) throws {
+    do { try base.replace(prior ?? expected, with: record) } catch MoveError.stale {
+      throw MoveError.pending
+    } catch { throw JournalError(underlying: error) }
     expected = record
   }
 }
@@ -702,7 +704,9 @@ extension Automatic {
         if let index = result.firstIndex(where: { $0.id == old }),
           !result.contains(where: { $0.id == current })
         {
-          result[index] = WindowSample(id: current, frame: result[index].frame)
+          var replacement = WindowSample(id: current, frame: result[index].frame)
+          replacement.awaitingWrite = result[index].awaitingWrite
+          result[index] = replacement
         }
       case .inserted(let id, let window):
         guard !result.contains(where: { $0.id == window }),

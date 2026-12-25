@@ -17,7 +17,7 @@ open -a Azulejos
 
 This builds the app and puts it into `/Applications`. To update, choose **Quit Azulejos** in its menu and run it again. `scripts/build` only builds, into `.build/app`.
 
-1. Quit other window managers. Azulejos waits while AeroSpace, Amethyst, Spaceman or Spacegaucho runs. Quit Rectangle too, because it uses the same shortcuts.
+1. Quit other window managers. Azulejos waits while AeroSpace, Amethyst, Spaceman or Spacegaucho runs. If one starts later, tiling waits until it exits. Quit Rectangle too, because it uses the same shortcuts.
 2. Allow **Azulejos** under Accessibility when macOS asks. Tiling starts by itself then, and at every later launch.
 3. Turn on **Open at login** in **Settings → General** if you want it.
 
@@ -67,6 +67,8 @@ Add only this file. The others in the folder belong to this Mac and change while
 Beside the settings, `places.json` remembers where windows belong, see [after a restart](#after-a-restart). It holds bundle identifiers, display and desktop UUIDs, sizes and positions, and no window titles or document paths. To forget all places, quit Azulejos and delete the file. If it is damaged or from a newer version, Azulejos logs an error, starts without it and leaves it unchanged.
 
 ## Inspect a failure
+
+If a move times out, it can still arrive after you stop tiling. Azulejos keeps the original frame saved. If the log reports a pending timed-out move and the window stays at its original frame, move it slightly and retry restoration in General.
 
 Choose **Settings → General → Show Log**, or press **⇧⌘L** while a window of Azulejos is in front. Choose **Copy latest error**. Errors name the app when it is known. If a window did not end up where it should, the error gives the wanted and the actual size and position. A failed Accessibility call includes its operation, attribute where applicable, symbolic error and numeric code. The window number is its position in that observation.
 

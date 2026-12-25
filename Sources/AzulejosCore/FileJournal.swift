@@ -54,23 +54,34 @@ public struct FileJournal: Journal, Sendable {
   }
 
   public func save(_ record: RecoveryRecord) throws {
+    try replace(try load(), with: record)
+  }
+
+  public func replace(_ saved: RecoveryRecord, with record: RecoveryRecord) throws {
     guard record.isValid else { throw RecoveryError.invalid }
-    // Never replace a file that this version cannot read.
-    let saved = try load()
     let folder = open(directory.path, O_RDONLY | O_DIRECTORY)
     guard folder >= 0 else { throw Self.failure() }
     defer { close(folder) }
+    // Stage slow writes outside the lock. Serialize the comparison and mutation
+    // across file adapters, including when restore.json does not exist yet.
+    func verify() throws {
+      guard flock(folder, LOCK_EX) == 0 else { throw Self.failure() }
+      guard try load() == saved else { throw MoveError.stale }
+    }
     if !record.isEmpty {
-      try replace(with: JSONEncoder().encode(Contents(record)))
+      try replace(with: JSONEncoder().encode(Contents(record)), verify: verify)
     } else if !saved.isEmpty {
       try before(.remove)
+      try verify()
       guard unlink(file.path) == 0 else { throw Self.failure() }
+    } else {
+      try verify()
     }
     try before(.commit)
     guard fsync(folder) == 0 else { throw Self.failure() }
   }
 
-  private func replace(with data: Data) throws {
+  private func replace(with data: Data, verify: () throws -> Void) throws {
     let temporary = directory.appendingPathComponent(UUID().uuidString)
     try before(.create)
     let raw = open(temporary.path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
@@ -82,6 +93,7 @@ public struct FileJournal: Journal, Sendable {
     try handle.synchronize()
     try handle.close()
     try before(.replace)
+    try verify()
     guard rename(temporary.path, file.path) == 0 else { throw Self.failure() }
   }
 

@@ -943,3 +943,24 @@ func menuChecksOnlyTheFrontAppsObservedWindowIncludingFloats() async throws {
   await session.stop()
   #expect(checked().isEmpty)
 }
+
+@MainActor @Test(hostTestLimit) func ignoringAnAppStopsItsMovesInTheCurrentPass() async throws {
+  let session = try Session()
+  await session.manager.preview()?.value
+  session.world.beforeMove = { [unowned session, world = session.world] _, id in
+    guard id == 12 else { return }
+    world.beforeMove = nil
+    DispatchQueue.main.sync {
+      MainActor.assumeIsolated {
+        session.manager.setRule(.ignore, for: "test.notes")
+        session.interrupted = true
+      }
+    }
+  }
+  session.manager.confirmed = true
+  session.manager.startAutomatic()
+  _ = await session.time.idle()
+  #expect(session.interrupted)
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+  await session.stop()
+}
