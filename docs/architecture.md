@@ -436,3 +436,24 @@ A normal quit attempts restoration of moves initiated in this run. After an inte
 ## Verification and next steps
 
 Run `scripts/test` for deterministic scenarios including display reconnects, tab replacement, stale frames, partial rollback, failed saves and private journal replay. `BatchTests.swift` numbers every connection, read, save and move of a batch and a restore, then fails each one before and after its effect, and in pairs. `everyFailurePointOfATwoAppPassIsRecoverable` does the same for a whole pass. `longRandomSessionsKeepEveryInvariant` runs 300 seeded sessions with apps and displays that come and go. In both random tests apps are relaunched, and with Spaces the session itself restarts from its saved places. A failure names its seed. Follow the [manual test](../README.md#test-real-windows) for isolated live qualification. The tests use fake windows and shortcut registration. Validate native key delivery, app focus and frame changes on an isolated test desktop.
+
+### Invariants
+
+Four rules hold whatever is interrupted. The tests judge every fake native write, every save and every command by them.
+
+- **A. Originals.** A window never gets the original of another one that was seen separately from it. That is two windows on screen at once, or on different Spaces. An app is not set aside for a doubt that such evidence settles.
+- **B. Recovery.** Until a window is back, and no write that would move it away can still arrive, its first original stays on disk. This holds if any native write or save is lost, late, refused, unanswered or the last thing before the process dies.
+- **C. Commands.** A command acts on the window it was given for or on none. That is the window that had the keyboard when a pass first got to its app. It is not carried out more than 5 s after it was given, and not without the command before it that led to its window. A choice of a setting is never dropped.
+- **D. Lease.** After a lease is revoked, the move under way may end, and its original is already on disk. No other move starts.
+
+[Truth.swift](../Tests/AzulejosCoreTests/Truth.swift) knows where every fake window came from, which writes have yet to arrive and which window had the keyboard at a key press. It never takes this from the state under test. [World.swift](../Tests/AzulejosCoreTests/World.swift) uses it in every test. Each fake move goes through `Moves.place`, so it consists of the same three or four calls as a real one, and each of these and each save has a number.
+
+- `world.interruptions = [12: .queued]` makes the twelfth write or save go wrong. `Interruption` lists what can happen. `world.deliver()` lets late writes arrive, `world.deliverAt` lets them arrive just before a later one, and `world.relaunch()` starts again after a crash with what the files have.
+- `App.answersInOrder` says how an app treats a request that timed out. Most tests use apps that answer in order, for which rule B has no exception. The others can change a window at any later time. That such apps exist is [assumed](macos-behavior.md#moving-and-resizing). Only for them the limits of [move batches](#move-batches) apply: a partial delivery and a change by the user look like a write that arrived.
+- `world.press(command)` presses a shortcut at the current time. Any time and any number of passes can go by before it is carried out.
+
+[InvariantTests.swift](../Tests/AzulejosCoreTests/InvariantTests.swift) goes through all short stories: every kind of work interrupted at every write and save, every short sequence of events between a shortcut and its pass, and every short sequence of windows that look alike. `interruptedRandomSessionsKeepEveryInvariant` mixes all of it in random sessions with Spaces, float rules and takeovers. `AZULEJOS_STRESS=1 scripts/test --filter "InvariantTests|interruptedRandom"` makes both longer.
+
+A case that nothing can decide is added to `truth.limits` under the exact condition, with a link to where the docs describe it. An open bug that breaks a rule is a case of `KnownBug`, recognized by exactly what it does. The stories go on after it, and any other violation still fails. `everyKnownBugIsStillThere` finds each of them again within `withKnownIssue`. Once a bug is fixed that test fails with "Known issue was not recorded". Then remove its `KnownBug` case. The compiler names every place that made an exception for it, and from then on every test checks it.
+
+Not covered: the leases that the host itself makes for a restore, windows of real apps, and `BatchTests.swift`, whose own fake makes a move in one step.
