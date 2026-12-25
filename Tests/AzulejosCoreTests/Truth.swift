@@ -613,7 +613,12 @@ extension World {
       truth.presses[entry]?.command.changesFocus == true
         && queue.entries.contains { $0.id == entry }
     }.max()
-    if press.leader == nil, let process = frontmost, let app = apps[process], !app.hidden,
+    if case .floatWindow(_, let process, let window, _) = command {
+      // It names its window, so nothing before it and no focus matters.
+      (press.leader, press.isSeen) = (nil, true)
+      press.window = Key(process: process, window: window)
+      press.home = apps[process]?.windows[window]?.home
+    } else if press.leader == nil, let process = frontmost, let app = apps[process], !app.hidden,
       let id = app.focused, let window = app.windows[id], window.exclusion == nil, window.listed,
       isShown(window)
     {

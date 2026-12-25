@@ -1095,7 +1095,7 @@ func menuChecksOnlyTheFrontAppsObservedWindowIncludingFloats() async throws {
   await session.stop()
 }
 
-/// The menu bar menu as SwiftUI builds it, with the pointer where a test puts it. It is never shown.
+/// The commands menu of the panel as SwiftUI builds it, with the pointer where a test puts it. It is never shown.
 @MainActor
 private final class HostedMenu {
   final class Tracked: NSMenu {
@@ -1111,14 +1111,14 @@ private final class HostedMenu {
 
   init(_ manager: Manager) {
     state = MenuState(manager)
-    menu = NSHostingMenu(rootView: MenuBar(state: state, model: manager))
+    menu = NSHostingMenu(rootView: WindowCommands(state: state) { manager.perform($0) })
   }
 
   func item(_ title: String) throws -> NSMenuItem {
     try #require(menu.items.first { $0.title == title })
   }
   func watch() throws {
-    watches = try ["Layout", "Window Commands"].map {
+    watches = try ["Focus", "Move Window", "Size"].map {
       try item($0).observe(\.submenu, options: [.new]) { [weak self] _, change in
         guard change.newValue == .some(nil) else { return }
         MainActor.assumeIsolated { self?.detached += 1 }
@@ -1165,7 +1165,7 @@ func anOpenSubmenuStaysWhileWindowsChange() async throws {
   try await hosted.draw()
   let before = hosted.state.content
   let gone = try #require(before.screens.flatMap(\.rows).first { $0.window == 22 })
-  hosted.tracked.item = try hosted.item("Layout")
+  hosted.tracked.item = try hosted.item("Focus")
   try hosted.watch()
 
   // A window opens, another one closes and the focus goes to another app.
@@ -1212,7 +1212,7 @@ func theCheckmarkFollowsInAnOpenMenuUntilAnItemIsHighlighted() async throws {
   }
   try await focus(12)
   #expect(hosted.checked == [12])
-  hosted.tracked.item = try hosted.item("Settings…")
+  hosted.tracked.item = try hosted.item("Size")
   try await focus(11)
   #expect(hosted.checked == [12])
   hosted.state.closed(hosted.tracked)
@@ -1231,7 +1231,7 @@ func stopWorksInAMenuThatIsOutOfDate() async throws {
   let hosted = HostedMenu(manager)
   hosted.state.opened(hosted.tracked)
   try await hosted.draw()
-  hosted.tracked.item = try hosted.item("Layout")
+  hosted.tracked.item = try hosted.item("Focus")
   session.world.close(12, in: mailApp.process)
   await session.advance(.seconds(2))
   try await hosted.draw()
@@ -1245,4 +1245,98 @@ func stopWorksInAMenuThatIsOutOfDate() async throws {
   hosted.state.closed(hosted.tracked)
   try await hosted.draw()
   #expect(hosted.state.content.main == .start && hosted.state.content.groups.isEmpty)
+}
+
+@MainActor
+@Test(hostTestLimit)
+func theMenuFloatsAndTilesAWindowWithoutFocusingIt() async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  func row(_ window: UInt32) throws -> MenuWindow {
+    try #require(manager.menuWindows.first { $0.window == window })
+  }
+  let raised = session.world.raised
+  let old = try row(22)
+  #expect(!old.isFloating)
+  manager.float(old, true)
+  await session.advance(.seconds(1))
+  #expect(try row(22).isFloating && !row(21).isFloating && !row(11).isFloating)
+  // A row that is out of date says what the user wants, so it changes nothing.
+  manager.float(old, true)
+  await session.advance(.seconds(1))
+  #expect(try row(22).isFloating)
+  #expect(
+    session.world.raised == raised && manager.menuWindows.first(where: \.isFocused)?.window == 11)
+  manager.float(try row(22), false)
+  await session.advance(.seconds(1))
+  #expect(try !row(22).isFloating)
+
+  // Its place now has another window.
+  let gone = try row(22)
+  session.world.close(22, in: notesApp.process)
+  await session.advance(.seconds(3))
+  manager.float(gone, true)
+  await session.advance(.seconds(1))
+  #expect(manager.session.arrangement.floats.isEmpty)
+  await session.stop()
+  manager.float(old, true)
+  #expect(manager.menuWindows.allSatisfy { !$0.isFloating })
+}
+
+@MainActor
+@Test(hostTestLimit)
+func theMenuShowsAsMuchOfTheWindowsAsTheUserWants() async throws {
+  let session = try Session()
+  let manager = session.manager
+  await manager.preview()?.value
+  #expect(!MenuContent(manager).canFloat, "Nothing is tiled yet")
+  try await session.start()
+  #expect(MenuContent(manager).canFloat)
+  manager.menuShows = .names
+  let names = MenuContent(manager)
+  #expect(!names.canFloat && names.screens.flatMap(\.rows).count == 6)
+  manager.menuShows = .hidden
+  let hidden = MenuContent(manager)
+  #expect(hidden.screens.count == names.screens.count && hidden.screens.allSatisfy(\.rows.isEmpty))
+  #expect(hidden.main == .stop && !hidden.groups.isEmpty)
+  await session.stop()
+}
+
+@MainActor
+@Test(hostTestLimit)
+func thePanelDraws() async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  manager.float(try #require(manager.menuWindows.first { $0.window == 22 }), true)
+  await session.advance(.seconds(1))
+  let room = PanelRoom()
+  func draw(_ name: String) async throws -> CGFloat {
+    let view = NSHostingView(
+      rootView: PanelView(state: MenuState(manager), room: room, model: manager) {}
+        .background(Color(nsColor: .windowBackgroundColor)))
+    let window = NSWindow(
+      contentRect: CGRect(origin: CGPoint(x: -9000, y: -9000), size: view.fittingSize),
+      styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = view
+    try await Task.sleep(for: .milliseconds(200))
+    if let folder = ProcessInfo.processInfo.environment["PANEL_SHOTS"],
+      let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+    {
+      view.cacheDisplay(in: view.bounds, to: image)
+      try image.representation(using: .png, properties: [:])?.write(
+        to: URL(filePath: folder).appending(path: name + ".png"))
+    }
+    return view.fittingSize.height
+  }
+  let full = try await draw("floats")
+  room.height = 120
+  #expect(try await draw("short") < full - 50)
+  room.height = 600
+  manager.menuShows = .names
+  _ = try await draw("names")
+  manager.menuShows = .hidden
+  #expect(try await draw("hidden") < full - 100)
+  await session.stop()
 }

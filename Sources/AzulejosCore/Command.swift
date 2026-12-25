@@ -7,6 +7,8 @@ public enum Command: Hashable, Sendable {
   case focus(Direction)
   /// A menu selection names both the logical slot and the exact binding the user saw.
   case focusWindow(slot: Int, process: ProcessIdentity, window: UInt32)
+  /// Float or tile exactly this window, whatever has focus. It says which, so a repeat changes nothing.
+  case floatWindow(slot: Int, process: ProcessIdentity, window: UInt32, floats: Bool)
   /// In tree order, then the floats.
   case focusNext, focusPrevious
   /// Move the window that way, also onto the next display.
@@ -50,6 +52,7 @@ public enum Command: Hashable, Sendable {
     switch self {
     case .focus(let direction): "focus-\(direction.word)"
     case .focusWindow: "focus-window"
+    case .floatWindow: "float-window"
     case .focusNext: "focus-next"
     case .focusPrevious: "focus-previous"
     case .move(let direction): "move-\(direction.word)"
@@ -83,9 +86,18 @@ public enum Command: Hashable, Sendable {
     switch self {
     case .displayLayout, .defaultLayout, .gap, .widerGap, .narrowerGap, .mainApp: true
     // `layout` and `nextLayout` are about the display with focus.
-    case .focus, .focusWindow, .focusNext, .focusPrevious, .move, .sendNext, .sendPrevious, .larger,
+    case .focus, .focusWindow, .floatWindow, .focusNext, .focusPrevious, .move, .sendNext,
+      .sendPrevious, .larger,
       .smaller, .balance, .turn, .fullscreen, .makeMain, .float, .layout, .nextLayout, .stop:
       false
+    }
+  }
+
+  /// Whether it says which window it is for, so focus has no part in it.
+  var namesWindow: Bool {
+    switch self {
+    case .focusWindow, .floatWindow: true
+    default: false
     }
   }
 

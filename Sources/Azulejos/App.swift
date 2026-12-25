@@ -21,18 +21,14 @@ enum PreviewEntry {
 struct AzulejosApp: App {
   @NSApplicationDelegateAdaptor(Delegate.self) var delegate
 
-  /// No window opens at launch. The first scene is the menu bar item, and that needs none.
+  /// The menu bar item is not a scene, so these are the only ones. Neither opens at launch.
   var body: some Scene {
-    MenuBarExtra {
-      MenuBar(state: delegate.menu, model: delegate.manager)
-    } label: {
-      MenuBarIcon(requests: delegate.manager.settingsRequests)
-    }
-    Settings { SettingsView(model: delegate.manager) }
+    Settings { SettingsView(model: delegate.manager) }.defaultLaunchBehavior(.suppressed)
     Window("Activity Log", id: "activity") {
       ActivityWindow(log: delegate.manager.activity)
     }.defaultSize(width: 780, height: 440)
       .keyboardShortcut("l", modifiers: [.command, .shift])
+      .defaultLaunchBehavior(.suppressed)
   }
 }
 
@@ -40,6 +36,7 @@ struct AzulejosApp: App {
 final class Delegate: NSObject, NSApplicationDelegate {
   let manager: Manager
   let menu: MenuState
+  private var panel: MenuPanel?
   private let reply: (Bool) -> Void
   /// Where the app kept its files, the newest first. It moved to `~/.config` and was renamed before
   /// that, both on 2026-12-24.
@@ -61,11 +58,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    panel = MenuPanel(menu, manager)
     NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
     ) { [weak self] _ in
       MainActor.assumeIsolated {
-        self?.manager.updateMenuFront(ownsKeyWindow: NSApp.keyWindow != nil)
+        self?.manager.updateMenuFront(ownsKeyWindow: MenuPanel.ownsKeyWindow)
       }
     }
     NotificationCenter.default.addObserver(
@@ -92,7 +90,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
   @objc private func menuOpened(_ notification: Notification) {
     guard let menu = notification.object as? NSMenu, menu.supermenu == nil else { return }
     self.menu.opened(menu)
-    manager.refreshMenuFocus(ownsKeyWindow: NSApp.keyWindow != nil)
+    manager.refreshMenuFocus(ownsKeyWindow: MenuPanel.ownsKeyWindow)
   }
 
   @objc private func menuClosed(_ notification: Notification) {
@@ -146,19 +144,29 @@ struct LayoutChoices: Equatable {
   }
 }
 
+struct LayoutPicker: View {
+  let screen: LayoutChoices.Screen
+  /// The default layout.
+  let usual: TileLayout
+  let perform: @MainActor (Command) -> Void
+  var body: some View {
+    Picker(
+      screen.name,
+      selection: Binding(
+        get: { screen.layout }, set: { perform(.displayLayout(screen.key, $0)) })
+    ) {
+      Text("Default (\(usual.name))").tag(TileLayout?.none)
+      ForEach(TileLayout.allCases, id: \.self) { Text($0.name).tag(TileLayout?.some($0)) }
+    }
+  }
+}
+
 struct LayoutPickers: View {
   let choices: LayoutChoices
   let perform: @MainActor (Command) -> Void
   var body: some View {
     ForEach(choices.screens) { screen in
-      Picker(
-        screen.name,
-        selection: Binding(
-          get: { screen.layout }, set: { perform(.displayLayout(screen.key, $0)) })
-      ) {
-        Text("Default (\(choices.layout.name))").tag(TileLayout?.none)
-        ForEach(TileLayout.allCases, id: \.self) { Text($0.name).tag(TileLayout?.some($0)) }
-      }
+      LayoutPicker(screen: screen, usual: choices.layout, perform: perform)
     }
     Picker(
       "Default layout",

@@ -105,6 +105,22 @@ func invalidSettingsUseDefaultsAndStayUntouched(_ text: String) throws {
   }
 }
 
+@Test @MainActor func whatTheMenuShowsIsSavedAndAMistakeCostsNothingElse() throws {
+  try withFolder { folder, file in
+    do {
+      let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
+      #expect(manager.menuShows == .floats)
+      manager.gap = 20
+      #expect(try !String(contentsOf: file, encoding: .utf8).contains("menuWindows"))
+      manager.menuShows = .hidden
+    }
+    #expect(Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] }).menuShows == .hidden)
+    try Data(#"{"version":1,"layout":"rows","gap":12,"menuWindows":3}"#.utf8).write(to: file)
+    let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
+    #expect(manager.menuShows == .floats && manager.gap == 12 && manager.savesSettings)
+  }
+}
+
 private let known: @Sendable (String) -> InstalledApp? = {
   $0 == "com.apple.calculator"
     ? InstalledApp(name: "Calculator", url: URL(filePath: "/Calculator.app")) : nil

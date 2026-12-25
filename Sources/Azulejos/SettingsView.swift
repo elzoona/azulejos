@@ -111,6 +111,16 @@ struct GeneralPane: View {
         }
       }
       Section {
+        Picker(selection: $model.menuShows) {
+          Text("With float buttons").tag(MenuWindows.floats)
+          Text("Names only").tag(MenuWindows.names)
+          Text("Hidden").tag(MenuWindows.hidden)
+        } label: {
+          Text("Windows in the menu")
+          Text("A float button takes a window out of the layout or puts it back.")
+        }
+      }
+      Section {
         LabeledContent("Activity log") {
           Button("Show Log") { openWindow(id: "activity") }
         }

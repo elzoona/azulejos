@@ -428,3 +428,43 @@ func everyKnownBugIsStillThere(_ bug: KnownBug) throws {
   let isFound = try bug.isFound()
   withKnownIssue("\(bug.rawValue)") { #expect(!isFound) }
 }
+
+/// A command that names its window does not follow the focus, whatever happens before it is carried out.
+@Test(arguments: [true, false])
+func aNamedWindowFloatsWhateverHasFocus(isDiscarded: Bool) throws {
+  let world = World()
+  let process = app(1)
+  world.open(11, in: process, at: CGRect(x: 40, y: 60, width: 400, height: 300))
+  world.open(12, in: process, at: CGRect(x: 90, y: 90, width: 500, height: 400))
+  world.frontmost = process
+  world.apps[process]?.focused = 11
+  try world.settle()
+  let slot = try #require(world.engine.tracker.slots.first { $0.binding?.id == 12 }?.id)
+  world.press(.floatWindow(slot: slot, process: process, window: 12, floats: true))
+  if isDiscarded {
+    #expect(throws: Superseded.self) { try world.pass(isDiscarded: true) }
+    world.apps[process]?.focused = 12
+  }
+  try world.settle()
+  #expect(Set(world.engine.arrangement.floats.keys) == [slot])
+  #expect(world.raised.isEmpty)
+}
+
+/// The window that had focus when a row was clicked can go before the command is repeated.
+@Test func aNamedWindowFloatsAlsoIfTheOneWithFocusIsGone() throws {
+  let world = World()
+  let (one, two) = (app(1), app(2))
+  world.open(11, in: one, at: CGRect(x: 40, y: 60, width: 400, height: 300))
+  world.open(21, in: two, at: CGRect(x: 90, y: 90, width: 500, height: 400))
+  world.frontmost = one
+  world.apps[one]?.focused = 11
+  try world.settle()
+  let slot = try #require(world.engine.tracker.slots.first { $0.binding?.id == 21 }?.id)
+  world.press(.floatWindow(slot: slot, process: two, window: 21, floats: true))
+  world.apps[two]?.hangs = true
+  #expect(throws: Superseded.self) { try world.pass(isDiscarded: true) }
+  world.apps[two]?.hangs = false
+  world.close(11, in: one)
+  try world.settle()
+  #expect(Set(world.engine.arrangement.floats.keys) == [slot])
+}

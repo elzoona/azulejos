@@ -25,7 +25,7 @@ There is no Dock icon and no window. Everything is in the [menu bar](#menu-bar).
 
 ## Settings
 
-Open **Settings…** from the menu bar. **General** turns tiling on and off, restores windows and opens the log. **Layout** has the layout of each display and the gap. **Apps** lists the [exceptions](#apps). **Shortcuts** changes the keys. **Developer** shows where windows would go without moving them, and can start with a few apps only.
+Open **Settings…** from the menu bar. **General** turns tiling on and off, restores windows, opens the log and chooses what the [menu](#menu-bar) shows of your windows. **Layout** has the layout of each display and the gap. **Apps** lists the [exceptions](#apps). **Shortcuts** changes the keys. **Developer** shows where windows would go without moving them, and can start with a few apps only.
 
 Everything is saved in `~/.config/azulejos/settings.json`, created on first launch. Earlier previews kept their files in Application Support, in `Azulejos Swift Preview` or `Spacegaucho Swift Preview`. They are moved on the first launch of this one. The file holds:
 
@@ -39,6 +39,7 @@ Everything is saved in `~/.config/azulejos/settings.json`, created on first laun
 | `included`, `excluded` | Bundle identifiers of the apps you decided to manage or to ignore |
 | `floating` | Bundle identifiers of all apps that [float](#floats). If the key is missing, those are Calculator, Digital Color Meter and Stickies |
 | `shortcuts` | The shortcuts you changed, such as `"float": "control+option+k"`. Empty text turns one off |
+| `menuWindows` | What the [menu](#menu-bar) shows of your windows: `floats`, `names` or `hidden`. If the key is missing or wrong, it is `floats` |
 | `mainApps` | The [main apps](#main-apps) by bundle identifier with their percent, such as `"org.mozilla.firefox": 75` |
 
 Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. The same goes for an entry of `mainApps` that is no whole number from 50 to 90. To edit it, quit Azulejos first. Versions before the Main layout do not know `main` and treat a file that has it as invalid. Before you go back to one, choose another layout for every display and as the default. If the file is invalid or unreadable, Azulejos leaves it unchanged and keeps tiling off, so excluded apps stay safe. It can still restore saved windows. Repair the file and reopen Azulejos. The Rust app's configuration is never read.
@@ -49,7 +50,7 @@ The **Main** layout gives one window three quarters of the display and stacks th
 
 - When you choose Main, the window with focus becomes the main one. It stays that when you focus another.
 - New windows always join the stack, also another window of the same app. The only exception is the first window of a [main app](#main-apps).
-- To change which window is main, focus one and press ⌃⌥⌘↩, or choose **Make Main** in the menu under **Window Commands → Move Window**. The two change places.
+- To change which window is main, focus one and press ⌃⌥⌘↩, or choose **Make Main** in the menu under **Commands → Move Window**. The two change places.
 - Resize the main window with the pointer or with ⌃⌥= and ⌃⌥-. It keeps that share, also when it was alone for a while. Only a window that cannot be narrow enough for the stack takes more, for as long as it is there.
 - When you close the main window, the first of the stack gets its place. While it is minimized, that one fills in.
 
@@ -123,7 +124,7 @@ Use an isolated desktop with disposable windows. For the sample app, run `open "
 3. In **Settings → Developer**, click **Include none**, then turn on two or three apps. The list shows how many windows of each will be tiled. Excluded apps are not read. **Include none** also turns off **Also tile apps that are opened later**.
 4. Click **Preview** if windows changed since. The diagram shows where they will go. Open the Azulejos menu, choose a window and verify it comes forward without moving or resizing.
 5. Confirm **Other window managers are off** and click **Start with these apps**. The windows of the listed apps are moved and resized now. If the set of included processes changed meanwhile, the list is shown again and needs another confirmation.
-6. Float a window. Choose it in the menu and check that it comes forward. Click a tile outside the menu, on another display if available, then reopen the menu. Only that tile should have a checkmark. Focus an excluded app and verify that the checkmark disappears.
+6. Float a window with its button in the menu. Nothing should come forward, and the menu should stay open. Click its title and check that it comes forward and the menu closes. Click a tile outside the menu, on another display if available, then reopen the menu. Only that tile should have a checkmark. Focus an excluded app and verify that the checkmark disappears.
 7. Try several Spaces. Switch between them, drag a window to another one in Mission Control and play a video in fullscreen on one display. Each Space should keep its tiles, and nothing should move during a change.
 8. Click **Stop and restore** and check that every window is back, also those on other Spaces once you go there. Then choose **Include all**.
 
@@ -143,9 +144,13 @@ If you turn off Accessibility access, tiling stops and the original frames stay 
 
 Click the [monochrome tile](Sources/Azulejos/MenuTile.svg) in the menu bar to see each display’s layout and managed windows, including floats. Click a window to bring it forward. A checkmark shows which listed window has focus. If none has focus, no row is checked.
 
+The button at the end of a row floats its window or tiles it again. It is lit while the window floats. It changes only that window, brings nothing forward and leaves the menu open. It is there only while tiling is on.
+
+**Settings → General → Windows in the menu** has three choices: **With float buttons**, **Names only** and **Hidden**. The layouts, **Commands** and the buttons below stay in all three.
+
 Rows show app icons and window titles shortened to 36 characters. A missing, blank or path-like title falls back to the app name and a number when needed. If the selected window closes or changes tabs, the click is ignored. Open the menu again and choose the new window.
 
-Use **Layout** to change a display’s layout, **Settings…** for everything else or **Review Recovery…** to resolve pending originals. **Quit Azulejos** attempts to restore the windows before the app exits.
+Use the pop-up button beside a display to change its layout. **Commands** acts on the window that had focus before you opened the menu. Use **Settings…** for everything else or **Review Recovery…** to resolve pending originals. **Quit** attempts to restore the windows before the app exits.
 
 **Stop Tiling** releases the shortcuts and attempts restoration. **Start Tiling** goes on with the saved [places](#after-a-restart). **Waiting to Tile…** appears while something keeps it from starting, and opens the reason.
 
