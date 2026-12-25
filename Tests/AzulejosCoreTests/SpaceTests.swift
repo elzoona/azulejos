@@ -472,7 +472,7 @@ func aTileThatReachesOntoTheNextDisplayStaysAtHome(_ spaces: [UInt64]) throws {
 
 /// The user asked for the restore once. It goes on when they reach the other Space.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func aRestoreGoesOnWhenTheSpaceIsShown() async throws {
   let worker = Worker(visible: [1, 2])
   let session = try await AutomaticSession(worker)
@@ -587,7 +587,7 @@ func aRestoreGoesOnWhenTheSpaceIsShown() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)), arguments: [Spaces.Transition.slide, .overview])
+@Test(hostTestLimit, arguments: [Spaces.Transition.slide, .overview])
 func nothingIsReadWhileWindowsAreInTransition(_ transition: Spaces.Transition) async throws {
   let worker = Worker(visible: [1, 2])
   let session = try await AutomaticSession(worker)
@@ -617,7 +617,7 @@ func nothingIsReadWhileWindowsAreInTransition(_ transition: Spaces.Transition) a
 
 /// A pass that ends during a change has read frames on the way.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func aChangeSeenAfterAPassDiscardsIt() async throws {
   let worker = Worker(visible: [1, 2])
   let session = try await AutomaticSession(worker)

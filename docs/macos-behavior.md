@@ -127,6 +127,10 @@ Some apps, such as Arc, accept a focus request and still stay behind. The Rust a
 
 ## Swift build tools
 
+On macOS 15, [CI reached the 15-minute job limit](https://github.com/elzoona/azulejos/actions/runs/51704637558) while macOS 26 and 27 passed. Cancelling a local `Session.advance` at `e3db7ef` reproduced a spin lasting over 90 seconds. Cancellation ends the async stream in `ManualTime.idle()`, which returns zero. Treating zero as a deadline moved the test clock backwards and kept the main actor busy forever. The [regression](../Tests/AzulejosCoreTests/EnrollmentTests.swift) cancels a pending advance and checks that the clock stays put and releases its waiter. Polling helpers also stop on cancellation.
+
+In an [earlier macOS 15 run](https://github.com/elzoona/azulejos/actions/runs/51704192250), two tests exceeded one minute and many finished together after 60–69 seconds. Time spent waiting for the main actor counts toward that limit. CPU contention from the randomized sessions is a suspected cause of the delay. The host tests now share a five-minute limit, below the job timeout, with all seeds retained.
+
 A clean `scripts/test` run at `16723a3` produced the Azulejos executable before running tests. The [test target](../Package.swift) depends on both Swift targets, so [the check script](../scripts/check) uses that build once. Recheck this if the test dependencies change. Bundling and signing still require `scripts/build-preview`.
 
 ## Threads
