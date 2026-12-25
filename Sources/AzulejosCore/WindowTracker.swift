@@ -20,12 +20,14 @@ public struct WindowSample: Codable, Equatable, Sendable {
   var pendingSource: CGRect?
 
   /// AX can round or constrain a requested size. The old tile and the
-  /// original are the two positions that cannot establish delivery.
-  func stillWaiting(at current: CGRect) -> Bool {
-    guard let target = pendingTarget else { return awaitingWrite == true && current == frame }
+  /// original, as close as a restore gets to it, cannot establish delivery.
+  func stillWaiting(at current: CGRect, on displays: [Display]) -> Bool {
+    guard pendingTarget != nil || awaitingWrite == true else { return false }
+    let isRestored = Moves.isRestored(current, to: frame, on: displays)
+    guard let target = pendingTarget else { return isRestored }
     if current == target { return false }
     guard let source = pendingSource else { return true }
-    return current == source || current == frame
+    return current == source || isRestored
   }
 
   func rebound(to id: UInt32) -> Self {
@@ -184,6 +186,9 @@ public struct WindowTracker: Sendable {
   /// New windows found exactly on a managed one, and when. During a tab change an app can list both
   /// tabs for a moment, so these wait one interval to see whether the managed one leaves.
   private var arrivals: [ProcessIdentity: [UInt32: Duration]] = [:]
+  /// The slot that had focus in each app at its latest complete read that named one, or was raised
+  /// since. The slot can be gone.
+  private var focus: [ProcessIdentity: Int] = [:]
   private let tolerance: CGFloat
   private let settleCycles = 3
   /// Misses closer together than this count once, so frequent reads cannot shorten the settle period.
@@ -211,6 +216,14 @@ public struct WindowTracker: Sendable {
     slots.contains { $0.process == process && $0.isClosing }
   }
 
+  /// The window of an app that had focus last, also if only a discarded pass saw that.
+  func focused(of process: ProcessIdentity) -> Int? {
+    slots.first { $0.id == focus[process] && $0.process == process }?.id
+  }
+
+  /// One of ours raised it.
+  mutating func focus(on slot: Int, of process: ProcessIdentity) { focus[process] = slot }
+
   /// A confirmed write changed a window's frame. The next tab of that window appears there.
   mutating func moved(_ window: UInt32, of process: ProcessIdentity, to frame: CGRect) {
     for index in slots.indices
@@ -223,6 +236,7 @@ public struct WindowTracker: Sendable {
   mutating func forget(_ process: ProcessIdentity) {
     slots.removeAll { $0.process == process }
     arrivals[process] = nil
+    focus[process] = nil
   }
 
   /// Resume unresolved identities only when a fresh complete read can reconcile them.
@@ -250,6 +264,7 @@ public struct WindowTracker: Sendable {
     slots = (stale.slots + retired).sorted { $0.id < $1.id }
     nextID = stale.nextID
     arrivals = stale.arrivals
+    focus = stale.focus
     restartSettling(at: now)
   }
 
@@ -269,6 +284,7 @@ public struct WindowTracker: Sendable {
       guard seen.insert(process).inserted else { throw ObservationError.duplicateProcess }
       if case .terminated = evidence {
         next.arrivals[process] = nil
+        next.focus[process] = nil
         changes += next.slots.filter { $0.process == process }.map { .removed(slot: $0.id) }
         next.slots.removeAll { $0.process == process }
         continue
@@ -296,6 +312,11 @@ public struct WindowTracker: Sendable {
       changes += next.reconcile(
         process, windows, excluded: excluded, existing: existing, spaces: spaces,
         focused: allowsTabs ? focused : nil, surfaces: surfaces, during: read)
+      if let focused,
+        let slot = next.slots.first(where: { $0.process == process && $0.binding?.id == focused })
+      {
+        next.focus[process] = slot.id
+      }
     }
     next.revision = cycle
     self = next

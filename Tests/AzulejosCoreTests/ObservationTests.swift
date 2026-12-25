@@ -175,7 +175,9 @@ func sleepSuspendsPassesUntilAFreshReadAfterWake() async throws {
   session.send(.sleep)
   #expect(!session.time.armed)
   session.send(.changed)
+  // Too old by then, unlike the choice of a setting.
   session.keys.action?(.nextLayout)
+  session.manager.layout = .rows
   let reads = session.desktop.reads
   session.time.advance(by: .seconds(3600))
   #expect(session.desktop.reads == reads)

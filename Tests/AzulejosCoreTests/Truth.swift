@@ -19,20 +19,8 @@ enum Invariant: String {
 /// `everyKnownBugIsStillThere` fails once that no longer happens. Remove the case then. The compiler
 /// names every place that made an exception for it.
 enum KnownBug: String, CaseIterable, Sendable {
-  case shortDelivery =
-    "B20 A window restored one point short counts as a delivered write, which arrives later"
   case unmarkedReturn =
     "B21 A write of a restore or an undo is not marked, so the original goes before it arrives"
-  case separateAfterTakeover =
-    "B22 After a restart a window counts as the next tab of one that it was open beside"
-  case lostSubject =
-    "B23 A command turns to another window when the one it was about is unavailable"
-  case unknownSubject =
-    "B24 A command that no pass could carry out yet turns to another window when focus moves"
-  case expired = "B25 A command is carried out long after it was given"
-  case follower = "B26 A command acts on another window when the one that led to it was given up"
-  case forgottenFocus =
-    "B27 The focus that a discarded pass saw is forgotten when the app stops answering after it"
 }
 
 /// What happens to one native write or one save. All of them are things that macOS, an app or the
@@ -112,8 +100,6 @@ struct Truth {
   var shortened: [Key: CGRect] = [:]
   /// Every original that was ever saved.
   var saved: [Key: CGRect] = [:]
-  /// Entries that this session took over from the one before.
-  var takenOver: Set<Key> = []
   /// The record that was judged last.
   var judged = RecoveryRecord()
 
@@ -128,26 +114,16 @@ struct Truth {
     /// That earlier command.
     var leader: UInt64?
     var display: Display?
-    /// The app under test took it for one about another window, see `KnownBug.forgottenFocus`.
-    var isMistaken = false
     /// A pass got to the app while this window had the keyboard. Before that nobody could know, because
     /// focus is read by passes and not by shortcuts.
     var isSeen = false
-    /// A pass carried it out about this window, but was discarded.
-    var isRepeated = false
-    /// The bug that made it turn to another window. It is about that one from then on.
-    var strayed: KnownBug?
-    /// The first pass in which it had to wait.
-    var waitingSince: Duration?
   }
   /// Commands in the queue, by their number there.
   var presses: [UInt64: Press] = [:]
-  /// Commands that were given up while they waited.
+  /// Commands that never got to their window.
   var givenUp: Set<UInt64> = []
   /// The window that had focus at the latest complete read of its app, or was raised since.
   var focus: [ProcessIdentity: UInt32] = [:]
-  /// The same as of the latest pass that counts.
-  var settledFocus: [ProcessIdentity: UInt32] = [:]
   /// The window that has the keyboard as a pass starts.
   var front: Key?
   /// A test changed the record from outside, so it says nothing about the app.
@@ -180,7 +156,7 @@ extension World {
 
   /// As close to the home as macOS lets a window get. See "Moving and resizing" in
   /// docs/macos-behavior.md. A window too tall for its display is home at the height that fits.
-  private func isHome(_ frame: CGRect, _ home: CGRect) -> Bool {
+  func isHome(_ frame: CGRect, _ home: CGRect) -> Bool {
     guard frame.origin == home.origin, frame.width == home.width else { return false }
     if (0...1).contains(home.height - frame.height) { return true }
     guard let area = displays.area(holding: home) else { return false }
@@ -282,9 +258,8 @@ extension World {
       return violate(.original, "Window \(key.window) from \(window.home) has \(original) saved")
     }
     let separate = donors.filter { truth.separate.contains([$0, key]) }
-    if let donor = separate.first, separate.count == donors.count {
-      let bug: KnownBug? = truth.takenOver.contains(donor) ? .separateAfterTakeover : nil
-      violate(.original, detail, known: bug)
+    if separate.count == donors.count {
+      violate(.original, detail)
     } else if let appeared = truth.appeared[key],
       !donors.contains(where: { donor in
         [truth.seen[donor], truth.placed[donor]].contains { place in
@@ -317,9 +292,7 @@ extension World {
       }
       if isClear {
         violate(
-          .original, "App \(process.pid) is set aside, although \(others) are no tabs of \(gone)",
-          known: gone.contains { truth.takenOver.contains(Key(process: process, window: $0.id)) }
-            ? .separateAfterTakeover : nil)
+          .original, "App \(process.pid) is set aside, although \(others) are no tabs of \(gone)")
       }
     }
   }
@@ -355,11 +328,7 @@ extension World {
     // "A manual move or a partial AX update before delivery can look like completion, so a later write
     // could still arrive after recovery clears", docs/architecture.md#move-batches.
     if write.index > 1, !write.isReturn { return truth.limits.append("partial") }
-    let frame = late.before ?? window.frame
-    let isShort = frame != window.home && isHome(frame, window.home)
-    violate(
-      .recovery, detail,
-      known: write.isReturn ? .unmarkedReturn : isShort ? .shortDelivery : nil)
+    violate(.recovery, detail, known: write.isReturn ? .unmarkedReturn : nil)
   }
 
   /// Whoever changes a window beside us leaves it at a frame that we did not cause.
@@ -622,7 +591,7 @@ extension Command {
   /// `CommandQueue.discardWindowCommands`.
   fileprivate var isAboutNow: Bool {
     switch self {
-    case .defaultLayout, .displayLayout, .gap, .widerGap, .narrowerGap, .stop: false
+    case .defaultLayout, .displayLayout, .gap, .widerGap, .narrowerGap, .mainApp, .stop: false
     default: true
     }
   }
@@ -638,7 +607,7 @@ extension Command {
 extension World {
   /// The user presses a shortcut now. Any time can pass before a pass gets to it.
   func press(_ command: Command) {
-    guard queue.add(command), let id = queue.entries.last?.id else { return }
+    guard queue.add(command, at: now), let id = queue.entries.last?.id else { return }
     var press = Truth.Press(command: command, at: now)
     press.leader = truth.presses.keys.filter { entry in
       truth.presses[entry]?.command.changesFocus == true
@@ -684,25 +653,13 @@ extension World {
         engine.tracker.slots.first { $0.id == slot }
       }
       let subject = slot.map { Key(process: $0.process, window: $0.lastSeen.id) }
-      if let subject, let meant = press.window, subject.process == meant.process, subject != meant,
-        !report.read.contains(meant.process), truth.focus[meant.process] == meant.window,
-        truth.settledFocus[meant.process] != meant.window
-      {
-        press.isMistaken = true
-      }
       if outcome == .done {
         if now - press.at > CommandQueue.patience {
-          violate(
-            .command, "\(press.command.word) is carried out after \(now - press.at)",
-            known: .expired)
+          violate(.command, "\(press.command.word) is carried out after \(now - press.at)")
         }
         if let leader = press.leader, truth.givenUp.contains(leader), press.window == nil {
           violate(
-            .command, "\(press.command.word) is carried out without the command before it",
-            known: .follower)
-        }
-        if let subject, let meant = press.window, !isSame(subject, meant, press.home) {
-          press.strayed = judge(press, id, meant, subject, report)
+            .command, "\(press.command.word) is carried out without the command before it")
         }
         if case .focusWindow(_, let process, let window) = press.command, let last = raised.last,
           report.outcomes.keys.max() == id
@@ -712,10 +669,12 @@ extension World {
           }
         }
       }
-      if outcome == .waiting { press.waitingSince = press.waitingSince ?? now }
-      if outcome == .done, let subject, let meant = press.window, isSame(subject, meant, press.home)
+      if outcome == .done || outcome == .waiting, let subject, let meant = press.window,
+        !isSame(subject, meant, press.home), !isAboutDisplay(press, id, report)
       {
-        press.isRepeated = true
+        judge(press, id, meant, subject, report)
+        // Where nothing could tell, it has to stay with this one from now on.
+        (press.window, press.home) = (subject, apps[subject.process]?.windows[subject.window]?.home)
       }
       if press.window == nil, let subject { (press.window, press.isSeen) = (subject, true) }
       truth.presses[id] = press
@@ -726,15 +685,15 @@ extension World {
   /// never given up. Runs after the queue has seen the report.
   func judgeQueue(_ report: Automatic.Report) {
     for (entry, press) in truth.presses where report.outcomes[entry] == .waiting {
-      if let since = press.waitingSince, now - since >= CommandQueue.patience,
+      if now - press.at >= CommandQueue.patience,
         queue.entries.contains(where: { $0.id == entry })
       {
-        violate(.command, "\(press.command.word) still waits after \(now - since)")
+        violate(.command, "\(press.command.word) still waits after \(now - press.at)")
       }
     }
     for (entry, press) in truth.presses where !queue.entries.contains(where: { $0.id == entry }) {
       let outcome = report.outcomes[entry]
-      if outcome == nil || outcome == .waiting { truth.givenUp.insert(entry) }
+      if outcome?.losesFollowers ?? true { truth.givenUp.insert(entry) }
       if !press.command.isAboutNow, press.command != .stop, outcome != .done {
         violate(.command, "\(press.command.word) is dropped")
       }
@@ -742,52 +701,42 @@ extension World {
     }
   }
 
-  private func limited(_ limit: String) -> KnownBug? {
-    truth.limits.append(limit)
-    return nil
+  /// A layout is chosen for a display, whichever window there has focus.
+  private func isAboutDisplay(
+    _ press: Truth.Press, _ id: UInt64, _ report: Automatic.Report
+  ) -> Bool {
+    guard case .displayLayout(let key, _) = report.resolved[id] else { return false }
+    return key == press.display?.key
   }
 
-  /// Returns the bug that explains it.
   private func judge(
     _ press: Truth.Press, _ id: UInt64, _ meant: Key, _ subject: Key, _ report: Automatic.Report
-  ) -> KnownBug? {
-    // A layout is chosen for a display, whichever window there has focus.
-    if case .displayLayout(let key, _) = report.resolved[id], key == press.display?.key {
-      return nil
-    }
+  ) {
     // "Just after a focus change Accessibility can still name the window before", so for a second the
     // one that was raised counts. See docs/macos-behavior.md#focus.
     if let raisedBefore, now - raisedBefore.at < Automatic.focusDelay,
       heldAt.map({ $0 < raisedBefore.at }) ?? true, raisedBefore.window == subject.window
     {
-      return limited("raised")
+      return truth.limits.append("raised")
     }
     // An app that was asked to raise this window has yet to get to it. See docs/macos-behavior.md#focus.
-    if truth.raising.contains(subject) { return limited("raising") }
+    if truth.raising.contains(subject) { return truth.limits.append("raising") }
     // The host reads the app in front for every command, see `ObservationSchedule.begin`. A test that
     // does not has nothing to compare.
-    guard readsFront else { return nil }
+    guard readsFront else { return }
     // While an app does not answer, its last focused window counts. Nothing newer is known. See
     // docs/architecture.md#commands.
     if subject.process == meant.process, !report.read.contains(meant.process),
       truth.focus[meant.process] != meant.window
     {
-      return limited("focus")
+      return truth.limits.append("focus")
     }
     let remembered = queue.entries.first { $0.id == id }?.subject
     let isLost = remembered != nil && remembered != report.subjects[id]
     // Nor can the next tab of a window be told from any other window of the app, if nobody saw it.
     let isUnknown = subject.process == meant.process && truth.appeared[meant] == nil
-    if !isLost, !press.isSeen || isUnknown { return limited("unseen") }
-    var bug = press.isMistaken ? .forgottenFocus : press.strayed
-    if bug == nil, let remembered {
-      let isPresent = engine.tracker.slots.contains { $0.id == remembered && $0.binding != nil }
-      if isLost, !isPresent { bug = .lostSubject }
-    }
-    if bug == nil, !isLost, press.at < now, !press.isRepeated { bug = .unknownSubject }
+    if !isLost, !press.isSeen || isUnknown { return truth.limits.append("unseen") }
     violate(
-      .command, "\(press.command.word) is about \(subject.window) and not \(meant.window)",
-      known: bug)
-    return bug
+      .command, "\(press.command.word) is about \(subject.window) and not \(meant.window)")
   }
 }

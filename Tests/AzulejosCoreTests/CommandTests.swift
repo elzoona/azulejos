@@ -386,24 +386,169 @@ func aCommandIsCarriedOutOnceHoweverOftenPassesAreDiscarded(_ point: Int) throws
   world.apps[one]?.hangs = true
   for _ in 0..<12 {
     try world.pass(
-      commands: world.queue.entries.isEmpty && world.expired.isEmpty ? [.focus(.left)] : [])
+      commands: world.queue.entries.isEmpty && world.givenUp.isEmpty ? [.focus(.left)] : [])
   }
-  #expect(world.expired == [.focus(.left)])
+  #expect(world.givenUp == [.focus(.left)])
   world.apps[one]?.hangs = false
   try world.pass()
   #expect(world.raised.isEmpty)
 }
 
+/// A held key goes past the last window. The next shortcut is about that one, as the user sees it.
+@Test func aCommandBehindOneThatHadNothingToDoIsCarriedOut() throws {
+  let world = try desk()
+  try world.pass(commands: [.focus(.up), .float])
+  #expect(world.queue.entries.isEmpty)
+  #expect(world.engine.arrangement.floats.keys.sorted() == [try slot(11, world)])
+}
+
+/// It was meant for the window that the other would have led to.
+@Test func aCommandBehindOneThatWasGivenUpIsDropped() throws {
+  let world = try desk()
+  world.apps[one]?.hangs = true
+  try focus(21, world)
+  try world.pass(commands: [.focus(.left)])
+  world.now += .seconds(5)
+  world.apps[one]?.hangs = false
+  try world.pass(commands: [.float, .widerGap, .sendNext])
+  #expect(world.givenUp == [.focus(.left), .float, .sendNext])
+  #expect(world.gap == 2, "A choice of a setting is never dropped")
+  #expect(world.raised.isEmpty && world.engine.arrangement.floats.isEmpty)
+}
+
+/// The same if the pass that gives up started before the user pressed the second shortcut.
+@Test func aCommandGivenWhileThePassGivesUpTheOneBeforeIsDropped() {
+  var queue = CommandQueue()
+  queue.add(.focus(.left), at: .zero)
+  queue.add(.float, at: .seconds(6))
+  queue.add(.widerGap, at: .seconds(6))
+  var report = Automatic.Report()
+  report.outcomes[1] = .givenUp
+  #expect(queue.settle(report, isDiscarded: false) == [.focus(.left), .float])
+  #expect(queue.entries.map(\.command) == [.widerGap])
+}
+
+/// The window is minimized before a discarded pass is repeated. Its display still gets the layout, but
+/// a command about the window turns to no other one.
+@Test func aMinimizedWindowLosesItsCommandsButNotTheLayoutOfItsDisplay() throws {
+  for command in [.nextLayout, .float] as [Command] {
+    let world = try desk()
+    #expect(throws: Superseded.self) { try world.pass(commands: [command], isDiscarded: true) }
+    world.apps[one]?.windows[11]?.exclusion = .minimized
+    try focus(22, world)
+    #expect(world.queue.entries.isEmpty)
+    #expect(world.settings.layouts == (command == .float ? [:] : ["1": .rows]))
+    #expect(world.engine.arrangement.floats.isEmpty)
+  }
+}
+
+/// Its app does not answer any more, so nothing but the display says that the window is out of sight.
+@Test func aCommandIsNotCarriedOutOnADesktopThatIsNotShown() throws {
+  let world = World()
+  world.displays = [
+    Display(
+      id: 1, area: CGRect(x: 0, y: 0, width: 1200, height: 800), space: 10, desktops: [10, 11])
+  ]
+  for id in [11, 12] as [UInt32] {
+    world.open(id, in: one, at: CGRect(x: CGFloat(id), y: 40, width: 300, height: 200))
+  }
+  try world.settle()
+  try focus(11, world)
+  #expect(throws: Superseded.self) { try world.pass(commands: [.float], isDiscarded: true) }
+  world.apps[one]?.hangs = true
+  world.show(11)
+  try world.pass()
+  #expect(world.queue.entries.isEmpty && world.engine.arrangement.floats.isEmpty)
+}
+
+/// The window that the menu names does not depend on the one that had focus.
+@Test func aWindowChosenInTheMenuIsRaisedAlsoIfTheOneBeforeIsGone() throws {
+  let world = try desk()
+  let chosen = Command.focusWindow(slot: try slot(21, world), process: two, window: 21)
+  world.beforeMove = { [unowned world] _, _ in world.lease.revoke() }
+  #expect(throws: Superseded.self) { try world.pass(commands: [.widerGap, chosen]) }
+  world.beforeMove = nil
+  world.lease = PassLease()
+  #expect(world.queue.entries.count == 2, "It was not raised yet")
+  world.close(11, in: one)
+  try world.pass()
+  #expect(world.raised == [21])
+}
+
+/// An app that has never answered has no known window, but the window server shows which one is in
+/// front.
+@Test(arguments: [false, true])
+func aWaitingCommandDoesNotFollowTheFocusWithinASilentApp(moves: Bool) throws {
+  let world = try desk()
+  let post = app(3)
+  for id in [31, 32] as [UInt32] {
+    world.open(id, in: post, at: CGRect(x: CGFloat(id), y: 40, width: 300, height: 200))
+  }
+  world.focus(31, in: post)
+  world.apps[post]?.hangs = true
+  world.now += .seconds(2)
+  try world.pass(commands: [.float])
+  #expect(world.queue.entries.count == 1)
+  if moves { world.focus(32, in: post) }
+  world.apps[post]?.hangs = false
+  try world.pass()
+  #expect(world.queue.entries.isEmpty)
+  #expect(
+    world.engine.arrangement.floats.keys.sorted() == (moves ? [] : [try slot(31, world)]))
+}
+
+// MARK: The focus of an app that does not answer
+
+@Test func theFocusThatOnlyADiscardedPassSawCounts() throws {
+  let world = try desk()
+  world.apps[one]?.focused = 12
+  #expect(throws: Superseded.self) { try world.pass(isDiscarded: true) }
+  world.apps[one]?.hangs = true
+  try world.pass(commands: [.float])
+  #expect(world.engine.arrangement.floats.keys.sorted() == [try slot(12, world)])
+}
+
+/// It changed while another app was in front, for example because a window opened there.
+@Test func theFocusThatAnAppHadInTheBackgroundCounts() throws {
+  let world = try desk()
+  try focus(21, world)
+  world.apps[one]?.focused = 12
+  try world.pass()
+  world.frontmost = one
+  world.apps[one]?.hangs = true
+  world.now += .seconds(2)
+  try world.pass(commands: [.float])
+  #expect(world.engine.arrangement.floats.keys.sorted() == [try slot(12, world)])
+}
+
+/// A new tab keeps the slot. A window that closed has none, and then the one before counts.
+@Test func theFocusFollowsATabAndEndsWithItsWindow() throws {
+  let world = try desk()
+  try focus(12, world)
+  let old = try #require(world.window(12))
+  world.open(72, in: one, at: old.frame, home: old.home)
+  world.close(12, in: one)
+  world.apps[one]?.focused = 72
+  #expect(throws: Superseded.self) { try world.pass(isDiscarded: true) }
+  #expect(world.engine.tracker.focused(of: one) == (try slot(72, world)))
+  world.close(72, in: one)
+  for _ in 0..<5 { try world.pass() }
+  #expect(world.engine.tracker.focused(of: one) == nil)
+  world.apps[one]?.hangs = true
+  try world.pass(commands: [.float])
+  #expect(world.engine.arrangement.floats.keys.sorted() == [try slot(11, world)])
+}
+
 @Test func theQueueIsBounded() {
   var queue = CommandQueue()
-  for _ in 0..<100 { queue.add(.focusNext) }
+  for _ in 0..<100 { queue.add(.focusNext, at: .zero) }
   #expect(queue.entries.count == CommandQueue.repeats)
-  for gap in 0..<100 { queue.add(.gap(CGFloat(gap))) }
+  for gap in 0..<100 { queue.add(.gap(CGFloat(gap)), at: .zero) }
   #expect(queue.entries.count == CommandQueue.repeats + 1)
   #expect(queue.entries.last?.command == .gap(99))
-  for index in 0..<100 { queue.add(index % 2 == 0 ? .larger : .smaller) }
+  for index in 0..<100 { queue.add(index % 2 == 0 ? .larger : .smaller, at: .zero) }
   #expect(queue.entries.count == CommandQueue.limit)
-  #expect(queue.add(.balance) == false)
+  #expect(queue.add(.balance, at: .zero) == false)
   #expect(Set(queue.entries.map(\.id)).count == CommandQueue.limit)
 }
 

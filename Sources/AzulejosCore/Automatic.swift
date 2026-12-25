@@ -104,6 +104,8 @@ public struct Automatic: Sendable {
     public var focusFailure: (any Error)?
     /// What became of each command. One that is missing was not reached.
     public var outcomes: [UInt64: CommandQueue.Outcome] = [:]
+    /// The app that had the keyboard, and the window in front of all others.
+    var front: (app: ProcessIdentity?, window: UInt32?)
     /// The window each command was about.
     public var subjects: [UInt64: Int] = [:]
     /// What commands for the display with focus came to, with that display named.
@@ -427,6 +429,7 @@ extension Automatic {
     _ time: @escaping () -> Duration, _ report: inout Report, _ open: @escaping Open
   ) throws {
     guard !request.displays.isEmpty else { throw MoveError.invalid }
+    report.front = (request.frontmost, Self.front(of: request.stack)?.id)
     try lease.check()
     var pass = Pass(
       request: request, open: open, journal: journal, lease: lease, time: time,
@@ -720,14 +723,15 @@ extension Automatic {
       .union(spaces.filter { !$0.value.isShown }.keys)
   }
 
+  /// Some apps keep tiny helper windows.
+  private static func front(of stack: [WindowSample]) -> WindowSample? {
+    stack.first { min($0.frame.width, $0.frame.height) >= 100 }
+  }
+
   /// The display of the window that is in front of all but these. It can belong to an app that is
   /// not managed. A tile counts for the display it is on, also if it reaches beyond that.
   private func focusedDisplay(in stack: [WindowSample], behind new: [UInt32]) -> UInt32? {
-    // Some apps keep tiny helper windows.
-    let front = stack.first { window in
-      !new.contains(window.id) && min(window.frame.width, window.frame.height) >= 100
-    }
-    guard let front else { return nil }
+    guard let front = Self.front(of: stack.filter { !new.contains($0.id) }) else { return nil }
     if let slot = tracker.slots.first(where: { $0.binding?.id == front.id }),
       let display = arrangement.shownDisplay(of: slot.id)
     {
@@ -753,7 +757,7 @@ extension Automatic {
     // One on a desktop is a window of its own. A tab in the background is on none.
     let open = Set(listed.keys).union(excluded.keys).union(spaces.keys)
     func frame(_ id: UInt32) -> CGRect? { listed[id] ?? surfaces?[id]?.frame }
-    let candidates = open.subtracting(saved.map(\.id))
+    let unsaved = open.subtracting(saved.map(\.id))
     var result = saved
     var claimed = Set<UInt32>()
     // Resolve the whole batch before transferring any original. Matching a size
@@ -761,6 +765,7 @@ extension Automatic {
     for entry in saved {
       if let frame = frame(entry.id) { places[entry.id]?.frames = [frame] }
       guard !open.contains(entry.id), let last = places[entry.id] else { continue }
+      let candidates = unsaved.filter { !isSeparate($0, from: entry.id, of: process) }
       let matches = candidates.filter { id in
         guard let current = frame(id) else { return false }
         return last.frames.contains { tracker.matches($0, current) }
@@ -799,6 +804,13 @@ extension Automatic {
     return (result, true)
   }
 
+  /// Whether an earlier read of this session showed both to be windows of their own, see `look`.
+  private func isSeparate(
+    _ window: UInt32, from other: UInt32, of process: ProcessIdentity
+  ) -> Bool {
+    beside[process]?.apart[window]?[other] != nil
+  }
+
   /// Note which windows are open beside each other. A tab that is left behind when another one is
   /// dragged out gets on a desktop in the same moment in which that one leaves. So only the first read
   /// with both on a desktop can tell, and only if the other one is where it was.
@@ -812,7 +824,11 @@ extension Automatic {
     var next = Beside()
     let known = Set(slots.map(\.lastSeen.id)).union(saved.map(\.id))
     for (id, surface) in surfaces {
-      guard let space = spaces[id] else { continue }
+      guard let space = spaces[id] else {
+        // Accessibility lists no tab in the background, so one that is minimized is a window.
+        if excluded[id] != nil { next.open[id] = surface.frame }
+        continue
+      }
       let isTab =
         if space.isShown {
           !surface.isOnScreen && excluded[id] == nil && !windows.contains { $0.id == id }
@@ -838,9 +854,10 @@ extension Automatic {
       return places.isEmpty || places.contains { tracker.matches($0, frame) }
     }
     for (id, frame) in next.open {
-      // One that closed does not turn a window that stayed where it was into its tab.
-      var others = (last.apart[id] ?? [:]).filter {
-        next.open[$0.key] != nil || tracker.matches($0.value, frame)
+      // One that closed does not turn a window into its tab, unless that has come to its place since.
+      var others = (last.apart[id] ?? [:]).filter { other, place in
+        next.open[other] != nil || tracker.matches(place, frame)
+          || !places(other).contains { tracker.matches($0, frame) }
       }
       for (other, place) in next.open where other != id {
         if others[other] != nil || last.open[other] == nil && last.open[id] != nil
@@ -911,7 +928,7 @@ extension Automatic {
         guard
           let frame = after.first(where: { $0.id == id })?.lastSeen.frame,
           let original = saved.first(where: { entry in
-            guard look?.apart[window]?[entry.id] == nil else { return false }
+            guard !isSeparate(window, from: entry.id, of: process) else { return false }
             return tiles[entry.id].map { tracker.matches($0, frame) } ?? false
           })
         else { continue }
@@ -952,7 +969,7 @@ extension Automatic {
       let now = pass.time()
       let due = (plan + arrangement.strays(tracker.slots)).filter { item in
         !pass.request.resting.contains(item.process) && report.failures[item.process] == nil
-          && !pass.record.waiting(for: item.process, window: item.window)
+          && !pass.record.waiting(for: item.process, window: item.window, on: displays)
           && answers.wants(item.target, for: item.slot, at: item.window.frame, now: now)
       }
       guard !due.isEmpty, rounds < max(3, plan.count + 1) else { return }
@@ -1078,6 +1095,7 @@ extension Automatic {
     }
     report.focused = process
     raised = (slot, pass.time())
+    tracker.focus(on: slot, of: process)
   }
 
   /// The window that commands are about. While shortcuts are pressed quickly it is the one raised
@@ -1085,7 +1103,7 @@ extension Automatic {
   /// its last focused window counts.
   func current(_ pass: Pass) -> Int? {
     if let wanted = pass.wanted { return wanted }
-    if let raised, pass.time() - raised.at < Self.focusDelay,
+    if let raised, isPresent(raised.slot), pass.time() - raised.at < Self.focusDelay,
       pass.request.heldAt.map({ $0 < raised.at }) ?? true
     {
       return raised.slot
@@ -1094,8 +1112,11 @@ extension Automatic {
     guard let frontmost = pass.request.frontmost, pass.connections[frontmost] == nil else {
       return nil
     }
-    return arrangement.recency.first { slot in
-      tracker.slots.contains { $0.id == slot && $0.process == frontmost }
-    }
+    let last =
+      tracker.focused(of: frontmost)
+      ?? arrangement.recency.first { slot in
+        tracker.slots.contains { $0.id == slot && $0.process == frontmost }
+      }
+    return last.flatMap { isPresent($0) ? $0 : nil }
   }
 }

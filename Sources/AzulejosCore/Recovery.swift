@@ -35,8 +35,11 @@ public struct RecoveryRecord: Equatable, Sendable {
     }
   }
 
-  func waiting(for process: ProcessIdentity, window: WindowSample) -> Bool {
-    self[process].first { $0.id == window.id }?.stillWaiting(at: window.frame) == true
+  func waiting(
+    for process: ProcessIdentity, window: WindowSample, on displays: [Display]
+  ) -> Bool {
+    self[process].first { $0.id == window.id }?.stillWaiting(at: window.frame, on: displays)
+      == true
   }
 
   public var isValid: Bool {
@@ -296,7 +299,7 @@ public enum Moves {
   ) throws {
     if let reason = try backend.exclusion(window.id) { throw MoveError.excluded(reason) }
     let current = try backend.frame(window.id)
-    let uncertain = window.stillWaiting(at: current)
+    let uncertain = window.stillWaiting(at: current, on: displays)
     guard current != window.frame else {
       if uncertain { throw MoveError.awaitingWrite }
       return
@@ -312,6 +315,12 @@ public enum Moves {
     guard isBack(frame, window.frame) else {
       throw MoveError.misplaced(wanted: window.frame, got: frame, area: area, steps: backend.steps)
     }
+  }
+
+  /// Whether a restore would leave a window there, see `isBack` and `isTallest`.
+  static func isRestored(_ frame: CGRect, to original: CGRect, on displays: [Display]) -> Bool {
+    isBack(frame, original)
+      || displays.area(holding: original).map { isTallest(frame, original, $0) } == true
   }
 
   /// Everything but the height is back, and no more height is to be had.

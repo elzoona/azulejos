@@ -87,7 +87,12 @@ extension World {
       "An entry is left: \(label)")
     for (process, app) in apps {
       for (id, window) in app.windows {
-        #expect(window.frame == window.home, "Window \(id) is not back: \(label)")
+        // `judge` makes a frame that is one point short the home once the entry goes. While a write can
+        // still arrive the entry stays, although macOS gives no more height back.
+        let isPending = record[process].contains { $0.id == id }
+        #expect(
+          window.frame == window.home || isPending && isHome(window.frame, window.home),
+          "Window \(id) is not back: \(label)")
         // Not a point more is lost each time.
         if let home = truth.shortened[Key(process: process, window: id)] {
           #expect(home.height - window.frame.height <= 1, "Window \(id): \(label)")
@@ -405,22 +410,11 @@ extension KnownBug {
       return isFound
     }
     switch self {
-    case .shortDelivery, .unmarkedReturn:
+    case .unmarkedReturn:
       for aftermath in [.goOn, .stop] as [Aftermath] {
         for work in Work.allCases where !isFound {
           try interruptEverywhere(work, aftermath, inOrder: false, until: look)
         }
-      }
-    case .separateAfterTakeover:
-      for changes in sequences(of: Neighbor.allCases, upTo: 3) {
-        if look(try changing(changes, passes: true)) { break }
-      }
-    case .lostSubject, .unknownSubject, .expired, .follower, .forgottenFocus:
-      for events in sequences(of: Meanwhile.allCases, upTo: 3) {
-        for before in Before.allCases where !isFound {
-          _ = look(try pressing(.sendNext, before, events))
-        }
-        if isFound { break }
       }
     }
     return isFound

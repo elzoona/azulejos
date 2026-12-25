@@ -75,3 +75,33 @@ private let homeFrame = CGRect(x: 80, y: 90, width: 500, height: 400)
   #expect(Accessibility.writeExclusion(1, observed: located, current: located) { nil } == nil)
   #expect(Accessibility.writeExclusion(1, observed: located, current: located) { .modal } == .modal)
 }
+
+/// macOS keeps the last point of a window that fills its display. That is no sign that the write which
+/// timed out before has arrived.
+@Test func aRestoreThatEndsOnePointShortKeepsTheOriginalWhileAWriteIsOutstanding() throws {
+  let world = World()
+  world.clipsResizes = true
+  let home = CGRect(x: 60, y: 0, width: 500, height: 800)
+  world.open(1, in: app(1), at: home)
+  world.open(2, in: app(2), at: CGRect(x: 90, y: 50, width: 400, height: 300))
+  world.apps[app(1)]?.queuesMoves = true
+  world.apps[app(1)]?.answersInOrder = false
+  try world.settle()
+
+  world.gap = 20
+  world.beforeMove = { [unowned world] _, id in
+    if id == 1 { world.interruptions = [world.point + 1: .queued] }
+  }
+  try world.pass()
+  world.beforeMove = nil
+  world.interruptions = [:]
+  for _ in 0..<3 {
+    try world.stop()
+    #expect(world.frame(1)?.height == 799)
+    #expect(world.record[app(1)].first?.frame == home)
+  }
+  world.deliver()
+  #expect(world.frame(1)?.width != home.width, "The late write moves it away")
+  #expect(try world.stop().isEmpty)
+  #expect(world.frame(1)?.width == home.width && world.record.isEmpty)
+}
