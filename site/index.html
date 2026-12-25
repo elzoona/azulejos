@@ -20,7 +20,7 @@
       <div>
         <h1>Azulejos</h1>
         <p>A tiling window manager for macOS. It runs in the menu bar and rearranges windows as you open, close or move them.</p>
-        <nav aria-label="On this page"><a href="#displays">Displays</a> <a href="#splits">Splits</a> <a href="#apps">App rules</a> <a href="#keys">Shortcuts</a> <a href="#restore">Recovery</a></nav>
+        <nav aria-label="On this page"><a href="#project">Project</a> <a href="#displays">Displays</a> <a href="#splits">Splits</a> <a href="#apps">App rules</a> <a href="#keys">Shortcuts</a> <a href="#restore">Recovery</a></nav>
       </div>
       <fieldset>
         <legend>Try a window layout</legend>
@@ -33,21 +33,42 @@
       </fieldset>
     </section>
 
+    <section id="project">
+      <h2><small>01</small> Project and design</h2>
+      <div class="columns">
+        <div>
+          <h3>Why a window manager for Mac?</h3>
+          <p>Azulejos began as a fork of Spaceman for a desk with several monitors. Each display needed its own layout and a keyboard command to send windows between screens. With macOS as the only target, the project started over in Swift, using AppKit and SwiftUI for the menu bar and settings.</p>
+        </div>
+        <div>
+          <h3>What keeps a tile in place?</h3>
+          <p>Switching tabs in Ghostty can change the window ID that macOS reports. Azulejos gives each tile a place in the layout independent of that ID. When the <a href="https://github.com/elzoona/azulejos/blob/main/Sources/AzulejosCore/WindowTracker.swift">window tracker</a> can match the new tab to the old one, the tab takes its place and the surrounding windows stay put.</p>
+        </div>
+      </div>
+      <nav aria-label="Project files on GitHub">
+        <a href="https://github.com/elzoona/azulejos/blob/main/README.md#history">Project history ↗</a>
+        <a href="https://github.com/elzoona/azulejos/blob/main/docs/design.md">Design decisions ↗</a>
+        <a href="https://github.com/elzoona/azulejos/blob/main/docs/architecture.md">Architecture ↗</a>
+        <a href="https://github.com/elzoona/azulejos/blob/main/docs/macos-behavior.md">macOS behavior ↗</a>
+        <a href="https://github.com/elzoona/azulejos/blob/main/docs/roadmap.md">Roadmap ↗</a>
+      </nav>
+    </section>
+
     <section id="displays">
-      <h2><small>01</small> Displays and Spaces</h2>
+      <h2><small>02</small> Displays and Spaces</h2>
       <div class="columns">
         <p>Choose a layout for each display. For example, use Columns on a wide monitor and Rows on a vertical one. Opening a window on the wide monitor leaves the other display alone.</p>
         <p>Azulejos uses the Spaces you already have in macOS. Each Space remembers its own windows and their positions. Switch the wide monitor from Columns to Dwindle and all its Spaces use Dwindle.</p>
       </div>
-      <nav aria-label="Project documentation">
+      <nav aria-label="Display documentation">
         <a href="https://github.com/elzoona/azulejos/blob/main/README.md">User guide ↗</a>
-        <a href="https://github.com/elzoona/azulejos/blob/main/docs/design.md#layouts">Design decisions ↗</a>
+        <a href="https://github.com/elzoona/azulejos/blob/main/docs/design.md#layouts">Display layouts ↗</a>
         <a href="https://github.com/elzoona/azulejos/blob/main/docs/architecture.md#spaces">How Spaces work ↗</a>
       </nav>
     </section>
 
     <section id="splits">
-      <h2><small>02</small> How Dwindle splits a display</h2>
+      <h2><small>03</small> How Dwindle splits a display</h2>
       <p>Open four windows in sequence, keeping the newest one focused. Each new window splits the focused tile along its longer dimension. The solid blue rectangle marks the new window.</p>
       <div class="sequence">
         <figure>
@@ -68,7 +89,7 @@
 
     <section id="apps" class="pane">
       <div>
-        <h2><small>03</small> App rules</h2>
+        <h2><small>04</small> App rules</h2>
         <p>Open <b>Settings → Apps</b> from the menu bar. By default, the list shows exceptions. Use <b>Add App</b> to set a rule even when the app is closed.</p>
         <dl>
           <dt>Tile</dt><dd>Give each eligible window a place in the layout.</dd>
@@ -84,7 +105,7 @@
 
     <section id="keys" class="pane">
       <div>
-        <h2><small>04</small> Shortcuts</h2>
+        <h2><small>05</small> Shortcuts</h2>
         <p>Shortcuts are active while tiling is on. In <b>Settings → Shortcuts</b>, click a key combination and type its replacement. Clear disables a binding. Reset restores its default.</p>
         <dl class="keys">
           <dt>⌃⌥ ← → ↑ ↓</dt><dd>Move a tile</dd>
@@ -100,7 +121,7 @@
     </section>
 
     <section id="restore">
-      <h2><small>05</small> Restoring windows</h2>
+      <h2><small>06</small> Restoring windows</h2>
       <p>Azulejos uses macOS Accessibility to read and change window frames. Before the first move, it saves the original size and position. The <a href="https://github.com/elzoona/azulejos/blob/main/docs/architecture.md#recovery-and-limitations">recovery journal</a> keeps that first record through later layout changes, so you can still restore the window after an interruption.</p>
       <ol class="flow">
         <li>Save original frame</li>

@@ -51,7 +51,8 @@ h1 {
 
 nav { display: flex; gap: 0.8em 1.25em; flex-wrap: wrap; font: 0.9rem monospace; margin-right: 1rem; }
 .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem 5%; }
-#displays nav, .sequence + p { margin-top: 2rem; }
+h3 { margin: 0 0 0.6rem; font: bold 1.1rem/1.4 system-ui, sans-serif; }
+.columns + nav, .sequence + p { margin-top: 2rem; }
 
 fieldset {
   min-width: 0;
