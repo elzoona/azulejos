@@ -11,15 +11,16 @@
 <body>
   <header>
     <img src="tile.svg" width="38" height="38" alt="">
-    <span>macOS 15+</span>
-    <a href="https://github.com/elzoona/azulejos">GitHub ↗</a>
+    <a href="https://github.com/elzoona/azulejos" aria-label="Azulejos on GitHub">
+      <img src="github.svg" width="32" height="32" alt="">
+    </a>
   </header>
   <main>
     <section class="intro">
       <div>
         <h1>Azulejos</h1>
-        <p>A tiling window manager for macOS. Each display keeps a separate window arrangement for each Space.</p>
-        <nav aria-label="On this page"><a href="#splits">Splits</a> <a href="#apps">App rules</a> <a href="#keys">Shortcuts</a> <a href="#restore">Recovery</a></nav>
+        <p>A tiling window manager for macOS. It runs in the menu bar and rearranges windows as you open, close or move them.</p>
+        <nav aria-label="On this page"><a href="#displays">Displays</a> <a href="#splits">Splits</a> <a href="#apps">App rules</a> <a href="#keys">Shortcuts</a> <a href="#restore">Recovery</a></nav>
       </div>
       <fieldset>
         <legend>Try a window layout</legend>
@@ -32,8 +33,21 @@
       </fieldset>
     </section>
 
+    <section id="displays">
+      <h2><small>01</small> Displays and Spaces</h2>
+      <div class="columns">
+        <p>Choose a layout for each display. For example, use Columns on a wide monitor and Rows on a vertical one. Opening a window on the wide monitor leaves the other display alone.</p>
+        <p>Azulejos uses the Spaces you already have in macOS. Each Space remembers its own windows and their positions. Switch the wide monitor from Columns to Dwindle and all its Spaces use Dwindle.</p>
+      </div>
+      <nav aria-label="Project documentation">
+        <a href="https://github.com/elzoona/azulejos/blob/main/README.md">User guide ↗</a>
+        <a href="https://github.com/elzoona/azulejos/blob/main/docs/design.md#layouts">Design decisions ↗</a>
+        <a href="https://github.com/elzoona/azulejos/blob/main/docs/architecture.md#spaces">How Spaces work ↗</a>
+      </nav>
+    </section>
+
     <section id="splits">
-      <h2><small>01</small> How Dwindle splits a display</h2>
+      <h2><small>02</small> How Dwindle splits a display</h2>
       <p>Open four windows in sequence, keeping the newest one focused. Each new window splits the focused tile along its longer dimension. The solid blue rectangle marks the new window.</p>
       <div class="sequence">
         <figure>
@@ -49,11 +63,12 @@
           <figcaption>03 &nbsp; D opens beside C</figcaption>
         </figure>
       </div>
+      <p>Azulejos stores these splits in a <a href="https://github.com/elzoona/azulejos/blob/main/Sources/AzulejosCore/LayoutTree.swift">layout tree</a>. Close D and C fills the space they shared. A and B keep their sizes because they belong to other branches.</p>
     </section>
 
     <section id="apps" class="pane">
       <div>
-        <h2><small>02</small> App rules</h2>
+        <h2><small>03</small> App rules</h2>
         <p>Open <b>Settings → Apps</b> from the menu bar. By default, the list shows exceptions. Use <b>Add App</b> to set a rule even when the app is closed.</p>
         <dl>
           <dt>Tile</dt><dd>Give each eligible window a place in the layout.</dd>
@@ -69,7 +84,7 @@
 
     <section id="keys" class="pane">
       <div>
-        <h2><small>03</small> Shortcuts</h2>
+        <h2><small>04</small> Shortcuts</h2>
         <p>Shortcuts are active while tiling is on. In <b>Settings → Shortcuts</b>, click a key combination and type its replacement. Clear disables a binding. Reset restores its default.</p>
         <dl class="keys">
           <dt>⌃⌥ ← → ↑ ↓</dt><dd>Move a tile</dd>
@@ -85,8 +100,8 @@
     </section>
 
     <section id="restore">
-      <h2><small>04</small> Restoring windows</h2>
-      <p>Azulejos uses macOS Accessibility to read and change window frames. Before the first move, it saves the original size and position. Later layout changes keep that first record.</p>
+      <h2><small>05</small> Restoring windows</h2>
+      <p>Azulejos uses macOS Accessibility to read and change window frames. Before the first move, it saves the original size and position. The <a href="https://github.com/elzoona/azulejos/blob/main/docs/architecture.md#recovery-and-limitations">recovery journal</a> keeps that first record through later layout changes, so you can still restore the window after an interruption.</p>
       <ol class="flow">
         <li>Save original frame</li>
         <li>Tile and resize</li>
@@ -96,6 +111,5 @@
       <p>Press <b>⌃⌥⌘ Esc</b> to stop tiling and restore the original frames. If a restore is still pending, open <b>Settings → General → Recovery</b> and choose <b>Restore originals</b>.</p>
     </section>
   </main>
-  <footer><span>Settings screenshots</span><a href="https://github.com/elzoona/azulejos/tree/6c090ed9f43d3d052ef3e0f6f80f64190dd3e5de">View the matching source ↗</a></footer>
 </body>
 </html>

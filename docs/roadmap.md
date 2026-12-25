@@ -147,8 +147,9 @@ The preview already has settings. P3 still needs to settle the remaining 1.0 cho
 - [ ] Q5 — Prepare Swift install, configuration, controls, privacy, troubleshooting and recovery guides. Verify all links and commands against the candidate. Coordinate the new website, written from scratch, with release notes and downloads at approved release time. Preserve access to Rust recovery instructions.
   - [x] [Technical guide](../site/index.html) — Open locally without a build. Select Columns, Rows and Dwindle in turn. Expect four vertical strips, four horizontal strips and a nested split. Verify at phone and desktop widths.
   - [x] Q5 preview publication — [GitHub Pages](https://elzoona.github.io/azulejos/) deployed via [Publish website](https://github.com/elzoona/azulejos/actions/runs/51703719199). The live HTML, CSS and SVG matched `eb8c8eb` byte for byte over HTTPS.
-  - [x] Q5 technical guide — [Publish website](https://github.com/elzoona/azulejos/actions/runs/51712360505) serves the split sequence, recovery diagram and offscreen Apps and Shortcuts screenshots from `6c090ed`. Check each tile control at mobile and desktop widths. Open both screenshots at full size and compare them with the linked revision.
-  - [ ] Q5 release — Check that the screenshots and default keys match the release candidate. Update the source link if the controls change.
+  - [x] Q5 technical guide — [Publish website](https://github.com/elzoona/azulejos/actions/runs/51712360505) serves the split sequence, recovery diagram and offscreen Apps and Shortcuts screenshots from `6c090ed`. Check each tile control at mobile and desktop widths. Open both screenshots at full size and compare them with that revision.
+  - [x] Q5 project guide — Check the GitHub icon and links to the user guide, design, Spaces, layout tree and recovery from the [site](../site/index.html).
+  - [ ] Q5 release — Check that the screenshots and default keys match the release candidate. Refresh the screenshots if the controls change.
 - [ ] Q6 — After release approval, publish verified artifacts and checksums, smoke-test the downloaded build and verify rollback instructions. Track incoming regressions with synthetic reproductions and rerun affected release checks for patches.
 
 ## Deferred candidates

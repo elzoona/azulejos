@@ -10,27 +10,20 @@ body {
   margin: auto;
 }
 
-header, footer {
+header {
   display: flex;
   align-items: center;
-  gap: 1rem;
-  padding: 1.4rem 0;
-  font: 0.875rem "Courier New", monospace;
+  justify-content: space-between;
+  padding: 1.25rem 0;
 }
 
-header, section { border-bottom: 1px solid; }
-
-header span {
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
-footer { flex-wrap: wrap; }
+header, section:not(:last-child) { border-bottom: 1px solid; }
+header a { display: grid; place-items: center; width: 44px; height: 44px; }
+header a:hover { opacity: 0.75; }
 
 a {
   color: inherit;
   text-underline-offset: 0.28em;
-  margin-left: auto;
 }
 
 a:hover {
@@ -57,7 +50,8 @@ h1 {
 }
 
 nav { display: flex; gap: 0.8em 1.25em; flex-wrap: wrap; font: 0.9rem monospace; margin-right: 1rem; }
-nav a { margin: 0; }
+.columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem 5%; }
+#displays nav, .sequence + p { margin-top: 2rem; }
 
 fieldset {
   min-width: 0;
@@ -139,8 +133,8 @@ label:has(:focus-visible) {
 
 @media (max-width: 800px) {
   body { max-width: 480px; }
-  header, footer { gap: 0.6rem; font-size: 0.75rem; padding: 1rem 0; }
-  header span { letter-spacing: 0; }
+  header { padding: 1rem 0; }
+  .columns { grid-template-columns: 1fr; }
   .intro { grid-template-columns: 100%; gap: 2.5rem; padding: 2rem 0; }
   h1 { font-size: min(21vw, 116px); }
   .intro p { margin-right: 0; }
@@ -207,5 +201,4 @@ dt { font-weight: 600; padding-right: 1em; white-space: nowrap; }
   .pane, .sequence, .flow { grid-template-columns: 1fr; }
   .sequence, .flow { max-width: 25rem; margin-inline: auto; }
   .flow li + li::before { content: "↓"; top: -1rem; right: calc(50% - 1rem); }
-  footer a { margin: 0; }
 }
