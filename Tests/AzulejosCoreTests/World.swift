@@ -314,18 +314,22 @@ final class World: Journal, @unchecked Sendable {
     return try Moves.restore(record, displays: displays, connect: connect, journal: self)
   }
 
-  /// Stop, and start again with what the file has. Returns false if windows are left to restore,
-  /// because the host does not start then.
+  /// Stop, and start again with what the file has. Returns whether every window was restored. The new
+  /// session takes over the originals of the others.
   @discardableResult
-  func restart() throws -> Bool {
+  func restart(whileOff change: () throws -> Void = {}) throws -> Bool {
     try stop()
-    guard record.isEmpty else { return false }
+    let isRestored = record.isEmpty
     let places = try JSONDecoder().decode(
       SavedPlaces.self, from: JSONEncoder().encode(engine.places))
     #expect(places == engine.places && places.isValid)
+    try change()
     engine = Automatic(remembering: places)
+    let running = record.sessions.filter { apps[$0.process] != nil }
+    if running != record.sessions { try save(RecoveryRecord(running)) }
+    engine.takeOver(record, bundles: bundles)
     queue = CommandQueue()
-    return true
+    return isRestored
   }
 
   /// Holds after every pass that ran to its end.

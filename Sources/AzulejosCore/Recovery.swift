@@ -73,6 +73,9 @@ public enum MoveError: Error, Equatable, CustomStringConvertible {
   case pending, stale, invalid, awaitingWrite
   /// Minimized, hidden, fullscreen or otherwise excluded. It has to be shown before it can move.
   case excluded(Exclusion)
+  /// A window of an earlier session closed meanwhile, and nothing says where it was last. One that
+  /// took its place, such as another tab, could not be told from one that the user put there.
+  case unknownPlace
   /// The original frame is on a display that is not connected.
   case displayMissing(CGRect)
   /// It is on a display that shows a fullscreen window now.
@@ -90,6 +93,9 @@ public enum MoveError: Error, Equatable, CustomStringConvertible {
     case .pending: return "Windows of an earlier session have not been restored yet"
     case .stale:
       return "A window or the recovery file changed between reading and writing. Nothing was moved"
+    case .unknownPlace:
+      return
+        "A window closed while Azulejos was off, and its last position is not known. Other windows of this app may be where Azulejos put them. Quit and reopen the app to tile it"
     case .invalid: return "The planned positions cannot be used. Nothing was moved"
     case .excluded(let reason):
       return "A window was left alone because it is \(reason.explanation)"

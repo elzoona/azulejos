@@ -23,8 +23,12 @@ private struct Simulation {
   /// Whether apps can be told to float.
   private let hasRules: Bool
 
-  init(seed: UInt64, spaces: Bool = false, rules: Bool = false) {
+  /// Whether the session starts again while windows wait, and tabs change meanwhile.
+  private let takesOver: Bool
+
+  init(seed: UInt64, spaces: Bool = false, rules: Bool = false, takesOver: Bool = false) {
     hasRules = rules
+    self.takesOver = takesOver
     dice = Dice(state: seed)
     // Also displays above and to the left of the main one, and areas that end between points.
     if seed % 3 == 1 {
@@ -74,15 +78,22 @@ private struct Simulation {
     nextWindow += 1
   }
 
-  /// A window without an entry has not been moved by the session, so this is where the user has it.
+  /// A window without an entry has not been moved by the session, so this is where the user has it. A
+  /// tab that took the place of another keeps the home of that as long as it has the size of its tile.
+  private func settle(_ id: UInt32, in process: ProcessIdentity, from old: CGRect) {
+    guard let window = world.window(id), !world.record[process].contains(where: { $0.id == id }),
+      old == window.home || window.frame.size != old.size
+    else { return }
+    world.apps[process]?.windows[id]?.home = window.frame
+  }
+
   private func moved(_ id: UInt32, in process: ProcessIdentity, to frame: CGRect) {
+    guard let old = world.frame(id) else { return }
     world.apps[process]?.windows[id]?.frame = frame
     if let window = world.window(id), window.space != nil, world.isShown(window) {
       world.apps[process]?.windows[id]?.space = world.space(at: frame)
     }
-    if !world.record[process].contains(where: { $0.id == id }) {
-      world.apps[process]?.windows[id]?.home = frame
-    }
+    settle(id, in: process, from: old)
   }
 
   private mutating func anyWindow() -> (ProcessIdentity, UInt32)? {
@@ -105,9 +116,7 @@ private struct Simulation {
           y: new.minY + min(max(0, window.frame.minY - old.minY), new.height - 100),
           width: window.frame.width, height: window.frame.height)
         world.apps[process]?.windows[id]?.frame = frame
-        if !world.record[process].contains(where: { $0.id == id }) {
-          world.apps[process]?.windows[id]?.home = frame
-        }
+        settle(id, in: process, from: window.frame)
       }
     }
   }
@@ -154,9 +163,7 @@ private struct Simulation {
         x: owner.area.minX + CGFloat(id) * 7 + 2, y: owner.area.minY + 40,
         width: window.frame.width, height: window.frame.height)
       world.apps[process]?.windows[id]?.frame = frame
-      if !world.record[process].contains(where: { $0.id == id }) {
-        world.apps[process]?.windows[id]?.home = frame
-      }
+      settle(id, in: process, from: window.frame)
     }
     log.append("take \(id) to \(space)")
   }
@@ -208,6 +215,41 @@ private struct Simulation {
     log.append("restart")
   }
 
+  /// Stop and start again with whatever is on screen now.
+  private mutating func takeOver() throws {
+    var changes: [String] = []
+    try world.restart {
+      for _ in 0..<Int.random(in: 0...2, using: &dice) {
+        guard let (process, id) = anyWindow(), let old = world.window(id) else { continue }
+        if chance(30) {
+          world.close(id, in: process)
+          changes.append("close \(id)")
+          continue
+        }
+        // The tab in front closes and another one takes its place. If the window moved after the last
+        // pass, or two were in one place, nothing could tell whose original that one should get. A
+        // float can move before it is read, and its size says nothing.
+        let places = world.engine.places.windows.filter { $0.frames[0] == old.frame }
+        let isKnown =
+          places.count == 1 && places[0].frames.last == old.home && places[0].float == nil
+        let isAlone = world.apps[process]!.windows.allSatisfy { other, window in
+          other == id || window.frame.size != old.frame.size
+        }
+        guard old.exclusion == nil, old.frame == old.home || isKnown && isAlone else { continue }
+        world.open(nextWindow, in: process, at: old.frame, home: old.home) {
+          $0.space = old.space
+          ($0.grid, $0.minimum, $0.maximum) = (old.grid, old.minimum, old.maximum)
+        }
+        changes.append("tab \(id) to \(nextWindow)")
+        nextWindow += 1
+        world.close(id, in: process)
+      }
+    }
+    world.check("Takeover")
+    lastDisplays = []
+    log.append("take over \(changes), left \(world.record.count)")
+  }
+
   /// Also for an app that is not running.
   private mutating func rule() {
     let app = "test.app\(Int.random(in: 1..<nextApp, using: &dice))"
@@ -216,6 +258,7 @@ private struct Simulation {
   }
 
   private mutating func change() throws {
+    if takesOver, chance(8) { return try takeOver() }
     if chance(4) { return try restart() }
     if hasRules, chance(8) { return rule() }
     if hasSpaces, chance(25) { return chance(60) ? show() : take() }
@@ -236,7 +279,10 @@ private struct Simulation {
         world.apps[again] = World.App()
         // Often with windows where they were, but not exactly on a tile of another one.
         for window in old.windows.sorted(by: { $0.key < $1.key }).map(\.value) where chance(60) {
-          open(in: again, at: window.frame.offsetBy(dx: 3, dy: 3))
+          var frame = window.frame.offsetBy(dx: 3, dy: 3)
+          // One with the size of a tile can be taken for a tab of that.
+          if takesOver { frame.size.width -= 10 }
+          open(in: again, at: frame)
         }
         if chance(50) { open(in: again) }
       }
@@ -454,8 +500,10 @@ private struct Simulation {
         #expect(world.apps[session.process]?.windows[entry.id] == nil)
       }
     }
-    for app in world.apps.values {
+    for (process, app) in world.apps {
       for (id, window) in app.windows {
+        // Nor does it find out that a tab changed there while nothing was tiled.
+        if takesOver, forgotten.contains(process) { continue }
         #expect(window.frame == window.home, "Window \(id) was not restored")
       }
     }
@@ -483,6 +531,15 @@ func longRandomSessionsAcrossSpacesKeepEveryInvariant(seed: UInt64) throws {
 @Test(arguments: 0..<200 as Range<UInt64>)
 func longRandomSessionsWithFloatRulesKeepEveryInvariant(seed: UInt64) throws {
   var simulation = Simulation(seed: seed, spaces: seed % 2 == 1, rules: true)
+  do { try simulation.run(steps: 80) } catch {
+    Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
+  }
+}
+
+/// The same where the session often starts again before every window could be put back.
+@Test(arguments: 0..<200 as Range<UInt64>)
+func longRandomSessionsWithTakeoversKeepEveryInvariant(seed: UInt64) throws {
+  var simulation = Simulation(seed: seed, spaces: seed % 4 != 3, takesOver: true)
   do { try simulation.run(steps: 80) } catch {
     Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
   }
