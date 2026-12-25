@@ -120,7 +120,7 @@ Some apps, such as Arc, accept a focus request and still stay behind. The Rust a
 
 ## Swift build tools
 
-A clean `scripts/test` run at `16723a3` produced the Azulejos executable before running tests. The [test target](../Package.swift) depends on both Swift targets, so [the check script](../scripts/check) uses that build once. Recheck this if the test dependencies change. Bundling and signing still require `scripts/build-preview`.
+A clean `scripts/test` run at `16723a3` produced the Azulejos executable before running tests. The [test target](../Package.swift) depends on both Swift targets, so [the check script](../scripts/check) uses that build once. Recheck this if the test dependencies change. Bundling and signing still require `scripts/build`.
 
 The SDK of the Command Line Tools declares `@State` of SwiftUI as a macro but has no plugin for it: `external macro implementation type 'SwiftUIMacros.StateMacro' could not be found`. Measured on 2026-12-24 on 27.2. State of a view is therefore a `@StateObject`, as in [SettingsView](../Sources/Azulejos/SettingsView.swift).
 
@@ -138,16 +138,19 @@ The SDK of the Command Line Tools declares `@State` of SwiftUI as a macro but ha
 
 ## Permission, signing and launching
 
+A menu bar app without a Dock icon (`LSUIElement`) opens no window at launch if its first SwiftUI scene is the `MenuBarExtra`. Its label is a view that exists from the start, and `openSettings` from there works as often as needed. The window gets the keyboard only after `NSApp.activate`. Measured on 27.2 with a small app of its own. [MenuBarIcon](../Sources/Azulejos/MenuBar.swift) relies on it.
+
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
-| `codesign --verify --strict` can report `CSSMERR_TP_NOT_TRUSTED` in a restricted sandbox | The same locally signed bundle verified on disk and met its designated requirement outside the sandbox | Verify with access to the user’s normal trust settings. Keep the pinned identity and signature checks | `scripts/build-preview` |
+| `codesign --verify --strict` can report `CSSMERR_TP_NOT_TRUSTED` in a restricted sandbox | The same locally signed bundle verified on disk and met its designated requirement outside the sandbox | Verify with access to the user’s normal trust settings. Keep the pinned identity and signature checks | `scripts/build` |
 | A menu template uses the shape’s opacity, so gaps between paths show through | Inspected AppKit renders at 18, 36 and 256 pixels | Draw the beret, face and scarf as one filled path with a transparent exterior | `boinaIsSolidFromCrownToScarf` |
-| `iconutil` reported “Invalid Iconset” for a valid set of ten PNGs inside the build sandbox | The same files converted successfully with normal system access | Build the icon with the macOS tools before signing. A failed conversion stops the preview build before bundle replacement | `Tools/BuildIcon.swift`, `scripts/build-preview` |
-| AXTitle may be empty, unavailable or contain a document path | Defensive assumption, synthetic menu test | Skip titles containing a slash or backslash, use numbered app names as needed and stop asking that app for titles on a timeout | `menuListsManagedWindowsAndResumesOnlyTheSameApps`, `Accessibility.readMenuTitles` |
-| An app can exit between the last observation and menu display | Assumed race, covered for resume by `menuListsManagedWindowsAndResumesOnlyTheSameApps` | Check the launch before using its icon, fall back to a window symbol and require confirmation for a changed app set on resume | `MenuBar.swift`, `Manager.swift` |
+| `codesign --verify --strict` returned `CSSMERR_TP_NOT_TRUSTED` inside the sandbox for a locally signed build | The same bundle passed the same check with normal system access on 2026-12-24 | Verify with access to local trust settings before diagnosing a signing failure | Local app icon build |
+| `iconutil` reported “Invalid Iconset” for a valid set of ten PNGs inside the build sandbox | The same files converted successfully with normal system access | Build the icon with the macOS tools before signing. A failed conversion stops the build before bundle replacement | `Tools/BuildIcon.swift`, `scripts/build` |
+| AXTitle may be empty, unavailable or contain a document path | Defensive assumption, synthetic menu test | Skip titles containing a slash or backslash, use numbered app names as needed and stop asking that app for titles on a timeout | `menuListsManagedWindows`, `Accessibility.readMenuTitles` |
+| An app can exit between the last observation and menu display | Assumed race | Check the launch before using its icon and fall back to a window symbol | `MenuBar.swift`, `Manager.swift` |
 | Accessibility access follows the signature. With a stable certificate it survived a rebuild with another code hash. An ad hoc build can lose it | Measured with `scripts/check-accessibility` for the certificate | Uses a pinned identity when configured, otherwise selects Apple Development or falls back to ad hoc signing unless overridden | B8 in the [roadmap](roadmap.md) |
-| After the bundle of a running app is replaced, Accessibility calls that involve it can fail with `kAXErrorAPIDisabled` (-25211), even though access is granted | Seen | The build stops while a preview app runs | `scripts/build-preview` |
+| After the bundle of a running app is replaced, Accessibility calls that involve it can fail with `kAXErrorAPIDisabled` (-25211), even though access is granted | Seen | The build stops while a preview app runs | `scripts/build` |
 | A program without an app bundle runs as a background process and cannot be chosen as an app | Seen | The build leaves only app bundles in its output | B11 in the [roadmap](roadmap.md) |
-| Accessibility access does not follow an app to a new bundle identifier, even with the same certificate | Measured, 27.2, on 2026-12-24: `scripts/check-accessibility` reported denied after the rename from `elzoona.spacegaucho.preview` to `elzoona.azulejos.preview` | Nothing. Grant access to the renamed app once | None |
+| Accessibility access does not follow an app to a new bundle identifier, even with the same certificate | Measured, 27.2, on 2026-12-24: `scripts/check-accessibility` reported denied after the rename from `elzoona.spacegaucho.preview` to `elzoona.azulejos.preview`, and again with `ar.elzoona.azulejos` | Nothing. Grant access to the renamed app once | None |
 | A program can use Accessibility on its own windows without permission, on its main thread. The same calls from a background thread hung | Measured, 27.2.1 | Nothing. Useful for trying things on a disposable window | None |
-| Quitting by force skips restoration | Seen | Originals are on disk before the first move. The next launch reports `Preview started with pending restoration` and waits for **Restore originals** | [Restoration](architecture.md#restoration) |
+| Quitting by force skips restoration | Seen | Originals are on disk before the first move. The next launch reports `Azulejos started with pending restoration` and restores them before it tiles | [Restoration](architecture.md#restoration) |

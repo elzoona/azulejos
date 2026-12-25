@@ -763,7 +763,7 @@ func placesThatCannotBeSavedAreReportedOnceAndTilingGoesOn() async throws {
 
 @MainActor
 @Test(.timeLimit(.minutes(1)))
-func menuListsManagedWindowsAndResumesOnlyTheSameApps() async throws {
+func menuListsManagedWindows() async throws {
   let session = try Session()
   let manager = session.manager
   try await session.start()
@@ -787,20 +787,10 @@ func menuListsManagedWindowsAndResumesOnlyTheSameApps() async throws {
   await session.advance(.seconds(1))
   #expect(manager.session.arrangement.floats.count == 1)
   #expect(manager.menuWindows.count == 6)
-  manager.pause()
-  await session.idle()
-  #expect(manager.paused && manager.pending.isEmpty)
+  await session.stop()
+  #expect(manager.pending.isEmpty)
   #expect(session.frames(mailApp) == session.homes(mailApp))
   #expect(manager.menuWindows.isEmpty)
-  await manager.resume()?.value
-  try #require(manager.automatic)
-  _ = await session.time.idle()
-  manager.pause()
-  await session.idle()
-  session.running.removeLast()
-  await manager.resume()?.value
-  #expect(!manager.automatic && !manager.confirmed && manager.hasPreview)
-  #expect(manager.menuWindows.count == 4)
 }
 
 @MainActor

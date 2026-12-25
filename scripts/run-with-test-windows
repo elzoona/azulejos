@@ -1,11 +1,11 @@
 #!/bin/bash
-# Rebuild and open both preview apps, then stay open until they quit. Ctrl-C quits both.
+# Build and open Azulejos and the test windows, then stay open until they quit. Ctrl-C quits both.
 # Quit them before starting: the build stops if either is running.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-out="$PWD/.build/preview"
+out="$PWD/.build/app"
 journal="$HOME/.config/azulejos/restore.json"
-manager="$out/Azulejos Preview.app/Contents/MacOS/Azulejos"
+manager="$out/Azulejos.app/Contents/MacOS/Azulejos"
 windows="$out/Test Windows.app/Contents/MacOS/TestWindows"
 
 pid_of() {
@@ -29,19 +29,19 @@ stop() {
   trap 'echo "Stopped waiting. Check for apps that are still open." >&2; exit 1' INT TERM HUP
   echo
   echo "Restoring windows and quitting. Press Ctrl-C again to stop waiting."
-  # The preview needs the test windows open to restore them.
+  # Azulejos needs the test windows open to restore them.
   quit_app "$manager"
   if [[ -e "$journal" ]]; then
-    echo "Some windows were not restored. Test Windows is still open: reopen the preview to retry." >&2
+    echo "Some windows were not restored. Test Windows is still open: reopen Azulejos to retry." >&2
     exit 1
   fi
   quit_app "$windows"
   exit 0
 }
 
-scripts/build-preview
+scripts/build
 trap stop INT TERM HUP
 open "$out/Test Windows.app"
-open "$out/Azulejos Preview.app"
+open "$out/Azulejos.app"
 echo "Both apps are open. Press Ctrl-C to quit them."
 while [[ -n "$(pid_of "$manager")$(pid_of "$windows")" ]]; do sleep 1; done

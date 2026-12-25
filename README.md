@@ -1,25 +1,31 @@
 # <img src="Sources/Azulejos/Gaucho.svg" width="38" height="38" alt=""> Azulejos
 
-Azulejos Preview is a Swift 6 window manager for macOS 14 and later. It tiles the windows of the apps you include on every display and attempts to restore their original frames when you stop or quit. Automatic tiling starts only after you confirm the app selection. Each display keeps a separate arrangement for each macOS Space. Azulejos never parks windows offscreen.
+Azulejos is a Swift 6 window manager for macOS 14 and later, now in beta. It lives in the menu bar and tiles the windows of all apps on every display as soon as it is open. Each app can also float or be left alone. When you stop or quit, it attempts to restore the original frames. Each display keeps a separate arrangement for each macOS Space. Azulejos never parks windows offscreen.
 
 It is written from scratch and inspired by some features of [Spaceman](https://github.com/anomalyco/spaceman). See the [history](#history).
 
 [Learn Swift by following a window](docs/swift-walkthrough.md) walks through a drag, a layout change and recovery using real code and a fake desktop.
 
-## Build and open
+## Install
 
-Use the macOS Command Line Tools with Swift 6. From the repository root, run
+There is no download yet. Use the macOS Command Line Tools with Swift 6. From the repository root, run
 
 ```sh
-scripts/build-preview
-open ".build/preview/Azulejos Preview.app"
+scripts/install
+open -a Azulejos
 ```
 
-It needs [Accessibility access](#test-real-windows) to see windows. The diagram then shows each display with its name and which app goes where. Choose **Dwindle**, **Columns** or **Rows** for each display or adjust the gap to see it change. Nothing moves until you start tiling. Both locally signed apps stay in `.build/preview`. Quit both before rebuilding. The build script stops if either is running. Use `scripts/rebuild-and-open` to rebuild and open both. Leave its terminal open and press Ctrl-C to request a normal quit. If the recovery file remains, the script leaves Test Windows open so you can reopen the preview and retry restoration. Nothing is installed or restarted.
+This builds the app and puts it into `/Applications`. To update, choose **Quit Azulejos** in its menu and run it again. `scripts/build` only builds, into `.build/app`.
+
+1. Quit other window managers. Azulejos waits while AeroSpace, Amethyst, Spaceman or Spacegaucho runs. Quit Rectangle too, because it uses the same shortcuts.
+2. Allow **Azulejos** under Accessibility when macOS asks. Tiling starts by itself then, and at every later launch.
+3. Turn on **Open at login** in **Settings → General** if you want it.
+
+There is no Dock icon and no window. Everything is in the [menu bar](#menu-bar). If the menu bar has no room for the icon, open Azulejos again to get its settings.
 
 ## Settings
 
-Open **Settings…** with ⌘, or from the menu bar. **Layout** has the layout of each display and the gap. **Apps** sets each app to **Tile**, **Float** or **Leave alone**, also one that is not running. **Shortcuts** changes the keys.
+Open **Settings…** from the menu bar. **General** turns tiling on and off, restores windows and opens the log. **Layout** has the layout of each display and the gap. **Apps** sets each app to **Tile**, **Float** or **Leave alone**, also one that is not running. **Shortcuts** changes the keys. **Developer** shows where windows would go without moving them, and can start with a few apps only.
 
 Everything is saved in `~/.config/azulejos/settings.json`, created on first launch. Earlier previews kept their files in Application Support, in `Azulejos Swift Preview` or `Spacegaucho Swift Preview`. They are moved on the first launch of this one. The file holds:
 
@@ -34,21 +40,21 @@ Everything is saved in `~/.config/azulejos/settings.json`, created on first laun
 | `floating` | Bundle identifiers of all apps that [float](#floats). If the key is missing, those are Calculator, Digital Color Meter and Stickies |
 | `shortcuts` | The shortcuts you changed, such as `"float": "control+option+k"`. Empty text turns one off |
 
-Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. To edit it, quit the preview first. If the file is invalid, the preview logs an error, uses defaults and leaves the file unchanged. The Rust app's configuration is never read.
+Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. To edit it, quit Azulejos first. If the file is invalid, Azulejos logs an error, uses defaults and leaves the file unchanged. The Rust app's configuration is never read.
 
 ### Back up the settings
 
-With [chezmoi](https://www.chezmoi.io), run `chezmoi add ~/.config/azulejos/settings.json`. If the file is a link, the preview writes to its target and keeps the link. Quit the preview before you apply a changed file. It reads the file only at launch and otherwise overwrites it with its next change. The keys in `layouts` name displays, so those of another Mac have no effect.
+With [chezmoi](https://www.chezmoi.io), run `chezmoi add ~/.config/azulejos/settings.json`. If the file is a link, Azulejos writes to its target and keeps the link. Quit Azulejos before you apply a changed file. It reads the file only at launch and otherwise overwrites it with its next change. The keys in `layouts` name displays, so those of another Mac have no effect.
 
 Add only this file. The others in the folder belong to this Mac and change while you work. `restore.json` has the original frames of windows that are tiled now. If an old copy replaces it, those are lost.
 
 ### Other files
 
-Beside the settings, `places.json` remembers where windows belong, see [after a restart](#after-a-restart). It holds bundle identifiers, display and desktop UUIDs, sizes and positions, and no window titles or document paths. To forget all places, quit the preview and delete the file. If it is damaged or from a newer version, the preview logs an error, starts without it and leaves it unchanged.
+Beside the settings, `places.json` remembers where windows belong, see [after a restart](#after-a-restart). It holds bundle identifiers, display and desktop UUIDs, sizes and positions, and no window titles or document paths. To forget all places, quit Azulejos and delete the file. If it is damaged or from a newer version, Azulejos logs an error, starts without it and leaves it unchanged.
 
 ## Inspect a failure
 
-Click **Log** beside **Accessibility…** or press **⇧⌘L**. Retry **Preview** and choose **Copy latest error**. Errors name the app when it is known. If a window did not end up where it should, the error gives the wanted and the actual size and position. A failed Accessibility call includes its operation, attribute where applicable, symbolic error and numeric code. The window number is its position in that observation.
+Choose **Settings → General → Show Log**, or press **⇧⌘L** while a window of Azulejos is in front. Choose **Copy latest error**. Errors name the app when it is known. If a window did not end up where it should, the error gives the wanted and the actual size and position. A failed Accessibility call includes its operation, attribute where applicable, symbolic error and numeric code. The window number is its position in that observation.
 
 The Activity Log keeps the latest 200 events in memory, newest first. Use **Errors only**, select text, copy an individual entry, or choose **Copy all** for the complete history including hidden rows. **Clear** removes the history. Closing the log preserves entries until you quit. No log file is written.
 
@@ -56,58 +62,58 @@ The Activity Log keeps the latest 200 events in memory, newest first. Use **Erro
 
 ### Local certificate without full Xcode
 
-For a local trial, use a self-signed code-signing identity named `Azulejos Preview Local` in your login Keychain. Save only its uppercase 40-character certificate fingerprint in `~/.config/azulejos-preview/signing-identity`. The build looks up this exact identity with `security find-identity -p codesigning` and checks the signed bundle against the fingerprint and preview identifier. A missing or mismatched pin stops the build. An explicit `AZULEJOS_PREVIEW_IDENTITY` override takes precedence. A certificate and a fingerprint file with the earlier name, `Spacegaucho Preview Local` and `~/.config/spacegaucho-preview/signing-identity`, still work. Remove the fingerprint file to resume automatic Apple Development selection.
+For a local trial, use a self-signed code-signing identity named `Azulejos Local` in your login Keychain. Save only its uppercase 40-character certificate fingerprint in `~/.config/azulejos/signing-identity`. The build looks up this exact identity with `security find-identity -p codesigning` and checks the signed bundle against the fingerprint and app identifier. A missing or mismatched pin stops the build. An explicit `AZULEJOS_SIGNING_IDENTITY` override takes precedence. Certificates named `Azulejos Preview Local` or `Spacegaucho Preview Local` still work, and so do fingerprint files in `~/.config/azulejos-preview` or `~/.config/spacegaucho-preview`. Remove the fingerprint file to resume automatic Apple Development selection.
 
-Run `scripts/build-preview`. If macOS prompts, authorize codesign to use the new key in Keychain. No system-wide certificate trust change is required by the build script. This is for local experiments only. The certificate may be listed as untrusted and omitted from the valid-only identity list. Signatures alone do not establish that macOS will retain Accessibility access.
+Run `scripts/build`. If macOS prompts, authorize codesign to use the new key in Keychain. No system-wide certificate trust change is required by the build script. This is for local experiments only. The certificate may be listed as untrusted and omitted from the valid-only identity list. Signatures alone do not establish that macOS will retain Accessibility access.
 
-After restoring any active session, grant the newly signed preview Accessibility access. Run `scripts/check-accessibility` before and after rebuilding with a code change. This launches a separate instance through macOS Launch Services, checks its own authorization without prompting, and exits without opening windows or starting a session. Exit status 0 means granted and 1 means denied. Only two granted results across distinct builds confirm retention. Compare the designated requirement from `codesign -dr - ".build/preview/Azulejos Preview.app"` across builds. A stable requirement should identify the app and certificate independently of the build hash.
+After restoring any active session, grant the signed app Accessibility access. Run `scripts/check-accessibility` before and after rebuilding with a code change. This launches a separate instance through macOS Launch Services, checks its own authorization without prompting, and exits without opening windows or starting a session. Exit status 0 means granted and 1 means denied. Only two granted results across distinct builds confirm retention. Compare the designated requirement from `codesign -dr - ".build/app/Azulejos.app"` across builds. A stable requirement should identify the app and certificate independently of the build hash.
 
 ### Apple Development
 
 Install [Xcode](https://apps.apple.com/app/xcode/id497799835) and open **Xcode → Settings → Apple Accounts** (called **Accounts** in some versions). Sign in, select your team, then choose **Manage Certificates… → + → Apple Development**. A [Personal Team](https://developer.apple.com/help/account/basics/about-your-developer-account) can be used for local testing. Keep the private key in your login keychain.
 
-Run `security find-identity -v -p codesigning` to verify that Apple Development appears. Quit the preview after restoring windows, then run `scripts/build-preview` again. The script selects a single valid Apple Development identity automatically. If prompted by Keychain, allow codesign to use your key. Grant Accessibility to the newly signed preview once. Using the same identity and bundle ID should let macOS recognize subsequent builds. Test Windows remains ad hoc signed.
+Run `security find-identity -v -p codesigning` to verify that Apple Development appears. Quit Azulejos after restoring windows, then run `scripts/build` again. The script selects a single valid Apple Development identity automatically. If prompted by Keychain, allow codesign to use your key. Grant Accessibility to the signed app once. Using the same identity and bundle ID should let macOS recognize subsequent builds. Test Windows remains ad hoc signed.
 
-With multiple identities, set `AZULEJOS_PREVIEW_IDENTITY` to the 40-character fingerprint printed for the intended identity before running the script. Without an identity the script warns and uses ad hoc signing for an unsigned or ad hoc preview. It refuses to downgrade an existing certificate-signed preview automatically. Set the variable to `-` to explicitly request ad hoc signing, which may require granting Accessibility again after changes.
+With multiple identities, set `AZULEJOS_SIGNING_IDENTITY` to the 40-character fingerprint printed for the intended identity before running the script. Without an identity the script warns and uses ad hoc signing for an unsigned or ad hoc app. It refuses to downgrade an existing certificate-signed app automatically. Set the variable to `-` to explicitly request ad hoc signing, which may require granting Accessibility again after changes.
 
 ## Test real windows
 
-Use an isolated desktop with disposable windows. For the sample app, run `open ".build/preview/Test Windows.app"`. It opens three windows, and ⌘N adds one. Keep them open until you verify restoration.
+Use an isolated desktop with disposable windows. For the sample app, run `open ".build/app/Test Windows.app"`. It opens three windows, and ⌘N adds one. Keep them open until you verify restoration.
 
 1. Pause or quit every other window manager, including the installed Rust app, Spacegaucho. Confirm parked windows have been restored. Quit Rectangle in particular. The default shortcuts use the same keys, and macOS can give both apps a key without telling either.
-2. Click **Accessibility…** and allow **Azulejos Preview** in System Settings. Add the built app if needed. Reopen it if macOS requires it. For repeated builds, see [preview signing](#keep-accessibility-permission-across-rebuilds).
-3. Click **Include none**, then turn on two or three apps. The list shows how many windows of each will be tiled. The preview skips Accessibility reads for excluded apps. **Include none** also turns off **Also tile apps that are opened later**.
+2. Open Azulejos and turn off **Tile windows** in **Settings → General** right away. Allow it under Accessibility if needed. For repeated builds, see [signing](#keep-accessibility-permission-across-rebuilds).
+3. In **Settings → Developer**, click **Include none**, then turn on two or three apps. The list shows how many windows of each will be tiled. Excluded apps are not read. **Include none** also turns off **Also tile apps that are opened later**.
 4. Click **Preview** if windows changed since. The diagram shows where they will go. Open the gaucho menu, choose a window and verify it comes forward without moving or resizing.
-5. Confirm **Other window managers are off** and click **Start automatic tiling**. The windows of the listed apps are moved and resized now. If the set of included processes changed meanwhile, the list is shown again and needs another confirmation.
+5. Confirm **Other window managers are off** and click **Start with these apps**. The windows of the listed apps are moved and resized now. If the set of included processes changed meanwhile, the list is shown again and needs another confirmation.
 6. Float a window. Choose it in the menu and check that it comes forward. Click a tile outside the menu, on another display if available, then reopen the menu. Only that tile should have a checkmark. Focus an excluded app and verify that the checkmark disappears.
 7. Try several Spaces. Switch between them, drag a window to another one in Mission Control and play a video in fullscreen on one display. Each Space should keep its tiles, and nothing should move during a change.
-8. Click **Stop and restore** and check that every window is back, also those on other Spaces once you go there. Then include more apps.
+8. Click **Stop and restore** and check that every window is back, also those on other Spaces once you go there. Then choose **Include all**.
 
-Compare positions and sizes with the originals. Restoration accepts up to one point less height. If the original is taller than the current usable area, the preview also accepts a shorter window that reaches the maximum usable height within one point. It logs that adjustment and removes the saved original. See [restoration](docs/architecture.md#restoration).
+Compare positions and sizes with the originals. Restoration accepts up to one point less height. If the original is taller than the current usable area, Azulejos also accepts a shorter window that reaches the maximum usable height within one point. It logs that adjustment and removes the saved original. See [restoration](docs/architecture.md#restoration).
 
-After an interruption, reopen the preview, reconnect displays, show minimized, hidden and fullscreen windows and confirm **Other managers are off** before choosing **Restore originals**. If an app has exited, **Clear exited apps** removes its entries. If the recovery file is damaged or was written by a newer version, the preview says which, leaves the file unchanged and moves nothing. Keep the recovery file intact while any windows need restoration. See [recovery and limitations](docs/architecture.md).
+After an interruption, open Azulejos again. It restores the windows of the last session first and then starts tiling. If some could not be restored, tiling waits. Reconnect displays, show minimized, hidden and fullscreen windows, and choose **Restore originals** in **Settings → General**. Those on another desktop follow when you go there. Entries of apps that have exited are removed. If the recovery file is damaged or was written by a newer version, Azulejos says which, leaves the file unchanged and moves nothing. Keep the recovery file intact while any windows need restoration. See [recovery and limitations](docs/architecture.md).
 
 ## Automatic tiling and shortcuts
 
-Tiling runs until you pause, stop, quit or encounter a session-ending error. New tiles normally go beside the focused tile. The manager responds to window, display and app changes and also checks every few seconds. When a window is minimized, hidden or in fullscreen, the others fill its space. It returns to its place when you show it. When a display is disconnected its tiles move to another one, and they return with it. Dialogs, panels and windows that cannot be resized are left alone. Tiling pauses while the Mac or its displays sleep and while the screen is locked.
+Tiling starts when you open Azulejos and runs until you stop, quit or encounter a session-ending error. New tiles normally go beside the focused tile. The manager responds to window, display and app changes and also checks every few seconds. When a window is minimized, hidden or in fullscreen, the others fill its space. It returns to its place when you show it. When a display is disconnected its tiles move to another one, and they return with it. Dialogs, panels and windows that cannot be resized are left alone. Tiling pauses while the Mac or its displays sleep and while the screen is locked.
 
 You can turn apps on and off while tiling runs. Turning one off attempts to restore its windows. Unresolved originals stay saved. An app that does not answer keeps its place and is tried again, less and less often. If moving its windows fails three times in a row, the manager attempts restoration and leaves the app alone until you turn it off and on or relaunch it. Open **Log** for the reason. An app that needs more space than its tile gets it from the others.
 
-If you turn off Accessibility access, tiling stops and the original frames stay saved. Allow access again and click **Restore originals**.
+If you turn off Accessibility access, tiling stops and the original frames stay saved. Allow access again, and Azulejos restores the windows and goes on.
 
 ### Menu bar
 
-Click the [gaucho in a beret](Sources/Azulejos/Gaucho.svg) to see each display’s layout and managed windows, including floats. Click a window to bring it forward. This also works in the preview before you start tiling. A checkmark shows which listed window has focus. If none has focus, no row is checked.
+Click the [gaucho in a beret](Sources/Azulejos/Gaucho.svg) to see each display’s layout and managed windows, including floats. Click a window to bring it forward. A checkmark shows which listed window has focus. If none has focus, no row is checked.
 
-Rows show app icons and window titles shortened to 36 characters. A missing, blank or path-like title falls back to the app name and a number when needed. If the selected window closes or changes tabs, the click is ignored. Refresh the preview if needed and choose the new window.
+Rows show app icons and window titles shortened to 36 characters. A missing, blank or path-like title falls back to the app name and a number when needed. If the selected window closes or changes tabs, the click is ignored. Open the menu again and choose the new window.
 
-Closing the main window keeps tiling running. Use **Open Azulejos** to reopen it, **Layout** to change a display’s layout, **Settings…** for preferences or **Review Recovery…** to resolve pending originals. **Quit Azulejos** attempts to restore the windows before the app exits.
+Use **Layout** to change a display’s layout, **Settings…** for everything else or **Review Recovery…** to resolve pending originals. **Quit Azulejos** attempts to restore the windows before the app exits.
 
-**Pause Tiling** stops tiling, releases shortcuts and attempts restoration. **Resume Tiling** takes a fresh preview. It starts a new session without another confirmation only if the same included processes are still running. Changing the selection or requesting a new preview clears that consent. Pause does not preserve manual splits or floats across sessions.
+**Stop Tiling** releases the shortcuts and attempts restoration. **Start Tiling** goes on with the saved [places](#after-a-restart). **Waiting to Tile…** appears while something keeps it from starting, and opens the reason.
 
 ### After a restart
 
-When you quit an app and open it again, its windows return to their display, tile and size, or float where they did. The same happens when Azulejos or the Mac restarts, once you start tiling again.
+When you quit an app and open it again, its windows return to their display, tile and size, or float where they did. The same happens when Azulejos or the Mac restarts.
 
 - Windows are told apart by size and position, because titles are not saved. Two windows of one app can swap places.
 - A window that you close while its app goes on running is forgotten.
@@ -181,12 +187,12 @@ Workspaces are macOS Spaces. Azulejos adds none of its own.
 
 - **Moving a window to another Space:** drag it in Mission Control. There is no shortcut for this, because macOS offers no supported way for one app to move another app's window between Spaces.
 - **Each Space has its own tiles.** They stay as they are while you are on another one. Automatic tiling waits when it detects a Space transition or Mission Control. Wait for the desktop to settle before stopping or restoring. Space detection relies on [private macOS calls](docs/architecture.md#spaces).
-- **Stopping:** windows on another Space cannot be restored until you go there. The app shows the pending count. When it recognizes a Space or fullscreen display as the blocker, it retries after a Space change. If entries remain, show the windows and choose **Restore originals**. If you quit first, use **Restore originals** at the next launch.
+- **Stopping:** windows on another Space cannot be restored until you go there. The app shows the pending count. When it recognizes a Space or fullscreen display as the blocker, it retries after a Space change. If entries remain, show the windows and choose **Restore originals**. If you quit first, the next launch waits for the same windows before it tiles.
 - **Windows assigned to all desktops** are skipped for tiling when macOS reports multiple Space memberships. Restoration keeps the saved frame until you assign the window to one visible desktop and retry. If the display that held the original title bar is missing, reconnect it before retrying.
 
 ## Development
 
-Run `scripts/test` to build the Swift package and run its tests. CI runs `scripts/check` on pull requests and pushes to `main`. It also checks preview signing selection, formatting and local Git whitespace errors. See the [contributor guide](AGENTS.md).
+Run `scripts/test` to build the Swift package and run its tests. CI runs `scripts/check` on pull requests and pushes to `main`. It also checks signing selection, formatting and local Git whitespace errors. See the [contributor guide](AGENTS.md).
 
 ## History
 
@@ -209,7 +215,7 @@ The rest follows a few choices made along the way:
 
 The Swift code is written with AI agents, OpenAI's Codex and Anthropic's Claude Code, both run through T3 Code. Codex built the tracker and the first preview. Claude Code has done most of the work since. A person sets the direction, makes the product decisions and tests with real windows. What those tests teach is recorded in [macOS behavior](docs/macos-behavior.md), and the reasons for each choice in [design](docs/design.md).
 
-The Rust fork is no longer part of this repository. On 2026-12-24 it was also removed from the Git history, which now begins with the Swift app. Its settings, recovery state and installation are separate from those of the Swift preview.
+The Rust fork is no longer part of this repository. On 2026-12-24 it was also removed from the Git history, which now begins with the Swift app. Its settings, recovery state and installation are separate from those of the Swift app.
 
 ## License
 

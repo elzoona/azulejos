@@ -2,7 +2,7 @@
 
 Drag a window to the top-left corner. It takes a quarter of the display. Open a second window. Which empty space does it get?
 
-Run this test from the repository root with Swift 6 on macOS 14 or later. It uses a fake desktop, so you can leave the preview closed.
+Run this test from the repository root with Swift 6 on macOS 14 or later. It uses a fake desktop, so you can leave Azulejos closed.
 
 ```sh
 scripts/test --filter theNextWindowFillsTheEmptyPlace
@@ -133,7 +133,7 @@ try lease.check()
 if saved != record { try journal.save(saved) }
 ```
 
-If either call throws, execution leaves this path before the first move. The [Journal protocol](../Sources/AzulejosCore/Recovery.swift) lets the same code use [FileJournal](../Sources/AzulejosCore/FileJournal.swift) in the preview and an in-memory record in tests.
+If either call throws, execution leaves this path before the first move. The [Journal protocol](../Sources/AzulejosCore/Recovery.swift) lets the same code use [FileJournal](../Sources/AzulejosCore/FileJournal.swift) in Azulejos and an in-memory record in tests.
 
 After each write the backend reads the frame back. If an app enforces a minimum size, the core can adjust the layout. If a move fails, the batch tries to undo that app's moves. Two different frames matter here.
 

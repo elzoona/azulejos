@@ -2,7 +2,7 @@
 
 For a worked example, start with the [Swift walkthrough](swift-walkthrough.md).
 
-These are the reasons behind the preview’s design. See [architecture](architecture.md) for implementation details and the [roadmap](roadmap.md) for progress and open checks.
+These are the reasons behind Azulejos’s design. See [architecture](architecture.md) for implementation details and the [roadmap](roadmap.md) for progress and open checks.
 
 **What matters most.** It has to work, stay simple and be good with several displays. When a feature needs complicated code or a hack, leave it to macOS and document the limit until there is a better way.
 
@@ -37,6 +37,10 @@ Chosen on 2026-12-23 after comparing the defaults of others, read from their sou
 - **Focusing the next or previous window** has no default. ⌥Tab is left free for other apps that do this.
 
 A new default must keep to arrows for windows and letters for focus, and avoid Rectangle's other ⌃⌥ letters and the shortcuts of macOS.
+
+## Starting
+
+Since the beta of 2026-12-24 Azulejos tiles all apps as soon as it is open, like other window managers. Before, it asked for the set of apps and for a confirmation that other managers are off. That fits a test, not daily use. The check for other managers is now made by the app. The old way stays in the Developer pane for tests with a few apps. Quitting still restores the original frames, because an app that rearranged everything should also undo it.
 
 ## Floats
 

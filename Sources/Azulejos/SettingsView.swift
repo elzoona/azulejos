@@ -1,5 +1,6 @@
 import AppKit
 import AzulejosCore
+import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -40,17 +41,103 @@ struct RuleRow: Identifiable {
   var id: String { bundle }
 }
 
+enum SettingsTab { case general, layout, apps, shortcuts, developer }
+
 struct SettingsView: View {
   @ObservedObject var model: Manager
   var body: some View {
-    TabView {
-      LayoutPane(model: model)
-        .tabItem { Label("Layout", systemImage: "rectangle.split.3x1") }
-      AppsPane(model: model)
-        .tabItem { Label("Apps", systemImage: "square.grid.2x2") }
-      ShortcutsPane(model: model)
-        .tabItem { Label("Shortcuts", systemImage: "keyboard") }
-    }.frame(width: 560, height: 540)
+    TabView(selection: $model.tab) {
+      GeneralPane(model: model).frame(width: 560, height: 540)
+        .tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsTab.general)
+      LayoutPane(model: model).frame(width: 560, height: 540)
+        .tabItem { Label("Layout", systemImage: "rectangle.split.3x1") }.tag(SettingsTab.layout)
+      AppsPane(model: model).frame(width: 560, height: 540)
+        .tabItem { Label("Apps", systemImage: "square.grid.2x2") }.tag(SettingsTab.apps)
+      ShortcutsPane(model: model).frame(width: 560, height: 540)
+        .tabItem { Label("Shortcuts", systemImage: "keyboard") }.tag(SettingsTab.shortcuts)
+      DeveloperPane(model: model).frame(width: 640, height: 700)
+        .tabItem { Label("Developer", systemImage: "hammer") }.tag(SettingsTab.developer)
+    }
+  }
+}
+
+struct GeneralPane: View {
+  @Environment(\.openWindow) private var openWindow
+  @ObservedObject var model: Manager
+  @StateObject private var login = LoginItem()
+
+  var body: some View {
+    Form {
+      Section {
+        Toggle(
+          isOn: Binding(
+            get: { model.automatic || model.wantsTiling },
+            set: { $0 ? model.begin() : model.perform(.stop) })
+        ) {
+          Text("Tile windows")
+          Text(model.message)
+        }.disabled(model.blocked)
+        if model.needsAccess {
+          LabeledContent("Accessibility access is off") {
+            Button("Open System Settings…") { Desktop.openAccessSettings() }
+          }
+        }
+      } footer: {
+        Text("Windows get their original size and position back when you turn this off or quit.")
+      }
+      if !model.automatic, !model.pending.isEmpty {
+        Section("Recovery") {
+          LabeledContent("\(model.pending.count) window(s) to restore") {
+            HStack {
+              Button("Clear exited apps") { model.clearExited() }
+              Button("Restore originals") { model.restoreNow() }
+            }
+          }
+        }.disabled(model.busy || model.blocked)
+      }
+      Section {
+        Toggle(isOn: Binding(get: { login.isOn }, set: { login.set($0) })) {
+          Text("Open at login")
+          if let note = login.note { Text(note) }
+        }
+      }
+      Section {
+        LabeledContent("Activity log") {
+          Button("Show Log") { openWindow(id: "activity") }
+        }
+        LabeledContent("Version", value: Self.version)
+      }
+    }.formStyle(.grouped).onAppear { login.refresh() }
+  }
+
+  private static var version: String {
+    let info = Bundle.main.infoDictionary
+    return "\(info?["CFBundleShortVersionString"] as? String ?? "Development") beta"
+  }
+}
+
+/// macOS keeps this choice, and the user can also change it in System Settings.
+@MainActor
+final class LoginItem: ObservableObject {
+  @Published private(set) var isOn = false
+  @Published private(set) var note: String?
+
+  func refresh() {
+    let status = SMAppService.mainApp.status
+    isOn = status == .enabled || status == .requiresApproval
+    note =
+      status == .requiresApproval
+      ? "Allow it in System Settings under General, Login Items & Extensions." : nil
+  }
+
+  func set(_ on: Bool) {
+    do {
+      if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+      refresh()
+    } catch {
+      refresh()
+      note = "macOS refused: \(error.localizedDescription)"
+    }
   }
 }
 

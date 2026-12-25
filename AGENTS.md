@@ -1,10 +1,10 @@
 # Working on Azulejos
 
-Build the macOS window manager in Swift 6 at the repository root. Target macOS 14 or later. The Swift preview and the installed Rust/Rune app have separate builds, identities and recovery state. Keep the Swift package independent of Cargo, Rune and the Rust app.
+Build the macOS window manager in Swift 6 at the repository root. Target macOS 14 or later. The Swift app and the installed Rust/Rune app have separate builds, identities and recovery state. Keep the Swift package independent of Cargo, Rune and the Rust app.
 
 ## Start here
 
-1. Read [the roadmap](docs/roadmap.md), [architecture](docs/architecture.md), [macOS behavior](docs/macos-behavior.md) and [preview instructions](README.md). Check `git status --short` and inspect relevant staged, unstaged and untracked work. Preserve unrelated edits. The checkout may be ahead of the docs.
+1. Read [the roadmap](docs/roadmap.md), [architecture](docs/architecture.md), [macOS behavior](docs/macos-behavior.md) and [user guide](README.md). Check `git status --short` and inspect relevant staged, unstaged and untracked work. Preserve unrelated edits. The checkout may be ahead of the docs.
 2. Follow the user's scope. For open-ended development, pick the first ready unchecked roadmap item. Check its prerequisites, existing tests and current behavior before writing code. If it is already implemented, verify it and update its evidence.
 3. Reproduce a bug with a deterministic test or write a scenario for the new behavior. Implement the smallest complete change, including failure handling. Update docs and the roadmap in the same change.
 4. Always document the behavior you encounter. When macOS, an app or a tool does something the code must allow for, record it in [macOS behavior](docs/macos-behavior.md) in the same change, even if you find no fix. Say how it is known and what the code does about it. A commit message, code comment or chat reply is not enough.
@@ -22,7 +22,7 @@ Build the macOS window manager in Swift 6 at the repository root. Target macOS 1
 | `Sources/AzulejosCore/{Recovery,FileJournal,EarlierFolder}.swift` | Move coordination, backend and journal interfaces, durable file adapter, files of earlier previews |
 | `Sources/Azulejos/` | AppKit lifecycle, SwiftUI, manager, Accessibility (AX) and global shortcuts |
 | `Tests/AzulejosCoreTests/`, `Tests/Fixtures/` | Swift Testing scenarios, fakes and synthetic replays |
-| `Tools/TestWindows.swift`, `scripts/build-preview` | Disposable test app and local preview bundles |
+| `Tools/TestWindows.swift`, `scripts/build` | Disposable test app and local app bundles |
 
 The Rust fork of Spaceman is kept as a reference outside this repository, in `~/git/spaceman` on the development Mac. It is not on GitHub. Links in the docs go to [Spaceman at the commit it was forked from](https://github.com/anomalyco/spaceman/tree/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc), which lacks the changes of the fork. Use its reported regressions in `src/app/tests/reported/` to understand edge cases. Translate inputs and expected outcomes into independent Swift tests. Do not change the reference unless asked. For Rust changes, read `~/git/spaceman/AGENTS.md` and run `scripts/check` there. Builds here must never install or restart that app.
 
@@ -42,6 +42,7 @@ Run from the root on macOS with Swift 6 Command Line Tools.
 | `scripts/test --filter ghosttyReplayPreservesSlot` | Example focused regression |
 | `scripts/test` | Swift suite with the Command Line Tools macro workaround |
 | `scripts/check` | Before merge. Strict formatting, build, Swift tests and staged/unstaged whitespace checks |
-| `scripts/build-preview` | Builds locally signed bundles in `.build/preview` without installing them |
+| `scripts/build` | Builds locally signed bundles in `.build/app` without installing them |
+| `scripts/install` | Builds and replaces `/Applications/Azulejos.app`. Only when the user asks |
 
 Report local checks in the PR. A passing unit suite does not establish live AX behavior. For [live testing](README.md#test-real-windows), use isolated state and disposable windows only. First confirm other managers are disabled and parked windows restored. Restore and verify originals before closing test windows. Never run the gauntlet or disable Dock shortcuts on an active desk Mac.

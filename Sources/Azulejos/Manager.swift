@@ -58,13 +58,21 @@ final class Manager: ObservableObject {
   /// Included apps that the last preview or pass could not read.
   @Published private(set) var unreadable: Set<ProcessIdentity> = []
   @Published private(set) var displays: [Display] = []
-  @Published var message = "Preview to see which windows would be tiled."
+  @Published var message = "Tiling is off."
   @Published var busy = false
   @Published var pending = RecoveryRecord()
   @Published var confirmed = false
   @Published private(set) var automatic = false
-  @Published private var pausedApps: Set<ProcessIdentity>?
-  var paused: Bool { pausedApps != nil }
+  /// The user wants tiling, also while something keeps it from starting.
+  @Published private(set) var wantsTiling = false
+  @Published private(set) var needsAccess = false
+  /// The steps before a start that were tried and must not repeat at once.
+  private var triedRestore = false
+  private var triedPreview = false
+  private var cancelWait: (@MainActor () -> Void)?
+  /// Where the settings window is, and how often something asked to show it.
+  @Published var tab = SettingsTab.general
+  @Published private(set) var settingsRequests = 0
   /// Failed passes in a row of each app that fails now.
   private var failing: [ProcessIdentity: Int] = [:]
   private var loop: ObservationLoop?
@@ -78,6 +86,9 @@ final class Manager: ObservableObject {
   private let locked: @MainActor () -> Bool
   private let transition: @MainActor ([Display]) -> Spaces.Transition?
   private let presence: @MainActor (ProcessIdentity) -> Presence
+  private let trusted: @MainActor () -> Bool
+  private let askAccess: @MainActor () -> Void
+  private let rival: @MainActor () -> String?
   private let shortcuts: any ShortcutRegistration
   private let keyboard: any KeyboardSource
   private let secureInput: @MainActor () -> Bool
@@ -134,7 +145,10 @@ final class Manager: ObservableObject {
     showLanding: @escaping @MainActor (CGRect?) -> Void = { LandingOutline.shared.show($0) },
     locked: @escaping @MainActor () -> Bool = { SessionState.locked() },
     transition: @escaping @MainActor ([Display]) -> Spaces.Transition? = { Spaces.transition($0) },
-    presence: @escaping @MainActor (ProcessIdentity) -> Presence = { Presence($0) }
+    presence: @escaping @MainActor (ProcessIdentity) -> Presence = { Presence($0) },
+    trusted: @escaping @MainActor () -> Bool = { AXIsProcessTrusted() },
+    askAccess: @escaping @MainActor () -> Void = { Desktop.askAccess() },
+    rival: @escaping @MainActor () -> String? = { Desktop.rival() }
   ) {
     if let snapshot {
       readFocus = { try? snapshot($0).focused }
@@ -171,6 +185,9 @@ final class Manager: ObservableObject {
     self.locked = locked
     self.transition = transition
     self.presence = presence
+    self.trusted = trusted
+    self.askAccess = askAccess
+    self.rival = rival
     self.shortcuts = shortcuts
     self.keyboard = keyboard
     self.secureInput = secureInput
@@ -190,7 +207,7 @@ final class Manager: ObservableObject {
       }
       pending = try journal.load()
       activity.record(
-        pending.isEmpty ? "Preview started" : "Preview started with pending restoration")
+        pending.isEmpty ? "Azulejos started" : "Azulejos started with pending restoration")
       if !pending.isEmpty { message = "A previous session needs restoration." }
     } catch {
       activity.failure("Open recovery session", error)
@@ -210,7 +227,7 @@ final class Manager: ObservableObject {
   static func explain(_ error: any Error) -> String {
     switch error as? RecoveryError {
     case .inUse:
-      "Another or an earlier copy of the preview is running. Quit it, then reopen this one."
+      "Another or an earlier copy of Azulejos is running. Quit it, then reopen this one."
     case .unknownVersion(let version):
       "The recovery file uses version \(version), which this copy does not know. Restore with the copy that wrote it. No windows will be moved."
     case .damaged:
@@ -218,7 +235,7 @@ final class Manager: ObservableObject {
     case .invalid:
       "The recovery file has entries that cannot be right. It was left unchanged and no windows will be moved."
     case .earlierRecord:
-      "An earlier copy of the preview also has windows to restore. Restore them with that copy, then reopen this one. No windows will be moved."
+      "An earlier copy of Azulejos also has windows to restore. Restore them with that copy, then reopen this one. No windows will be moved."
     case .unreadable, nil:
       "Cannot open the recovery file or its folder. Check its permissions. No windows will be moved."
     }
@@ -313,7 +330,7 @@ final class Manager: ObservableObject {
   func focus(_ row: MenuWindow) {
     let process = row.process
     let window = row.window
-    guard row.generation == menuGeneration, !paused, !blocked, included.contains(process),
+    guard row.generation == menuGeneration, !blocked, included.contains(process),
       session.tracker.slots.contains(where: {
         $0.id == row.id && $0.process == process && $0.binding?.id == window
       })
@@ -368,7 +385,7 @@ final class Manager: ObservableObject {
   func refreshMenuFocus(ownsKeyWindow: Bool = false) -> Task<Void, Never>? {
     updateMenuFront(ownsKeyWindow: ownsKeyWindow)
     guard let process = menuFront, session.members.contains(process),
-      included.contains(process), !locked(), !paused, !blocked, automatic || !busy
+      included.contains(process), !locked(), !blocked, automatic || !busy
     else { return nil }
     let generation = menuGeneration
     return Task { [readFocus] in
@@ -550,7 +567,6 @@ final class Manager: ObservableObject {
   }
 
   private func choiceChanged() {
-    pausedApps = nil
     saveSettings()
     confirmed = false
     if automatic { return loop?.receive(.apps) ?? () }
@@ -592,7 +608,7 @@ final class Manager: ObservableObject {
     confirmed = false
     displays = []
     hasPreview = false
-    message = "Preview to see which windows would be tiled."
+    message = "Tiling is off."
   }
 
   /// Arrange what the preview read, without the apps that were excluded since.
@@ -617,11 +633,8 @@ final class Manager: ObservableObject {
 
   /// Read the included apps and show where their windows would go. Moves nothing.
   @discardableResult
-  func preview() -> Task<Void, Never>? { preview(resuming: nil) }
-
-  private func preview(resuming consent: Set<ProcessIdentity>?) -> Task<Void, Never>? {
+  func preview() -> Task<Void, Never>? {
     guard !busy, !automatic, pending.isEmpty, !blocked else { return nil }
-    pausedApps = nil
     refreshApps()
     reset()
     let processes = included
@@ -629,14 +642,7 @@ final class Manager: ObservableObject {
     activity.record("Preview requested · \(processes.count) apps")
     busy = true
     return Task {
-      defer {
-        let resume = consent == previewed && hasPreview && quitting == nil && !included.isEmpty
-        finish()
-        if resume {
-          confirmed = true
-          startAutomatic()
-        }
-      }
+      defer { finish() }
       var results: [(process: ProcessIdentity, result: Result<Evidence, any Error>)] = []
       for process in processes {
         let result = await worker.run { Result { try read(process) } }
@@ -713,7 +719,13 @@ final class Manager: ObservableObject {
     busy = false
     let done = quitting
     quitting = nil
-    done?()
+    if let done { done() } else { advance() }
+  }
+
+  /// The user asks for it, so this is tried again also after an incomplete restore.
+  func restoreNow() {
+    confirmed = true
+    restore()
   }
 
   func restore(reason: String = "") {
@@ -848,6 +860,60 @@ extension Manager {
       && !included.isEmpty && previewed == Set(included)
   }
 
+  /// Tile from now on. Whatever keeps it from starting is waited for.
+  func begin() {
+    guard !wantsTiling, !automatic else { return }
+    wantsTiling = true
+    (triedRestore, triedPreview) = (false, false)
+    if !busy, hasPreview { reset() }
+    advance()
+    if needsAccess { askAccess() }
+  }
+
+  /// Take the next step to a start. Everything that ends an operation comes here.
+  private func advance() {
+    cancelWait?()
+    cancelWait = nil
+    guard wantsTiling, !automatic, !busy, !blocked else { return }
+    needsAccess = !trusted()
+    if needsAccess {
+      triedRestore = false
+      return wait("Allow Accessibility access for Azulejos in System Settings. Tiling starts then.")
+    }
+    if let rival = rival() {
+      return wait("\(rival) also arranges windows. Quit it, and tiling starts.")
+    }
+    if !pending.isEmpty {
+      if pending.sessions.contains(where: { presence($0.process) == .exited }) { clearExited() }
+    }
+    if !pending.isEmpty {
+      guard !triedRestore else { return }
+      triedRestore = true
+      return restoreNow()
+    }
+    refreshApps()
+    confirmed = true
+    if canStart { return startAutomatic() }
+    confirmed = false
+    guard !triedPreview else {
+      triedPreview = false
+      return wait("Could not read the windows. Trying again.")
+    }
+    triedPreview = true
+    preview()
+  }
+
+  private func wait(_ reason: String) {
+    message = reason
+    cancelWait = time.wake(at: time.now + .seconds(2)) { [weak self] in self?.advance() }
+  }
+
+  /// Show the settings window, which the menu bar item opens.
+  func showSettings(_ tab: SettingsTab? = nil) {
+    if let tab { self.tab = tab }
+    settingsRequests += 1
+  }
+
   func startAutomatic() {
     guard canStart else { return }
     refreshApps()
@@ -858,6 +924,7 @@ extension Manager {
       return
     }
     automatic = true
+    (triedRestore, triedPreview) = (false, false)
     busy = true
     restoreOnQuit = true
     confirmed = false
@@ -883,19 +950,15 @@ extension Manager {
       report: { [weak self] in self?.handle($0) })
   }
 
-  func pause() {
-    guard automatic else { return }
-    pausedApps = Set(included)
-    stopAutomatic()
-  }
-
-  func resume() -> Task<Void, Never>? {
-    guard let pausedApps else { return nil }
-    return preview(resuming: pausedApps)
-  }
-
   func stopAutomatic() {
-    guard automatic else { return }
+    wantsTiling = false
+    needsAccess = false
+    cancelWait?()
+    cancelWait = nil
+    guard automatic else {
+      if !blocked, pending.isEmpty, !busy { message = "Tiling is off." }
+      return
+    }
     shortcuts.stop()
     loop?.stop()
     message = "Stopping automatic tiling…"
@@ -993,12 +1056,11 @@ extension Manager {
     let reason: String
     switch end {
     case .stopped:
-      reason = paused ? "Automatic tiling paused." : "Automatic tiling stopped."
+      reason = "Automatic tiling stopped."
     case .denied:
-      pausedApps = nil
       reason = "Automatic tiling stopped because Accessibility access was lost."
     case .failed:
-      pausedApps = nil
+      wantsTiling = false
       reason = "Automatic tiling stopped because the recovery file could not be used."
     }
     shortcuts.stop()

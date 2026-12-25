@@ -4,15 +4,15 @@ This is a draft for roadmap item P3. It maps every user-facing feature in the Ru
 
 | Status | Meaning |
 | --- | --- |
-| Supported | Works in the preview, with the source or test named. Live behavior on real apps still needs P2. |
+| Supported | Works in the Swift app, with the source or test named. Live behavior on real apps still needs P2. |
 | Partial | Some of the behavior works. The note gives the gap, and the roadmap ID owns the rest. |
-| Planned | Not in the preview. The roadmap ID covers it. |
+| Planned | Not in the Swift app. The roadmap ID covers it. |
 | Deferred | Not planned for 1.0. Rust Labs need D1 to accept them first. |
-| Unassigned | Not in the preview, and no roadmap item covers it. See [features without a roadmap ID](#features-without-a-roadmap-id). |
+| Unassigned | Not in the Swift app, and no roadmap item covers it. See [features without a roadmap ID](#features-without-a-roadmap-id). |
 | Dropped | Left out of Swift. See [decisions](#decisions). |
 | Proposed drop | Recommended to leave out of Swift. Not confirmed yet. |
 
-The preview tiles every included app on every display. It saves the layout, the gap, the choice of apps, the shortcuts and the places of windows between launches. "Settings" in the Rust column means the app's Settings window.
+Azulejos tiles every included app on every display. It saves the layout, the gap, the choice of apps, the shortcuts and the places of windows between launches. "Settings" in the Rust column means the app's Settings window.
 
 ## Shortcuts and focus
 
@@ -79,7 +79,7 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 
 ## Workspaces
 
-Each display has one fixed workspace with a separate arrangement per macOS Space. The preview never parks windows. See [decisions](#decisions).
+Each display has one fixed workspace with a separate arrangement per macOS Space. Azulejos never parks windows. See [decisions](#decisions).
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
@@ -129,11 +129,11 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| Menu-bar item | Shows layouts, workspaces and errors. `menu_bar_icon` is `full`, `compact` or `off`. | Partial | U2 | Gaucho icon, layouts by display, checked focus, clickable windows, commands, pause, resume and a link to recovery. No numbered workspaces or selectable icon styles |
+| Menu-bar item | Shows layouts, workspaces and errors. `menu_bar_icon` is `full`, `compact` or `off`. | Partial | U2 | Gaucho icon, layouts by display, checked focus, clickable windows, commands, start, stop and a link to recovery. No numbered workspaces or selectable icon styles |
 | Settings window | General, Layout, Rules, Workspaces, Shortcuts, Activity and Labs panes | Partial | U2 | [Settings](../Sources/Azulejos/SettingsView.swift) has panes for the layout and gap, the rule of each app and the shortcuts |
 | Setup tour | Guides permission, suggests an arrangement and offers practice | Planned | U2 | U2 covers onboarding, not the suggested arrangement |
 | Launch at login | Off or on, with approval status | Planned | U2 | |
-| Pause and resume | Pause restores parked windows. Tiling resumes at launch. | Partial | U2 | Pause attempts restoration. Resume previews again and can reuse consent for the same included processes during this run. No automatic start at launch. `menuListsManagedWindowsAndResumesOnlyTheSameApps` |
+| Pause and resume | Pause restores parked windows. Tiling resumes at launch. | Supported | U2 | **Stop Tiling** attempts restoration and **Start Tiling** goes on with the saved places. Tiling starts at launch. `tilingStartsByItselfUntilTheUserStopsIt` |
 | Restore on quit | Tries for 15 seconds, then keeps unrestored entries | Supported | B3 | Swift tries once and keeps failed entries. [App](../Sources/Azulejos/App.swift), `restoreRetainsOnlyUnconfirmedEntriesAndSurvivesWriteFailure` |
 | Recover after a crash | The next launch restores or resumes from saved frames | Partial | R3, R4 | Swift waits for you to click Restore originals. `relaunchReadsPrivateJournalAndRefusesCorruption` |
 | Single running copy | `control.lock` | Supported | B3 | `recoveryIsExclusiveAndWaitsForConfirmation` |
@@ -143,7 +143,7 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 
 ## CLI and control interfaces
 
-The preview has no user CLI, socket or URL scheme. Its `--check-accessibility` argument only serves [a script](../scripts/check-accessibility). The CLI is deferred, and U3 holds its place. See [decisions](#decisions).
+Azulejos has no user CLI, socket or URL scheme. Its `--check-accessibility` argument only serves [a script](../scripts/check-accessibility). The CLI is deferred, and U3 holds its place. See [decisions](#decisions).
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
@@ -178,7 +178,7 @@ All eight are off by default in Rust.
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
 | macOS version | 14 or later, not checked on clean machines | Supported | Q1 | [Package](../Package.swift) sets the minimum. Q1 tests the versions. |
-| Processor | Release downloads are Apple silicon only | Planned | Q3 | The preview builds for the Mac it runs on. See [decisions](#decisions). |
+| Processor | Release downloads are Apple silicon only | Planned | Q3 | Azulejos builds for the Mac it runs on. See [decisions](#decisions). |
 | Private window ID symbol | Needed to match windows. No SIP change. | Supported | Q1 | [Accessibility](../Sources/Azulejos/Accessibility.swift) fails the connection if it is missing. This does not itself end the session. Q1 adds a test. |
 | Mac App Store | Not possible with private symbols | Proposed drop | None | Swift has the same limit |
 | Self-moving windows | Windows that keep leaving the parking spot become `parking_exempt` | Deferred | None | See [decisions](#decisions) |

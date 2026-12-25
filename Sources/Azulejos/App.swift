@@ -21,20 +21,18 @@ enum PreviewEntry {
 struct AzulejosApp: App {
   @NSApplicationDelegateAdaptor(Delegate.self) var delegate
 
+  /// No window opens at launch. The first scene is the menu bar item, and that needs none.
   var body: some Scene {
-    Window("Azulejos · Swift Preview", id: "manager") {
-      Panel(model: delegate.manager)
-    }.defaultSize(width: 680, height: 680)
+    MenuBarExtra {
+      MenuBar(model: delegate.manager)
+    } label: {
+      MenuBarIcon(model: delegate.manager)
+    }
+    Settings { SettingsView(model: delegate.manager) }
     Window("Activity Log", id: "activity") {
       ActivityWindow(log: delegate.manager.activity)
     }.defaultSize(width: 780, height: 440)
       .keyboardShortcut("l", modifiers: [.command, .shift])
-    Settings { SettingsView(model: delegate.manager) }
-    MenuBarExtra {
-      MenuBar(model: delegate.manager)
-    } label: {
-      MenuBarIcon()
-    }
   }
 }
 
@@ -61,8 +59,6 @@ final class Delegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    NSApp.setActivationPolicy(.regular)
-    NSApp.activate(ignoringOtherApps: true)
     NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
     ) { [weak self] _ in
@@ -78,6 +74,14 @@ final class Delegate: NSObject, NSApplicationDelegate {
     ) { [weak self] _ in
       MainActor.assumeIsolated { self?.manager.spaceChanged() }
     }
+    manager.begin()
+    if manager.blocked || manager.needsAccess { manager.showSettings(.general) }
+  }
+
+  /// Opening the app again is the way in when the menu bar has no room for its item.
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+    manager.showSettings()
+    return false
   }
 
   @objc private func menuOpened(_ notification: Notification) {
@@ -110,18 +114,6 @@ final class Delegate: NSObject, NSApplicationDelegate {
   }
 }
 
-struct Preferences: View {
-  @ObservedObject var model: Manager
-  var body: some View {
-    Form {
-      LayoutPickers(model: model)
-      Stepper(
-        "Gap \(Int(model.gap)) pt", value: Binding(get: { model.gap }, set: { model.gap = $0 }),
-        in: SavedSettings.gaps, step: LayoutSettings.gapStep)
-    }.disabled(model.fixesLayout)
-  }
-}
-
 /// The layout of every connected display, and that of all others.
 struct LayoutPickers: View {
   @ObservedObject var model: Manager
@@ -145,74 +137,31 @@ struct LayoutPickers: View {
   }
 }
 
-struct Panel: View {
-  @Environment(\.openWindow) private var openWindow
-  @Environment(\.dismissWindow) private var dismissWindow
+/// What would be tiled and where, for trying a part of the apps by hand.
+struct DeveloperPane: View {
   @ObservedObject var model: Manager
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      HStack {
-        Label("Window layout", systemImage: "rectangle.split.3x1").font(.title2.bold())
-        Spacer()
-        Button {
-          openWindow(id: "activity")
-        } label: {
-          Label("Log", systemImage: "list.bullet.rectangle")
-        }
-        SettingsLink { Label("Settings", systemImage: "gearshape") }
-        Button("Accessibility…") {
-          if let url = URL(
-            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-          {
-            NSWorkspace.shared.open(url)
-          }
-        }
-      }
-      Preferences(model: model)
+    VStack(alignment: .leading, spacing: 14) {
       Diagram(displays: model.displays, names: Desktop.displayNames(), tiles: model.tiles)
-        .frame(height: 220)
+        .frame(height: 200)
       Text(model.message).font(.callout).foregroundStyle(.secondary)
-      if model.automatic {
-        CommandBar(model: model)
-        AppList(model: model)
-        HStack {
+      if model.automatic { CommandBar(model: model) }
+      AppList(model: model).disabled(!model.automatic && (model.busy || model.blocked))
+      HStack {
+        if model.automatic || model.wantsTiling {
+          Text("Turn tiling off to preview without moving windows.").font(.callout)
+            .foregroundStyle(.secondary)
           Spacer()
-          Button("Stop and restore") { model.perform(.stop) }.buttonStyle(.borderedProminent)
-        }
-      } else if !model.pending.isEmpty {
-        Text("\(model.pending.count) window(s) saved for restoration").font(.headline)
-        Spacer()
-        HStack {
-          if !model.restoreOnQuit {
-            Toggle("Other managers are off", isOn: $model.confirmed)
-          }
-          Button("Clear exited apps") { model.clearExited() }
-          Spacer()
-          Button("Restore originals") { model.restore() }.disabled(
-            !model.restoreOnQuit && !model.confirmed
-          ).buttonStyle(.borderedProminent)
-        }.disabled(model.busy || model.blocked)
-      } else {
-        AppList(model: model).disabled(model.busy || model.blocked)
-        Text(
-          "Windows of the apps that are turned on will be moved and resized. Their original frames are saved first and restored when you stop or quit."
-        ).font(.callout).fixedSize(horizontal: false, vertical: true)
-        HStack {
+          Button("Stop and restore") { model.perform(.stop) }
+        } else {
           Toggle("Other window managers are off", isOn: $model.confirmed)
             .disabled(!model.hasPreview)
           Spacer()
           Button("Preview") { model.preview() }.keyboardShortcut("p")
-          Button("Start automatic tiling") { model.startAutomatic() }
-            .disabled(!model.canStart).buttonStyle(.borderedProminent)
-        }.disabled(model.busy || model.blocked)
-      }
-    }.padding(22).frame(minWidth: 640, minHeight: 690)
-      .onDisappear { dismissWindow(id: "activity") }
-      .onAppear {
-        if !model.blocked && model.pending.isEmpty && !model.paused && !model.hasPreview {
-          model.preview()
+          Button("Start with these apps") { model.startAutomatic() }.disabled(!model.canStart)
         }
-      }
+      }.disabled(!model.automatic && (model.busy || model.blocked || !model.pending.isEmpty))
+    }.padding(20)
   }
 }
 
