@@ -155,6 +155,9 @@ public struct Automatic: Sendable {
     /// For each of them the others that were open at the same time as windows of their own, and where
     /// it was itself when it was last seen with that one.
     var apart: [UInt32: [UInt32: CGRect]] = [:]
+    /// Tabs that came to a desktop where another one just was, with the original of that. Kept until
+    /// they are saved, because they cannot always be tiled at once.
+    var heirs: [UInt32: WindowSample] = [:]
   }
   /// Where each window was at the end of a pass, or where one of ours put it. A window that is
   /// elsewhere now was changed by someone else.
@@ -641,10 +644,10 @@ extension Automatic {
       vacated[process, default: [:]][slot.lastSeen.id] = slot.lastSeen.frame
       if let place = place(of: slot) { arrangement.close(place, of: process, at: read.upperBound) }
     }
-    look(at: process, slots: before, evidence)
     var record = pass.record
+    look(at: process, slots: before, evidence, record[process])
     record[process] = originals(
-      record[process], after: changes, from: before, now: after, evidence: evidence)
+      record[process], of: process, after: changes, from: before, now: after, evidence: evidence)
     if case .complete(let windows, let excluded, let existing, _, _, _, _) = evidence,
       !tracker.isSettling(process)
     {
@@ -797,14 +800,21 @@ extension Automatic {
   /// Note which windows are open beside each other. A tab that is left behind when another one is
   /// dragged out gets on a desktop in the same moment in which that one leaves. So only the first read
   /// with both on a desktop can tell, and only if the other one is where it was.
-  private mutating func look(at process: ProcessIdentity, slots: [Slot], _ evidence: Evidence) {
+  private mutating func look(
+    at process: ProcessIdentity, slots: [Slot], _ evidence: Evidence, _ saved: [WindowSample]
+  ) {
     guard case .complete(_, _, _, let spaces, _, _, let surfaces?) = evidence else { return }
     let last = beside[process] ?? Beside()
     var next = Beside(open: surfaces.filter { spaces[$0.key] != nil }.mapValues(\.frame))
-    func isInPlace(_ id: UInt32, _ frame: CGRect) -> Bool {
-      let known = [last.open[id], slots.first { $0.lastSeen.id == id }?.lastSeen.frame]
+    /// Where it was read last, and where one of ours put it since.
+    func places(_ id: UInt32) -> [CGRect] {
+      let slot = slots.first { $0.lastSeen.id == id }
+      return [last.open[id], slot?.lastSeen.frame, slot.flatMap { frames[$0.id] }]
         .compactMap { $0 }
-      return known.isEmpty || known.contains { tracker.matches($0, frame) }
+    }
+    func isInPlace(_ id: UInt32, _ frame: CGRect) -> Bool {
+      let places = places(id)
+      return places.isEmpty || places.contains { tracker.matches($0, frame) }
     }
     for (id, frame) in next.open {
       // One that closed does not turn a window that stayed where it was into its tab.
@@ -819,6 +829,13 @@ extension Automatic {
         }
       }
       next.apart[id] = others
+      next.heirs[id] = last.heirs[id]
+      if beside[process] != nil, last.open[id] == nil {
+        next.heirs[id] = saved.first { entry in
+          others[entry.id] == nil && entry.id != id
+            && places(entry.id).contains { tracker.matches($0, frame) }
+        }
+      }
     }
     beside[process] = next
   }
@@ -827,13 +844,13 @@ extension Automatic {
   /// such as the tab left behind when another is dragged out, takes the original of that tile. Its
   /// own frame is one of ours and must not be saved as an original.
   private func originals(
-    _ saved: [WindowSample], after changes: [Change], from before: [Slot], now after: [Slot],
+    _ saved: [WindowSample], of process: ProcessIdentity, after changes: [Change],
+    from before: [Slot], now after: [Slot],
     evidence: Evidence
   ) -> [WindowSample] {
     var result = saved
-    var tiles = before.first.flatMap { vacated[$0.process] } ?? [:]
+    var tiles = vacated[process] ?? [:]
     for slot in before { tiles[slot.lastSeen.id] = slot.lastSeen.frame }
-    let apart = after.first.flatMap { beside[$0.process]?.apart } ?? [:]
     // Even after the AX settle period, a still-visible surface cannot donate its
     // original to a neighbor. A detached tab, in contrast, moved away from the tile.
     if case .complete(_, _, _, let spaces, _, _, let surfaces?) = evidence {
@@ -845,6 +862,17 @@ extension Automatic {
         return !tracker.matches(surface.frame, frame)
       }
     }
+    // Our frame must not become the original of a tab that cannot be tiled yet. If the one before is a
+    // tab in the background, it can come back, so it keeps the only entry until this one is tiled.
+    let look = beside[process]
+    if case .complete(_, _, let existing, _, _, _, _) = evidence, let look {
+      for (id, entry) in look.heirs.sorted(by: { $0.key < $1.key })
+      where !result.contains(where: { $0.id == id })
+        && (look.open[entry.id] != nil || !existing.contains(entry.id))
+      {
+        result.append(WindowSample(id: id, frame: entry.frame))
+      }
+    }
     for change in changes {
       switch change {
       case .replaced(_, let old, let current):
@@ -854,10 +882,15 @@ extension Automatic {
           result[index] = result[index].rebound(to: current)
         }
       case .inserted(let id, let window):
-        guard !result.contains(where: { $0.id == window }),
+        guard !result.contains(where: { $0.id == window }) else { continue }
+        if let entry = look?.heirs[window] {
+          result.append(WindowSample(id: window, frame: entry.frame))
+          continue
+        }
+        guard
           let frame = after.first(where: { $0.id == id })?.lastSeen.frame,
           let original = saved.first(where: { entry in
-            guard apart[window]?[entry.id] == nil else { return false }
+            guard look?.apart[window]?[entry.id] == nil else { return false }
             return tiles[entry.id].map { tracker.matches($0, frame) } ?? false
           })
         else { continue }

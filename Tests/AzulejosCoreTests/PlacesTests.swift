@@ -411,6 +411,80 @@ func aTabLeftBehindGetsTheOriginalAlsoIfTheOtherGoesToAnotherSpace(delay: Int) t
   #expect(world.record[two].first { $0.id == 22 }?.frame == place(20))
 }
 
+/// Window 22 is a tab in the background of 21, which is tiled.
+private func tabs() throws -> World {
+  let world = World()
+  world.displays = [
+    Display(
+      id: 1, area: CGRect(x: 0, y: 0, width: 1200, height: 800), space: 10, desktops: [10, 11])
+  ]
+  world.open(21, in: two, at: place(20))
+  world.open(12, in: one, at: place(300))
+  try world.settle()
+  world.open(22, in: two, at: try #require(world.frame(21)), home: place(20)) {
+    ($0.listed, $0.onScreen, $0.space) = (false, false, nil)
+  }
+  for _ in 0..<3 { try world.pass() }
+  return world
+}
+
+/// The tab that comes to the front stands in our tile from then on, also while it cannot be tiled yet.
+@Test(arguments: [0, 1, 3], [false, true])
+func aTabLeftBehindWaitsWithTheOriginal(delay: Int, isRetiled: Bool) throws {
+  let world = try tabs()
+  if isRetiled {
+    // The last thing that happened to the tile is a write that no read has seen.
+    world.gap = 20
+    try world.pass()
+    let tile = try #require(world.frame(21))
+    world.apps[two]?.windows[22]?.frame = tile
+  }
+  world.apps[two]?.windows[21]?.frame = place(400)
+  world.apps[two]?.windows[22]?.listed = true
+  world.apps[two]?.windows[22]?.onScreen = true
+  world.apps[two]?.windows[22]?.space = 10
+  world.apps[two]?.windows[22]?.exclusion = delay == 0 ? nil : .fixed
+  for _ in 0..<delay {
+    try world.pass()
+    #expect(world.record[two].first { $0.id == 22 }?.frame == place(20))
+  }
+  world.apps[two]?.windows[22]?.exclusion = nil
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.record[two].first { $0.id == 22 }?.frame == place(20))
+  #expect(world.record[two].first { $0.id == 21 }?.frame == place(20))
+  try world.stop()
+  #expect(world.frame(22) == place(20))
+}
+
+/// The same where the front tab closes or goes to the background, as when the user picks another one.
+@Test(arguments: [0, 1, 6], [false, true])
+func theNextTabInFrontGetsTheOriginal(delay: Int, closes: Bool) throws {
+  let world = try tabs()
+  if closes {
+    world.close(21, in: two)
+  } else {
+    world.apps[two]?.windows[21]?.listed = false
+    world.apps[two]?.windows[21]?.onScreen = false
+    world.apps[two]?.windows[21]?.space = nil
+  }
+  world.apps[two]?.windows[22]?.listed = true
+  world.apps[two]?.windows[22]?.onScreen = true
+  world.apps[two]?.windows[22]?.space = 10
+  world.apps[two]?.windows[22]?.exclusion = delay == 0 ? nil : .fixed
+  for _ in 0..<delay {
+    try world.pass()
+    #expect(world.record[two].contains { $0.frame == place(20) })
+  }
+  world.apps[two]?.windows[22]?.exclusion = nil
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.record[two].first { $0.id == 22 }?.frame == place(20))
+  if closes { #expect(world.record[two].count == 1) }
+  try world.stop()
+  #expect(world.frame(22) == place(20))
+}
+
 // MARK: A new session
 
 @Test func aNewSessionPutsWindowsBackWhereTheyWere() throws {
