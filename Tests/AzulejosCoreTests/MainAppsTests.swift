@@ -287,8 +287,8 @@ private func quit(_ process: ProcessIdentity, _ world: World) throws {
   ]
   let others = Command.assignable.filter { !settings.contains($0) }
   var queue = CommandQueue()
-  for command in settings { queue.add(command) }
-  for command in others.prefix(8) { queue.add(command) }
+  for command in settings { queue.add(command, at: .zero) }
+  for command in others.prefix(8) { queue.add(command, at: .zero) }
   queue.discardWindowCommands()
   #expect(queue.entries.map(\.command) == settings)
   // The three places that ask agree.
@@ -305,7 +305,7 @@ private func quit(_ process: ProcessIdentity, _ world: World) throws {
   for command: Command in [
     .mainApp("a", 70), .mainApp("a", 75), .mainApp("b", 60), .mainApp("a", nil),
   ] {
-    queue.add(command)
+    queue.add(command, at: .zero)
   }
   #expect(
     queue.entries.map(\.command) == [.mainApp("a", 75), .mainApp("b", 60), .mainApp("a", nil)])

@@ -176,22 +176,26 @@ public struct CommandQueue: Sendable {
   public struct Entry: Equatable, Sendable {
     public let id: UInt64
     public let command: Command
-    /// The window it was found to be about. A discarded pass may have moved focus since.
-    public var subject: Int?
-    /// When it first had to wait for an app.
-    public var waitingSince: Duration?
+    /// When the user gave it, on the clock of the passes.
+    public let givenAt: Duration
+    /// What it was found to be about by the first pass that got to it. Focus may have moved since.
+    var origin: Origin?
+    public var subject: Int? { origin?.slot }
+  }
 
-    public init(id: UInt64, command: Command, subject: Int? = nil) {
-      self.id = id
-      self.command = command
-      self.subject = subject
-    }
+  struct Origin: Equatable, Sendable {
+    /// Nil if no managed window had focus, or if its app did not say which one.
+    var slot: Int?
+    /// The app that had the keyboard, and the window in front of all others. They have to do while an
+    /// app that never answered does not say which window it is.
+    let app: ProcessIdentity?
+    let window: UInt32?
   }
 
   /// Why a command changed nothing.
   public enum Refusal: String, Sendable {
     case noWindow = "no managed window has focus"
-    case unavailable = "the selected window is unavailable"
+    case unavailable = "its window is no longer available"
     case nothingThere = "nothing is that way"
     case noDisplay = "no other display shows a desktop"
     case floating = "the window floats"
@@ -205,6 +209,12 @@ public struct CommandQueue: Sendable {
     case refused(Refusal)
     /// An app that it needs does not answer.
     case waiting
+    /// It is too old, or it was meant for what a command before it would have led to.
+    case givenUp
+
+    /// It never got to its window, so nobody knows what the commands behind it were meant for. Any
+    /// other refusal leaves focus where the user sees it, as at the last window of a held key.
+    var losesFollowers: Bool { self == .givenUp || self == .refused(.unavailable) }
   }
 
   /// All of them are carried out in one pass, so only a session that cannot run passes gets here.
@@ -219,9 +229,9 @@ public struct CommandQueue: Sendable {
 
   public init() {}
 
-  /// Returns false if the queue is full, and then the command is dropped.
+  /// Returns false if the queue is full, and then the command is dropped. `now` is when it was given.
   @discardableResult
-  public mutating func add(_ command: Command) -> Bool {
+  public mutating func add(_ command: Command, at now: Duration) -> Bool {
     // Only the last value counts.
     switch (command, entries.last?.command) {
     case (.gap, .gap): entries.removeLast()
@@ -232,7 +242,7 @@ public struct CommandQueue: Sendable {
       entries.count >= Self.repeats
       && entries.suffix(Self.repeats).allSatisfy { $0.command == command }
     guard entries.count < Self.limit, !isRepeated else { return false }
-    entries.append(Entry(id: nextID, command: command))
+    entries.append(Entry(id: nextID, command: command, givenAt: now))
     nextID += 1
     return true
   }
@@ -248,28 +258,37 @@ public struct CommandQueue: Sendable {
   ///
   /// The layout of a discarded pass is gone, so its commands stay, each for the window it was about.
   /// A window that it raised stays raised, so what only asked for that is complete.
-  public mutating func settle(_ report: Automatic.Report, isDiscarded: Bool, at now: Duration)
-    -> [Command]
-  {
-    var expired: [Command] = []
+  public mutating func settle(_ report: Automatic.Report, isDiscarded: Bool) -> [Command] {
+    var givenUp: [Command] = []
     let raised = report.focused != nil || report.focusFailure != nil
+    // It may have been given while the pass ran, and then the pass did not know of it.
+    var isBehindLost = false
     entries = entries.compactMap { entry in
-      guard let outcome = report.outcomes[entry.id] else { return entry }
       var entry = entry
+      let outcome = report.outcomes[entry.id]
       switch outcome {
+      case nil:
+        guard isBehindLost, !entry.command.isSetting else { return entry }
+        givenUp.append(entry.command)
+        return nil
+      case .givenUp where isDiscarded: return entry
+      case .givenUp:
+        givenUp.append(entry.command)
+        isBehindLost = true
+        return nil
       case .done, .refused:
-        guard isDiscarded, !(raised && entry.command.onlyFocuses) else { return nil }
-        entry.subject = report.subjects[entry.id] ?? entry.subject
-      case .waiting:
-        let since = entry.waitingSince ?? now
-        guard now - since < Self.patience else {
-          expired.append(entry.command)
+        guard isDiscarded else {
+          isBehindLost = isBehindLost || outcome?.losesFollowers == true
           return nil
         }
-        entry.waitingSince = since
+        if raised, entry.command.onlyFocuses { return nil }
+      case .waiting: break
       }
+      var origin = entry.origin ?? Origin(app: report.front.app, window: report.front.window)
+      origin.slot = origin.slot ?? report.subjects[entry.id]
+      entry.origin = origin
       return entry
     }
-    return expired
+    return givenUp
   }
 }

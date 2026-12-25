@@ -72,8 +72,8 @@ final class ObservationLoop {
     let changed: Bool
     /// Commands that a pass which counts could not carry out, and why.
     let refused: [(command: Command, reason: CommandQueue.Refusal)]
-    /// Commands dropped because an app they needed did not answer.
-    let expired: [Command]
+    /// Commands that are dropped, see `CommandQueue.Outcome.givenUp`.
+    let givenUp: [Command]
   }
 
   enum End: Sendable {
@@ -197,7 +197,7 @@ final class ObservationLoop {
   func send(_ command: Command) -> Bool {
     // The session is about to end, and then nothing is left to do.
     guard !stopping, !ended else { return true }
-    guard commands.add(command) else { return false }
+    guard commands.add(command, at: time.now) else { return false }
     if rival() != nil { commands.discardWindowCommands() }
     receive(.command)
     return true
@@ -216,6 +216,8 @@ final class ObservationLoop {
       commands.discardWindowCommands()
       running?.lease.revoke()
     }
+    // `time` stops during sleep, so their age would not count.
+    if event == .sleep { commands.discardWindowCommands() }
     schedule.receive(event, at: now)
     // A window that is dragged sends events all the time, also while a pass runs.
     _ = isHeld(at: now)
@@ -406,7 +408,7 @@ final class ObservationLoop {
     case .discard: engine.carry(result.engine, at: time.now)
     }
     running = nil
-    let expired = commands.settle(done, isDiscarded: decision == .discard, at: time.now)
+    let givenUp = commands.settle(done, isDiscarded: decision == .discard)
     var wanted = settings
     for entry in commands.entries { wanted.apply(entry.command) }
     // Those that wait for an app are tried again when that is read again.
@@ -419,7 +421,7 @@ final class ObservationLoop {
           failures: Dictionary(
             uniqueKeysWithValues: done.failures.keys.map { ($0, schedule.failures(of: $0)) }),
           changed: !done.wrote.isEmpty || engine.plan.map(\.target) != before,
-          refused: refused, expired: expired)))
+          refused: refused, givenUp: givenUp)))
     advance()
   }
 
