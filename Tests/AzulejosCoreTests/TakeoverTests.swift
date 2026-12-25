@@ -1,0 +1,256 @@
+import CoreGraphics
+import Testing
+
+@testable import AzulejosCore
+
+// Starting again while windows of an earlier session could not be put back. `World` checks at every
+// write that the first original is on disk.
+
+private let one = app(1)
+private let two = app(2)
+
+private func at(_ x: CGFloat) -> CGRect { CGRect(x: x, y: 60, width: 400, height: 300) }
+
+/// Window 11 is on desktop 10, which is shown at the end. 21 and 12 are tiles on desktop 11.
+private func world() throws -> World {
+  let world = World()
+  world.displays = [
+    Display(
+      id: 1, area: CGRect(x: 0, y: 0, width: 1200, height: 800), space: 11, desktops: [10, 11])
+  ]
+  world.open(12, in: one, at: at(20))
+  world.open(21, in: two, at: at(300))
+  try world.settle()
+  world.show(10)
+  world.open(11, in: one, at: at(100))
+  try world.settle()
+  world.check()
+  return world
+}
+
+extension World {
+  fileprivate func original(_ id: UInt32, of process: ProcessIdentity) -> CGRect? {
+    record[process].first { $0.id == id }?.frame
+  }
+  fileprivate func change(
+    _ id: UInt32, of process: ProcessIdentity, _ edit: (inout Window) -> Void
+  ) {
+    if var window = apps[process]?.windows[id] {
+      edit(&window)
+      apps[process]?.windows[id] = window
+    }
+  }
+  /// The user goes to another tab of a window. The one before is in the background, on no Space.
+  fileprivate func switchTab(
+    of id: UInt32, to new: UInt32, in process: ProcessIdentity, closing: Bool
+  ) {
+    let old = apps[process]!.windows[id]!
+    open(new, in: process, at: old.frame, home: old.home) { $0.space = old.space }
+    if closing { return close(id, in: process) }
+    change(id, of: process) { ($0.listed, $0.onScreen, $0.space) = (false, false, nil) }
+  }
+  fileprivate func expectHome() {
+    for app in apps.values {
+      for (id, window) in app.windows where window.listed {
+        #expect(window.frame == window.home, "Window \(id)")
+      }
+    }
+  }
+}
+
+@Test func tilingStartsWhileWindowsOnAnotherSpaceWait() throws {
+  let world = try world()
+  let tile = world.frame(12)
+  #expect(try !world.restart())
+  #expect(world.frame(11) == at(100), "What is shown was put back")
+  #expect(world.record.count == 2)
+  try world.settle()
+  world.check()
+  #expect(world.engine.plan.map(\.window.id) == [11])
+
+  // Now the user goes there. Everything is still where the earlier session put it.
+  world.show(11)
+  try world.settle()
+  world.check()
+  #expect(Set(world.engine.plan.map(\.window.id)) == [12, 21])
+  #expect(world.frame(12) == tile, "They have their remembered tiles")
+  world.gap = 20
+  try world.settle()
+  #expect(world.original(12, of: one) == at(20) && world.original(21, of: two) == at(300))
+  try world.stop()
+  world.show(10)
+  #expect(try world.stop().isEmpty)
+  world.expectHome()
+}
+
+@Test func originalsSurviveASecondRestart() throws {
+  let world = try world()
+  for _ in 0..<2 {
+    #expect(try !world.restart())
+    try world.settle()
+    world.check()
+    #expect(world.original(12, of: one) == at(20) && world.original(21, of: two) == at(300))
+  }
+  world.show(11)
+  try world.settle()
+  #expect(try !world.restart(), "Now 11 is the one that cannot be reached")
+  #expect(world.frame(12) == at(20) && world.original(12, of: one) == nil)
+  try world.settle()
+  world.show(10)
+  try world.settle()
+  world.check()
+  try world.stop()
+  world.show(11)
+  #expect(try world.stop().isEmpty)
+  world.expectHome()
+}
+
+@Test func onlyTheSameLaunchOfAnAppIsTakenOver() throws {
+  let world = try world()
+  let again = app(2, launch: 2)
+  try world.restart {
+    world.apps[two] = nil
+    // Its window IDs can be the same. They are other windows.
+    world.open(21, in: again, at: at(500)) { $0.space = 11 }
+  }
+  try world.settle()
+  #expect(world.record[two].isEmpty && world.original(12, of: one) == at(20))
+  world.show(11)
+  try world.settle()
+  world.check()
+  #expect(world.original(21, of: again) == at(500))
+}
+
+@Test func anAppThatExitsAfterTheTakeoverLosesItsEntries() throws {
+  let world = try world()
+  try world.restart()
+  world.apps[two] = nil
+  try world.pass(exited: [two])
+  #expect(world.record[two].isEmpty && world.original(12, of: one) == at(20))
+}
+
+@Test func aWindowThatClosedMeanwhileDoesNotWaitForever() throws {
+  let world = try world()
+  try world.restart { world.close(12, in: one) }
+  for _ in 0..<4 { try world.pass() }
+  world.check()
+  #expect(world.original(12, of: one) == nil)
+  #expect(world.original(21, of: two) == at(300))
+  #expect(world.engine.setAside.isEmpty)
+}
+
+/// It may not be shown for a long time, so its entry must not be dropped before.
+@Test(arguments: [true, false])
+func aTabThatChangedWhileNothingWasTiledGetsTheOriginal(_ closed: Bool) throws {
+  let world = try world()
+  try world.restart { world.switchTab(of: 12, to: 13, in: one, closing: closed) }
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.original(13, of: one) == at(20))
+  world.show(11)
+  world.gap = 20
+  try world.settle()
+  world.check()
+  #expect(world.frame(13) != at(20) && world.original(13, of: one) == at(20))
+  try world.stop()
+  #expect(world.frame(13) == at(20))
+}
+
+@Test func aTabThatChangesOnAHiddenSpaceAfterTheTakeoverGetsTheOriginal() throws {
+  let world = try world()
+  try world.restart()
+  try world.settle()
+  world.switchTab(of: 12, to: 13, in: one, closing: true)
+  for _ in 0..<3 { try world.pass() }
+  world.show(11)
+  world.gap = 20
+  try world.settle()
+  world.check()
+  #expect(world.original(13, of: one) == at(20))
+}
+
+/// It is found by its exact frame, although the size of a float is that of the user.
+@Test func aTabOfAFloatGetsTheOriginal() throws {
+  let world = try world()
+  world.show(11)
+  world.apps[one]?.focused = 12
+  world.frontmost = one
+  try world.settle()
+  try world.pass(commands: [.float])
+  let float = CGRect(x: 333, y: 111, width: 444, height: 222)
+  world.change(12, of: one) { $0.frame = float }
+  try world.settle()
+  #expect(world.engine.arrangement.floats.count == 1 && world.original(12, of: one) == at(20))
+  world.show(10)
+  try world.settle()
+  try world.restart { world.switchTab(of: 12, to: 13, in: one, closing: true) }
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.frame(13) == float && world.original(13, of: one) == at(20))
+}
+
+/// An app without a bundle identifier has no saved places, so nothing says where the window was.
+@Test func anAppIsNotTiledWhileAWindowMayStandInOurFrame() throws {
+  let world = World()
+  world.unnamed = [1]
+  world.displays = [
+    Display(
+      id: 1, area: CGRect(x: 0, y: 0, width: 1200, height: 800), space: 11, desktops: [10, 11])
+  ]
+  world.open(12, in: one, at: at(20))
+  world.open(21, in: two, at: at(300))
+  try world.settle()
+  world.show(10)
+  let tile = try #require(world.frame(12))
+  try world.restart { world.switchTab(of: 12, to: 13, in: one, closing: true) }
+  let report = try world.pass()
+  #expect(report.setAside[one].map { "\($0)" } == MoveError.unknownPlace.description)
+  world.show(11)
+  world.gap = 20
+  for _ in 0..<5 { try world.pass() }
+  #expect(world.frame(13) == tile && world.original(13, of: one) == nil)
+  #expect(world.original(12, of: one) == at(20), "Nothing is dropped")
+  #expect(world.engine.plan.map(\.window.id) == [21])
+
+  // Turning the app off and on again tells nothing new.
+  for _ in 0..<5 { try world.pass([two], released: [one]) }
+  world.gap = 10
+  for _ in 0..<5 { try world.pass() }
+  #expect(world.frame(13) == tile && world.original(13, of: one) == nil)
+}
+
+/// Two windows at the same frame are not tabs if both are on a desktop.
+@Test func aWindowOnAnotherSpaceKeepsItsOriginalToItself() throws {
+  let world = try world()
+  let tile = try #require(world.frame(12))
+  try world.restart()
+  world.open(14, in: one, at: tile)
+  try world.settle()
+  world.check()
+  #expect(world.original(12, of: one) == at(20))
+  #expect(world.original(14, of: one).map { $0 == tile } ?? true)
+}
+
+@Test func anExcludedAppKeepsWhatWaitsForIt() throws {
+  let world = try world()
+  try world.restart()
+  for _ in 0..<4 { try world.pass([one]) }
+  #expect(world.original(21, of: two) == at(300))
+  // Included again, it goes on with the same original.
+  world.show(11)
+  try world.settle()
+  world.check()
+  #expect(world.original(21, of: two) == at(300))
+}
+
+@Test func aDiscardedFirstPassKeepsTheTakeover() throws {
+  let world = try world()
+  try world.restart { world.switchTab(of: 12, to: 13, in: one, closing: true) }
+  #expect(throws: Superseded.self) { try world.pass(isDiscarded: true) }
+  #expect(world.original(13, of: one) == at(20))
+  world.show(11)
+  world.gap = 20
+  try world.settle()
+  world.check()
+  #expect(world.original(13, of: one) == at(20) && world.original(21, of: two) == at(300))
+}

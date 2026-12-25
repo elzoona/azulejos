@@ -146,30 +146,82 @@ func anInterruptedSessionIsRestoredBeforeTilingStarts() async throws {
   #expect(launch.world.frame(1) == home)
 }
 
-/// One try is enough. Its reason stays readable until something changes.
+/// What cannot be put back now does not hold up the rest, and its original stays the first one.
 @MainActor
-@Test(hostTestLimit)
-func anIncompleteRestoreKeepsTilingOffUntilItSucceeds() async throws {
+@Test(hostTestLimit, arguments: [true, false])
+func tilingStartsAlthoughAWindowOnAnotherSpaceWaits(_ quits: Bool) async throws {
   let launch = try Launch()
   let home = try #require(launch.world.frame(1))
-  // The earlier session left it in a tile.
-  launch.world.apps[safari]?.windows[1]?.frame = CGRect(x: 0, y: 0, width: 500, height: 600)
+  let tile = CGRect(x: 0, y: 0, width: 500, height: 600)
+  launch.world.displays = [
+    Display(id: 1, area: area, space: 10, desktops: [10, 11])
+  ]
+  launch.world.apps[safari]?.windows[1]?.space = 11
+  launch.world.apps[safari]?.windows[1]?.frame = tile
+  launch.world.apps[safari]?.windows[2]?.space = 10
   try FileJournal(directory: launch.folder).save(
     RecoveryRecord([Session(process: safari, originals: [WindowSample(id: 1, frame: home)])]))
+  let manager = launch.manager
+  manager.begin()
+  await launch.settle()
+  #expect(manager.automatic)
+  _ = await launch.time.idle()
+  #expect(manager.plan.map(\.window.id) == [2])
+  #expect(launch.world.frame(1) == tile)
+  #expect(launch.world.record[safari].first { $0.id == 1 }?.frame == home)
+
+  // It ends while the window still cannot be reached.
+  var hasQuit = false
+  if quits { manager.quitting = { hasQuit = true } }
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+  #expect(hasQuit == quits)
+  if quits {
+    // The host restores once more before it lets the app go.
+    manager.restore()
+    await waitWhile { manager.busy }
+  }
+  #expect(launch.world.frame(2) == launch.world.window(2)?.home)
+  #expect(launch.world.record[safari] == [WindowSample(id: 1, frame: home)])
+  #expect(manager.pending == launch.world.record && !manager.blocked)
+
+  // The next start takes it over again, and this time the user goes there.
+  manager.begin()
+  await launch.settle()
+  #expect(manager.automatic)
+  _ = await launch.time.idle()
+  launch.world.show(11)
+  await launch.wait()
+  _ = await launch.time.idle()
+  #expect(manager.plan.map(\.window.id) == [1])
+  #expect(launch.world.record[safari].first { $0.id == 1 }?.frame == home)
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+  #expect(launch.world.frame(1) == home)
+}
+
+/// One try to restore comes first, also for windows that are hidden and not on another Space.
+@MainActor
+@Test(hostTestLimit)
+func aHiddenAppDoesNotKeepTilingOff() async throws {
+  let launch = try Launch()
+  let home = try #require(launch.world.frame(1))
+  launch.world.apps[safari]?.windows[1]?.frame = CGRect(x: 0, y: 0, width: 500, height: 600)
+  let saved = RecoveryRecord([
+    Session(process: safari, originals: [WindowSample(id: 1, frame: home)])
+  ])
+  try FileJournal(directory: launch.folder).save(saved)
   launch.world.apps[safari]?.hidden = true
   let manager = launch.manager
   manager.begin()
   await launch.settle()
-  #expect(!manager.automatic && manager.wantsTiling && manager.pending.count == 1)
-  let reads = launch.world.reads.count
-  for _ in 0..<3 { await launch.wait() }
-  #expect(launch.world.reads.count == reads)
+  #expect(manager.automatic && launch.world.record == saved)
   launch.world.apps[safari]?.hidden = false
-  manager.restoreNow()
-  await launch.settle()
-  #expect(manager.automatic)
+  await launch.wait()
+  _ = await launch.time.idle()
   manager.perform(.stop)
   await waitWhile { manager.busy }
+  #expect(launch.world.frame(1) == home && launch.world.record.isEmpty)
 }
 
 /// Something else deletes our files, so starting again would only repeat it.

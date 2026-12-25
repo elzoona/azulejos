@@ -683,7 +683,7 @@ final class Manager: ObservableObject {
   /// Read the included apps and show where their windows would go. Moves nothing.
   @discardableResult
   func preview() -> Task<Void, Never>? {
-    guard !busy, !automatic, pending.isEmpty, !blocked else { return nil }
+    guard !busy, !automatic, pending.isEmpty || triedRestore, !blocked else { return nil }
     refreshApps()
     reset()
     let processes = included
@@ -793,6 +793,7 @@ final class Manager: ObservableObject {
     let journal = journal
     let connect = connect
     restoreOnQuit = true
+    triedRestore = true
     activity.record("Restore requested · " + Self.count(record, names))
     busy = true
     Task {
@@ -932,8 +933,9 @@ final class Manager: ObservableObject {
 
 extension Manager {
   var canStart: Bool {
-    savesSettings && !busy && !blocked && !automatic && pending.isEmpty && hasPreview && confirmed
-      && !included.isEmpty && previewed == Set(included)
+    savesSettings && !busy && !blocked && !automatic && (pending.isEmpty || triedRestore)
+      && hasPreview
+      && confirmed && !included.isEmpty && previewed == Set(included)
   }
 
   /// Tile from now on. Whatever keeps it from starting is waited for.
@@ -967,9 +969,9 @@ extension Manager {
       if pending.sessions.contains(where: { presence($0.process) == .exited }) { clearExited() }
     }
     if !pending.isEmpty {
-      guard !triedRestore else { return }
-      triedRestore = true
-      return restoreNow()
+      // What cannot be put back now, such as a window on another Space, does not hold up the rest.
+      // The session takes over its original.
+      if !triedRestore { return restoreNow() }
     }
     // A broken settings file must not turn excluded apps into automatic tiles.
     // Pending restoration above remains available even without preferences.
@@ -1020,6 +1022,13 @@ extension Manager {
     // One that is missing is named. The menu bar and the window can always stop.
     updateShortcuts()
     activity.record("Automatic tiling is on · \(included.count) apps")
+    if !pending.isEmpty {
+      session.takeOver(pending, bundles: bundles)
+      activity.record("Keeps the originals of an earlier session · " + Self.count(pending, names))
+      // From here on the session has them, and its end reads them again.
+      pending = RecoveryRecord()
+      awaitsSpace = false
+    }
     loop = ObservationLoop(
       engine: session, settings: arranged, journal: journal, connect: connect, worker: worker,
       time: time,
@@ -1109,7 +1118,7 @@ extension Manager {
     for (process, error) in report.setAside {
       failing[process] = nil
       activity.failure(
-        "Stopped tiling this app after repeated failures", target: names[process], error)
+        "Stopped tiling this app", target: names[process], error)
     }
     report.shortened.forEach(show)
     report.unrestored.forEach(show)
@@ -1135,7 +1144,7 @@ extension Manager {
     message = "Automatic tiling · \(plan.count) windows · \(session.members.count) apps"
     if !failing.isEmpty { message += " · \(failing.count) not responding" }
     if !session.setAside.isEmpty {
-      message += " · \(session.setAside.count) set aside after failed moves"
+      message += " · \(session.setAside.count) set aside, see the log"
     }
   }
 

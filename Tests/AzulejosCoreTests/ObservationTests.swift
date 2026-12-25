@@ -331,7 +331,7 @@ func repeatedlyFailedMovesSetTheAppAside() async throws {
   #expect(manager.session.setAside == [fakeApp])
   #expect(manager.tracker.slots.isEmpty)
   #expect(manager.activity.transcript.contains("Stopped tiling this app"))
-  #expect(manager.message.contains("1 set aside after failed moves"))
+  #expect(manager.message.contains("1 set aside, see the log"))
   #expect(try session.journal.load().isEmpty)
   #expect(session.sources.watched.isEmpty)
   let steps = worker.steps.count

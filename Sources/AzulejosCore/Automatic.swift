@@ -129,6 +129,14 @@ public struct Automatic: Sendable {
   public private(set) var setAside: Set<ProcessIdentity> = []
   /// Released processes with windows that could not be put back. Their exit still matters.
   public private(set) var unrestored: Set<ProcessIdentity> = []
+  /// Windows of an earlier session that could not be put back.
+  private var takenOver: [ProcessIdentity: [UInt32: LastPlace]] = [:]
+  private struct LastPlace {
+    /// Empty if it is not known. Several if saved places cannot be told apart.
+    var frames: [CGRect]
+    /// Then its size is ours. The user gives a float its size.
+    var isTile: Bool
+  }
   /// Unrestored slots stay out of the layout until the app rejoins.
   private var releasedSlots: [ProcessIdentity: [Slot]] = [:]
   /// Includes writes from a pass that may still be discarded, before closure retirement.
@@ -196,6 +204,26 @@ public struct Automatic: Sendable {
         displays: displays, settings: settings, apps: evidence.map(\.0), floating: floating))
   }
 
+  /// Go on with what an earlier session left to be restored. Every original stays the one that was
+  /// saved first. Call it before the first pass.
+  ///
+  /// `bundles` has the running apps. By them the saved places tell where the windows were last.
+  public mutating func takeOver(_ record: RecoveryRecord, bundles: [ProcessIdentity: String]) {
+    originals = record
+    durable = record
+    // Until an app is managed only its exit matters.
+    unrestored = Set(record.sessions.map(\.process))
+    for session in record.sessions {
+      let app = bundles[session.process]?.lowercased()
+      let known = places.windows.filter { $0.app == app }
+      for entry in session.originals {
+        let own = known.filter { $0.frames.last == entry.frame }
+        takenOver[session.process, default: [:]][entry.id] = LastPlace(
+          frames: own.compactMap(\.frames.first), isTile: own.allSatisfy { $0.float == nil })
+      }
+    }
+  }
+
   /// Whether another read of this process soon can decide something.
   public func isSettling(_ process: ProcessIdentity) -> Bool {
     absent[process] != nil || tracker.isSettling(process)
@@ -226,6 +254,7 @@ public struct Automatic: Sendable {
     setAside = stale.setAside
     unrestored = stale.unrestored
     releasedSlots = stale.releasedSlots
+    takenOver = stale.takenOver
     originals = stale.durable
     durable = stale.durable
     answers = stale.answers
@@ -401,6 +430,7 @@ extension Automatic {
       forget(process)
       setAside.remove(process)
       unrestored.remove(process)
+      takenOver[process] = nil
       var record = pass.record
       record[process] = []
       try pass.save(record)
@@ -559,6 +589,8 @@ extension Automatic {
     } catch {
       try Self.check(error, pass.lease)
       report.failures[process] = error
+      // Reading it again cannot help, so `write` sets it aside.
+      if case MoveError.unknownPlace = error { failedMoves[process] = (Self.strikes, error) }
       return false
     }
   }
@@ -575,6 +607,13 @@ extension Automatic {
     if case .complete = evidence, let slots = releasedSlots.removeValue(forKey: process) {
       tracker.resume(slots)
     }
+    let (known, isKnown) = succeeded(pass.record[process], of: process, evidence)
+    if known != pass.record[process] {
+      var record = pass.record
+      record[process] = known
+      try pass.save(record)
+    }
+    guard isKnown else { throw MoveError.unknownPlace }
     let before = tracker.slots.filter { $0.process == process }
     let saved = pass.record[process]
     let evidence = Self.reachable(evidence, displays) { window in
@@ -678,6 +717,71 @@ extension Automatic {
       return display
     }
     return arrangement.display(at: CGPoint(x: front.frame.midX, y: front.frame.midY))?.id
+  }
+
+  /// While nothing was managed, or on a Space that is not shown, a tab can change without a slot that
+  /// tells. The window that is there now is where we put the other one, so it gets the original of
+  /// that. Otherwise its own frame, which is one of ours, would be saved as one.
+  ///
+  /// `isKnown` is false if a window closed and nothing says where it was, while others that have no
+  /// original may be in its place.
+  private mutating func succeeded(
+    _ saved: [WindowSample], of process: ProcessIdentity, _ evidence: Evidence
+  ) -> (originals: [WindowSample], isKnown: Bool) {
+    guard var places = takenOver[process],
+      case .complete(let windows, let excluded, let existing, let spaces, _, _, let surfaces) =
+        evidence
+    else { return (saved, true) }
+    let listed = Dictionary(windows.map { ($0.id, $0.frame) }) { first, _ in first }
+    // One on a desktop is a window of its own. A tab in the background is on none.
+    let open = Set(listed.keys).union(excluded.keys).union(spaces.keys)
+    let panels = open.filter { excluded[$0] == .auxiliary }
+    func frame(_ id: UInt32) -> CGRect? { listed[id] ?? surfaces?[id]?.frame }
+    var result = saved
+    var isLost = false
+    /// Windows without an original. A panel is unlikely to be tiled, but it can become a window.
+    func others() -> [UInt32] {
+      let rest = open.subtracting(result.map(\.id))
+      return rest.subtracting(panels).sorted() + rest.intersection(panels).sorted()
+    }
+    func give(_ entry: WindowSample, to id: UInt32) {
+      result.append(WindowSample(id: id, frame: entry.frame))
+      places[id] = LastPlace(
+        frames: [frame(id)].compactMap { $0 }, isTile: places[entry.id]?.isTile == true)
+    }
+    for entry in saved {
+      if let frame = frame(entry.id) { places[entry.id]?.frames = [frame] }
+      guard !open.contains(entry.id), let last = places[entry.id]?.frames else { continue }
+      if last.isEmpty, !existing.contains(entry.id) { isLost = true }
+      for id in others() {
+        guard let frame = frame(id), last.contains(where: { tracker.matches($0, frame) })
+        else { continue }
+        give(entry, to: id)
+      }
+    }
+    // When displays change, macOS moves windows and keeps their size. One with the size of a tile did
+    // not get that from the user.
+    for entry in saved where !existing.contains(entry.id) && !open.contains(entry.id) {
+      guard let last = places[entry.id], last.isTile,
+        !result.contains(where: { $0.id != entry.id && $0.frame == entry.frame })
+      else {
+        continue
+      }
+      let id = others().first { id in
+        guard let size = frame(id)?.size else { return false }
+        func hasSize(_ frame: CGRect) -> Bool {
+          tracker.matches(
+            CGRect(origin: .zero, size: frame.size), CGRect(origin: .zero, size: size))
+        }
+        return last.frames.contains(where: hasSize) && !hasSize(entry.frame)
+      }
+      if let id { give(entry, to: id) }
+    }
+    let ids = Set(result.map(\.id))
+    let isKnown = !isLost || panels.isSuperset(of: others())
+    places = places.filter { ids.contains($0.key) }
+    takenOver[process] = places.isEmpty ? nil : places
+    return (result, isKnown)
   }
 
   /// Follow identity changes in the saved originals. A window that first appears exactly in a tile,
