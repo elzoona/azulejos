@@ -385,9 +385,9 @@ func everyFailurePointOfABatchIsRecoverable(_ start: Start) throws {
   let (clean, plan, saved) = try prepare(start)
   try clean.apply(plan, continuing: saved)
   let points = clean.point
-  // One load, two connections, four checks of two reads, one save, four moves of four steps, and
+  // One load, two connections, four checks of two reads, a compare and save, four moves of four steps, and
   // another look at the window that refused its size. The tiled start has nothing new to save.
-  #expect(points == 1 + 2 + 8 + (start == .fresh ? 1 : 0) + 16 + 1)
+  #expect(points == 1 + 2 + 8 + (start == .fresh ? 2 : 0) + 16 + 1)
   for fault in Desk.Fault.allCases {
     for point in 1...points {
       for after in [false, true] {
@@ -407,7 +407,7 @@ func everyFailurePointOfABatchIsRecoverable(_ start: Start) throws {
           }
           if fault == .once || fault == .partial {
             // The entries this batch added are gone unless the disk refused that.
-            #expect(desk.record == record || desk.saves == 0 || point == 12, label)
+            #expect(desk.record == record || desk.saves == 0 || point == 13, label)
           }
         case .crash: #expect(failed, label)
         case .revoke, .minimize:
@@ -429,13 +429,15 @@ func everyFailurePointOfABatchIsRecoverable(_ start: Start) throws {
 
 /// The second failure lands in the rest of the batch or in its rollback.
 @Test func everyPairOfFailuresIsRecoverable() throws {
-  let points = 29
   let first: [Desk.Fault] = [.once, .hang, .exit, .partial, .minimize]
   for start in Start.allCases {
+    let (clean, plan, saved) = try prepare(start)
+    try clean.apply(plan, continuing: saved)
+    let points = clean.point
     for one in first {
       for point in 11...points {
         for two in Desk.Fault.allCases {
-          // A rollback adds at most five steps per window and one save.
+          // A rollback adds at most five steps per window and a compare and save.
           for later in (point + 1)...(point + 22) {
             for after in [false, true] {
               let (desk, moves, record) = try prepare(start)
