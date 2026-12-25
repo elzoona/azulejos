@@ -316,7 +316,18 @@ One app must not end the session of the others, and it must not be written forev
 
 ### Originals
 
-The journal keeps each window's first pre-tiling frame across reflows. A confirmed tab replacement carries the original frame to the new physical ID. A window that first appears exactly in a tile, such as the tab left behind when another is dragged out, takes that tile's original, because its own frame is one the manager wrote. When a slot retires and the window server no longer knows the window, the pass proposes dropping its entry. Only after the schedule accepts the pass does the worker compare the journal with the expected record and save the removals. A discarded pass leaves those originals intact. After a failed release, entries without slots require two complete absences at least 400 ms apart before removal. A window that its app keeps after closing it, as many apps do, keeps its entry. Then restoration stays incomplete until the window is shown again or the app exits.
+The journal keeps each window's first pre-tiling frame across reflows. A confirmed tab replacement carries the original frame to the new physical ID. A window that first appears exactly in a tile, such as the tab left behind when another is dragged out, takes that tile's original, because its own frame is one the manager wrote. [Windows and tabs](#windows-and-tabs) says how it is told from another window at the same frame. When a slot retires and the window server no longer knows the window, the pass proposes dropping its entry. Only after the schedule accepts the pass does the worker compare the journal with the expected record and save the removals. A discarded pass leaves those originals intact. After a failed release, entries without slots require two complete absences at least 400 ms apart before removal. A window that its app keeps after closing it, as many apps do, keeps its entry. Then restoration stays incomplete until the window is shown again or the app exits.
+
+### Windows and tabs
+
+Two windows of an app can have the same frame, so a frame alone does not make a tab. At every complete read `Automatic.look` notes which windows the window server has on a desktop:
+
+- A window that is still in its place on any desktop, shown or not, gives its original to no other.
+- Two windows that were on desktops at the same time are not tabs of each other. A tab that is left behind gets on a desktop in the same moment in which the other one leaves its place, so only the first read with both can tell, and only if the other one has not moved. This also holds after the other one closed, as long as the window stays where it was.
+- A tab that gets on a desktop where a window with an original just was inherits that original at once, even if it cannot be tiled yet. If the other one is in the background and can come back, that one keeps the only entry until the tab is tiled.
+- A background tab can report a desktop. On a desktop that is shown it is off screen and missing from Accessibility. On one that is not shown, a new window at the frame of a known one there may be a tab until the desktop is shown.
+
+Without such evidence a window that appears exactly in a tile counts as a tab. At worst it is then restored to the position of the other one, but none of our frames is saved as an original. A tab and a window cannot be told apart if a new window opens in the place of another one between the same two reads in which that one leaves. Without the private calls for Spaces there is no such evidence at all and only frames count.
 
 ### Take over an earlier session
 

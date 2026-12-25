@@ -302,7 +302,7 @@ extension World {
   #expect(world.frame(43) == frame)
 }
 
-/// The simplest case of B17 in the roadmap, which has others left. Window 22 takes the float place of 21, which is on another Space. When 21 is
+/// The simplest case of B17 in the roadmap. Window 22 takes the float place of 21, which is on another Space. When 21 is
 /// shown at that same frame it looks like a tab that was dragged out of 22.
 @Test func aFloatPlaceTakenByAnotherWindowKeepsBothOriginals() throws {
   let world = World()
@@ -325,6 +325,192 @@ extension World {
   world.apps[two]?.windows[21]?.space = 10
   for _ in 0..<5 { try world.pass() }
   world.check()
+}
+
+/// Window 22 took the remembered float place of 21, so both are at the same frame. The user put 21
+/// there, but it has no slot yet, because it is on another Space or was excluded.
+private func shareAFloatPlace(_ change: (inout World.Window) -> Void) throws -> World {
+  let world = World()
+  world.displays = [
+    Display(
+      id: 1, area: CGRect(x: 0, y: 0, width: 1200, height: 800), space: 10,
+      desktops: [10, 11, 12])
+  ]
+  world.open(21, in: two, at: place(20))
+  world.frontmost = two
+  world.apps[two]?.focused = 21
+  try world.settle()
+  try world.pass(commands: [.float])
+  world.apps[two]?.windows[21]?.frame = place(20)
+  try world.settle()
+  try #require(try world.restart())
+  change(&world.apps[two]!.windows[21]!)
+  world.open(22, in: two, at: place(70))
+  try world.settle()
+  try #require(world.frame(22) == place(20) && world.frame(21) == place(20))
+  try #require(world.record[two] == [WindowSample(id: 22, frame: place(70))])
+  return world
+}
+
+/// Reduced from seed 873 of the random sessions with float rules.
+@Test func aWindowIsNoTabOfOneThatStaysOnAnotherSpace() throws {
+  let world = try shareAFloatPlace { $0.space = 11 }
+  world.show(11)
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.record[two].first { $0.id == 22 }?.frame == place(70))
+  #expect(world.record[two].first { $0.id == 21 }.map { $0.frame == place(20) } ?? true)
+  try world.stop()
+  #expect(world.frame(21) == place(20))
+}
+
+/// Reduced from seed 1421. The other one moved, as if it had been dragged out of a window with tabs,
+/// but both were on a desktop at the same time before.
+@Test func aWindowIsNoTabOfOneItWasOpenBeside() throws {
+  let world = try shareAFloatPlace { $0.exclusion = .fixed }
+  for _ in 0..<3 { try world.pass() }
+  world.show(12)
+  try world.settle()
+  world.apps[two]?.windows[21]?.exclusion = nil
+  world.apps[two]?.windows[22]?.space = 11
+  world.apps[two]?.windows[22]?.frame = place(400)
+  world.show(10)
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.record[two].first { $0.id == 21 }.map { $0.frame == place(20) } ?? true)
+  try world.stop()
+  #expect(world.frame(21) == place(20))
+}
+
+/// The opposite. The tab that stays was in the background before, so it was on no desktop. It can take
+/// a few reads until it is a window that can be tiled.
+@Test(arguments: [0, 3])
+func aTabLeftBehindGetsTheOriginalAlsoIfTheOtherGoesToAnotherSpace(delay: Int) throws {
+  let world = World()
+  world.displays = [
+    Display(
+      id: 1, area: CGRect(x: 0, y: 0, width: 1200, height: 800), space: 10, desktops: [10, 11])
+  ]
+  world.open(21, in: two, at: place(20))
+  try world.settle()
+  let tile = try #require(world.frame(21))
+  world.open(22, in: two, at: tile, home: place(20)) {
+    ($0.listed, $0.onScreen, $0.space) = (false, false, nil)
+  }
+  for _ in 0..<3 { try world.pass() }
+  world.apps[two]?.windows[21]?.frame = place(400)
+  world.apps[two]?.windows[21]?.space = 11
+  world.apps[two]?.windows[22]?.listed = true
+  world.apps[two]?.windows[22]?.onScreen = true
+  world.apps[two]?.windows[22]?.space = 10
+  world.apps[two]?.windows[22]?.exclusion = delay == 0 ? nil : .fixed
+  for _ in 0..<delay { try world.pass() }
+  world.apps[two]?.windows[22]?.exclusion = nil
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.record[two].first { $0.id == 22 }?.frame == place(20))
+}
+
+/// Window 22 is a tab in the background of 21, which is tiled. Most of these are on no Space.
+private func tabs(on space: UInt64?) throws -> World {
+  let world = World()
+  world.displays = [
+    Display(
+      id: 1, area: CGRect(x: 0, y: 0, width: 1200, height: 800), space: 10, desktops: [10, 11])
+  ]
+  world.open(21, in: two, at: place(20))
+  world.open(12, in: one, at: place(300))
+  try world.settle()
+  world.open(22, in: two, at: try #require(world.frame(21)), home: place(20)) {
+    ($0.listed, $0.onScreen, $0.space) = (false, false, space)
+  }
+  for _ in 0..<3 { try world.pass() }
+  return world
+}
+
+/// The tab that comes to the front stands in our tile from then on, also while it cannot be tiled yet.
+@Test(arguments: [0, 1, 3], [nil, 10] as [UInt64?])
+func aTabLeftBehindWaitsWithTheOriginal(delay: Int, space: UInt64?) throws {
+  for isRetiled in [false, true] {
+    try leaveTabBehind(delay, space, isRetiled: isRetiled)
+  }
+}
+
+private func leaveTabBehind(_ delay: Int, _ space: UInt64?, isRetiled: Bool) throws {
+  let world = try tabs(on: space)
+  if isRetiled {
+    // The last thing that happened to the tile is a write that no read has seen.
+    world.gap = 20
+    try world.pass()
+    let tile = try #require(world.frame(21))
+    world.apps[two]?.windows[22]?.frame = tile
+  }
+  world.apps[two]?.windows[21]?.frame = place(400)
+  world.apps[two]?.windows[22]?.listed = true
+  world.apps[two]?.windows[22]?.onScreen = true
+  world.apps[two]?.windows[22]?.space = 10
+  world.apps[two]?.windows[22]?.exclusion = delay == 0 ? nil : .fixed
+  for _ in 0..<delay {
+    try world.pass()
+    #expect(world.record[two].first { $0.id == 22 }?.frame == place(20))
+  }
+  world.apps[two]?.windows[22]?.exclusion = nil
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.record[two].first { $0.id == 22 }?.frame == place(20))
+  #expect(world.record[two].first { $0.id == 21 }?.frame == place(20))
+  try world.stop()
+  #expect(world.frame(22) == place(20))
+}
+
+/// The same where the front tab closes or goes to the background, as when the user picks another one.
+@Test(arguments: [0, 1, 6], [nil, 10] as [UInt64?])
+func theNextTabInFrontGetsTheOriginal(delay: Int, space: UInt64?) throws {
+  for closes in [false, true] { try showNextTab(delay, space, closes: closes) }
+}
+
+private func showNextTab(_ delay: Int, _ space: UInt64?, closes: Bool) throws {
+  let world = try tabs(on: space)
+  if closes {
+    world.close(21, in: two)
+  } else {
+    world.apps[two]?.windows[21]?.listed = false
+    world.apps[two]?.windows[21]?.onScreen = false
+    world.apps[two]?.windows[21]?.space = space
+  }
+  world.apps[two]?.windows[22]?.listed = true
+  world.apps[two]?.windows[22]?.onScreen = true
+  world.apps[two]?.windows[22]?.space = 10
+  world.apps[two]?.windows[22]?.exclusion = delay == 0 ? nil : .fixed
+  for _ in 0..<delay {
+    try world.pass()
+    #expect(world.record[two].contains { $0.frame == place(20) })
+  }
+  world.apps[two]?.windows[22]?.exclusion = nil
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.record[two].first { $0.id == 22 }?.frame == place(20))
+  if closes { #expect(world.record[two].count == 1) }
+  try world.stop()
+  #expect(world.frame(22) == place(20))
+}
+
+/// Nothing on a desktop that is not shown tells a tab from a window at the same frame there.
+@Test func aTabOnAHiddenDesktopIsNotTakenForAWindow() throws {
+  let world = try tabs(on: 10)
+  world.show(11)
+  world.open(23, in: two, at: try #require(world.frame(21)), home: place(20)) {
+    ($0.listed, $0.onScreen, $0.space) = (false, false, 10)
+  }
+  for _ in 0..<3 { try world.pass() }
+  // The front one is dragged away, which shows this one, before the next read.
+  world.apps[two]?.windows[21]?.frame = place(400)
+  world.apps[two]?.windows[23]?.listed = true
+  world.apps[two]?.windows[23]?.onScreen = true
+  world.show(10)
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.record[two].first { $0.id == 23 }?.frame == place(20))
 }
 
 // MARK: A new session
