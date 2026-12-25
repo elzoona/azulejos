@@ -35,6 +35,10 @@ public struct RecoveryRecord: Equatable, Sendable {
     }
   }
 
+  func waiting(for process: ProcessIdentity, window: WindowSample) -> Bool {
+    self[process].first { $0.id == window.id }?.stillWaiting(at: window.frame) == true
+  }
+
   public var isValid: Bool {
     Set(sessions.map(\.process)).count == sessions.count
       && sessions.allSatisfy { session in
@@ -42,6 +46,7 @@ public struct RecoveryRecord: Equatable, Sendable {
           && Set(session.originals.map(\.id)).count == session.originals.count
           && session.originals.allSatisfy {
             $0.id != 0 && $0.frame.isUsable && $0.pendingTarget?.isUsable != false
+              && $0.pendingSource?.isUsable != false
           }
       }
   }
@@ -291,11 +296,9 @@ public enum Moves {
   ) throws {
     if let reason = try backend.exclusion(window.id) { throw MoveError.excluded(reason) }
     let current = try backend.frame(window.id)
-    if let target = window.pendingTarget, current != target { throw MoveError.awaitingWrite }
+    let uncertain = window.stillWaiting(at: current)
     guard current != window.frame else {
-      if window.awaitingWrite == true && window.pendingTarget == nil {
-        throw MoveError.awaitingWrite
-      }
+      if uncertain { throw MoveError.awaitingWrite }
       return
     }
     // Reading the frame takes time, and nothing may come between this check and the write.
@@ -303,6 +306,9 @@ public enum Moves {
     let area = displays.area(holding: window.frame)
     try backend.move(window.id, to: window.frame, within: area)
     let frame = try backend.frame(window.id)
+    // Put an earlier tile back even if the queued write never arrives.
+    // Keep recovery until we see evidence that the outstanding move landed.
+    if uncertain { throw MoveError.awaitingWrite }
     guard isBack(frame, window.frame) else {
       throw MoveError.misplaced(wanted: window.frame, got: frame, area: area, steps: backend.steps)
     }

@@ -60,6 +60,7 @@ func timedOutWriteThatLandsAfterRollbackStillHasAnOriginal(stopBeforeDelivery: B
   let record = try reopened.load()
   #expect(record[p].first?.frame == area)
   #expect(record[p].first?.pendingTarget == move.target)
+  #expect(record[p].first?.pendingSource == move.window.frame)
   #expect(writes.withLock { $0 } == 1)
   var shortened: [Shortened] = []
   if stopBeforeDelivery {
@@ -67,6 +68,7 @@ func timedOutWriteThatLandsAfterRollbackStillHasAnOriginal(stopBeforeDelivery: B
       record, displays: displays, connect: { _ in backend }, journal: reopened,
       shortened: &shortened)
     #expect(left.count == 1)
+    #expect(backend.frameNow == area)
     #expect(try reopened.load() == record)
   }
   backend.frameNow = try #require(backend.pending)
@@ -245,4 +247,76 @@ func failedRestoreCannotForgetAChangedJournal(replaced: Bool) async throws {
   await waitWhile { m.busy }
   #expect(m.blocked && m.pending == saved)
   #expect(try j.load() == (replaced ? other : saved))
+}
+
+private final class InterruptedBatch: WindowBackend {
+  let journal = World()
+  var frames: [UInt32: CGRect] = [1: area, 2: area]
+  var snapshot: RecoveryRecord?
+  var queued: CGRect?
+  var writes: [UInt32] = []
+  func exclusion(_ id: UInt32) throws -> Exclusion? { nil }
+  func frame(_ id: UInt32) throws -> CGRect { try #require(frames[id]) }
+  func move(_ id: UInt32, to frame: CGRect, within: CGRect?) throws {
+    writes.append(id)
+    if snapshot == nil { snapshot = journal.record }
+    if id == 1, within == nil {
+      queued = frame
+      throw AccessError.writeTimeout("delayed")
+    }
+    frames[id] = frame
+  }
+  func batch() throws -> [MoveResult] {
+    let moves = try [UInt32(1), 2].map { id in
+      Move(
+        process: app(Int(id)), window: WindowSample(id: id, frame: try frame(id)),
+        target: area.insetBy(dx: 30, dy: 30))
+    }
+    return try MoveBatch(moves, displays: journal.displays).apply(
+      continuing: journal.record,
+      connect: { _ in self }, journal: journal, lease: PassLease())
+  }
+  func restore() throws -> [Unrestored] {
+    var shortened: [Shortened] = []
+    return try Moves.restore(
+      journal.record, displays: journal.displays,
+      connect: { _ in self }, journal: journal, shortened: &shortened)
+  }
+}
+
+@Test(arguments: [CGFloat(-7), 45, 0])
+func aLateWriteCanBeRoundedConstrainedOrMovedByTheUser(_ adjustment: CGFloat) throws {
+  let backend = InterruptedBatch()
+  #expect(throws: AccessError.self) { try backend.batch() }
+  var actual = try #require(backend.queued)
+  if adjustment == 0 { actual.origin.x += 91 } else { actual.size.width += adjustment }
+  backend.frames[1] = actual
+  #expect(try backend.restore().isEmpty)
+  #expect(backend.frames[1] == area && backend.journal.record.isEmpty)
+}
+
+@Test func aCrashDuringTheFirstWriteLeavesLaterWindowsRestorable() throws {
+  let backend = InterruptedBatch()
+  let prior = area.insetBy(dx: 12, dy: 12)
+  backend.frames[2] = prior
+  let second = Session(process: app(2), originals: [WindowSample(id: 2, frame: area)])
+  try backend.journal.save(RecoveryRecord([second]))
+  #expect(throws: AccessError.self) { try backend.batch() }
+  try backend.journal.save(try #require(backend.snapshot))
+  #expect(try backend.restore().map(\.process) == [app(1)])
+  #expect(backend.frames[2] == area && backend.journal.record[app(2)].isEmpty)
+  backend.frames[1] = backend.queued
+  #expect(try backend.restore().isEmpty)
+}
+
+@Test func anUndeliveredWriteDoesNotStopAnotherApp() throws {
+  let backend = InterruptedBatch()
+  #expect(throws: AccessError.self) { try backend.batch() }
+  let first = backend.journal.record[app(1)]
+  let results = try backend.batch()
+  try #require(results.count == 2)
+  #expect(results[0].deferred && !results[0].refused && !results[1].deferred)
+  #expect(backend.writes == [1, 2])
+  #expect(backend.journal.record[app(1)] == first)
+  #expect(backend.frames[2] != area)
 }

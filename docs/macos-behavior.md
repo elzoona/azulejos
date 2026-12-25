@@ -18,7 +18,9 @@ The reference app handles more cases than are listed here. Add them when their b
 
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
-| A delayed reflow can arrive after Stop reads the earlier tile | Simulated first moves and reflows, Stop before and after delivery, disk exhaustion and journal reopen | Save the destination before writing and wait for evidence of delivery | `timedOutWriteThatLandsAfterRollbackStillHasAnOriginal` |
+| A delayed reflow can arrive after Stop reads the earlier tile | Simulated first moves and reflows, Stop before and after delivery, disk exhaustion and journal reopen | Restore the earlier tile but keep its original until delivery is evident | `timedOutWriteThatLandsAfterRollbackStillHasAnOriginal` |
+| A delayed resize may land seven points short, hit a minimum size or be followed by a drag | Simulated AX timeouts and 64 seeded grid-size scenarios, without live AX timing measurements | Accept a changed frame outside the source and original as delivery. An intervening drag can give false evidence before delivery | `aLateWriteCanBeRoundedConstrainedOrMovedByTheUser`, `delayedGridWritesRestoreAcrossSessions` |
+| A crash can interrupt a batch before the next app receives its move | Replayed the journal captured inside the first write | Mark only the current write and defer only unresolved windows | `aCrashDuringTheFirstWriteLeavesLaterWindowsRestorable`, `anUndeliveredWriteDoesNotStopAnotherApp` |
 | Same-size windows and several identical frames can coexist across Spaces | Simulated replacements during a restart | Require a unique match in both directions and reject size-only transfers | `TakeoverTests.swift` |
 | An app launch can suspend observation while focus changes | Simulated a competing manager for a minute | Discard queued window actions instead of applying them at resume | `aCommandDuringARivalSessionCannotActOnLaterFocus` |
 | An app can be ignored after a pass has read it but before it moves | Injected the rule change during another app’s move | Revoke the pass immediately | `ignoringAnAppStopsItsMovesInTheCurrentPass` |

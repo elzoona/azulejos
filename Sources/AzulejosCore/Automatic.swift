@@ -852,6 +852,7 @@ extension Automatic {
       let now = pass.time()
       let due = (plan + arrangement.strays(tracker.slots)).filter { item in
         !pass.request.resting.contains(item.process) && report.failures[item.process] == nil
+          && !pass.record.waiting(for: item.process, window: item.window)
           && answers.wants(item.target, for: item.slot, at: item.window.frame, now: now)
       }
       guard !due.isEmpty, rounds < max(3, plan.count + 1) else { return }
