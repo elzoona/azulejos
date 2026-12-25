@@ -529,7 +529,7 @@ func longRandomSessionsAcrossSpacesKeepEveryInvariant(seed: UInt64) throws {
 }
 
 /// The same with rules that make apps float and are removed again, with and without Spaces.
-@Test(arguments: 0..<200 as Range<UInt64>)
+@Test(arguments: Array(0..<200) + [873, 1421] as [UInt64])
 func longRandomSessionsWithFloatRulesKeepEveryInvariant(seed: UInt64) throws {
   var simulation = Simulation(seed: seed, spaces: seed % 2 == 1, rules: true)
   do { try simulation.run(steps: 80) } catch {
@@ -549,7 +549,12 @@ func longRandomSessionsWithTakeoversKeepEveryInvariant(seed: UInt64) throws {
 /// Combine takeover, float rules and changing Spaces within the same session.
 private let mixedSeeds: [UInt64] =
   ProcessInfo.processInfo.environment["AZULEJOS_STRESS"] == "1"
-  ? Array(0..<1500) : Array(0..<200) + [898, 948, 977, 1153, 1303, 1344]
+  ? Array(0..<1500)
+  : Array(0..<200) + [
+    351, 504, 745, 837, 861, 886, 898, 922, 948, 977, 1153, 1165, 1229, 1281, 1303, 1304, 1344,
+    1361,
+    1363,
+  ]
 
 @Test(arguments: mixedSeeds)
 func mixedRecoverySessions(seed: UInt64) throws {

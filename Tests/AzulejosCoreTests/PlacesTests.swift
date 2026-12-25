@@ -302,7 +302,7 @@ extension World {
   #expect(world.frame(43) == frame)
 }
 
-/// The simplest case of B17 in the roadmap, which has others left. Window 22 takes the float place of 21, which is on another Space. When 21 is
+/// The simplest case of B17 in the roadmap. Window 22 takes the float place of 21, which is on another Space. When 21 is
 /// shown at that same frame it looks like a tab that was dragged out of 22.
 @Test func aFloatPlaceTakenByAnotherWindowKeepsBothOriginals() throws {
   let world = World()
