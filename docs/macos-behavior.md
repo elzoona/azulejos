@@ -144,6 +144,8 @@ A clean `scripts/test` run at `16723a3` produced the Azulejos executable before 
 
 The SDK of the Command Line Tools declares `@State` of SwiftUI as a macro but has no plugin for it: `external macro implementation type 'SwiftUIMacros.StateMacro' could not be found`. Measured on 2026-12-24 on 27.2. State of a view is therefore a `@StateObject`, as in [SettingsView](../Sources/Azulejos/SettingsView.swift).
 
+With `pipefail`, `ps | grep -q` can fail although it found a match. `grep` leaves at the first match, and `ps` then ends with SIGPIPE (141), which becomes the result of the pipe. Measured on 27.2 on 2026-12-25: the check of `scripts/install` missed the running app 40 times out of 40, and an installation started while Azulejos was open. [The shared check](../scripts/running) uses `awk`, which reads the whole list.
+
 ## Files
 
 | Behavior | Known by | What the code does | Evidence |
@@ -171,7 +173,8 @@ A menu bar app without a Dock icon (`LSUIElement`) opens no window at launch if 
 | AXTitle may be empty, unavailable or contain a document path | Defensive assumption, synthetic menu test | Skip titles containing a slash or backslash, use numbered app names as needed and stop asking that app for titles on a timeout | `menuListsManagedWindows`, `Accessibility.readMenuTitles` |
 | An app can exit between the last observation and menu display | Assumed race | Check the launch before using its icon and fall back to a window symbol | `MenuBar.swift`, `Manager.swift` |
 | Accessibility access follows the signature. With a stable certificate it survived a rebuild with another code hash. An ad hoc build can lose it | Measured with `scripts/check-accessibility` for the certificate | Uses a pinned identity when configured, otherwise selects Apple Development or falls back to ad hoc signing unless overridden | B8 in the [roadmap](roadmap.md) |
-| After the bundle of a running app is replaced, Accessibility calls that involve it can fail with `kAXErrorAPIDisabled` (-25211), even though access is granted | Seen | The build stops while a preview app runs | `scripts/build` |
+| `codesign -dv` does not list the certificates of a signature. `-dvv` does, as `Authority=` | Measured on 27.2 on 2026-12-25 with the same locally signed bundle | The build uses `-dvv` to see that the last build had a certificate. Without a pinned or Apple Development identity it then refuses an ad hoc build | `previous_signature` in `scripts/signing`, `scripts/test-signing` |
+| After the bundle of a running app is replaced, Accessibility calls that involve it can fail with `kAXErrorAPIDisabled` (-25211), even though access is granted | Seen | The build and the installer stop while the app they would replace runs. The installer checks again after the build | `scripts/running`, `scripts/test-running` |
 | A program without an app bundle runs as a background process and cannot be chosen as an app | Seen | The build leaves only app bundles in its output | B11 in the [roadmap](roadmap.md) |
 | Accessibility access does not follow an app to a new bundle identifier, even with the same certificate | Measured, 27.2, on 2026-12-24: `scripts/check-accessibility` reported denied after the rename from `elzoona.spacegaucho.preview` to `elzoona.azulejos.preview`, and again with `ar.elzoona.azulejos` | Nothing. Grant access to the renamed app once | None |
 | A program can use Accessibility on its own windows without permission, on its main thread. The same calls from a background thread hung | Measured, 27.2.1 | Nothing. Useful for trying things on a disposable window | None |

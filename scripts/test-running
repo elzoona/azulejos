@@ -1,0 +1,23 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/running
+app="/Applications/Azulejos.app/Contents/MacOS/"
+
+# The list is longer than a pipe holds, so a reader that leaves early breaks it.
+processes() {
+  echo "$1"
+  for ((i = 1000; i < 4000; i++)); do echo "$i /usr/libexec/a-background-process-of-macos"; done
+}
+ps() { processes "  501 ${app}Azulejos"; }
+if message=$( (require_stopped "$app") 2>&1); then echo "Missed a running app" >&2; exit 1; fi
+[[ "$message" == *"  Azulejos (pid 501)"* ]]
+ps() { processes "  501 /tmp/build${app}Azulejos"; }
+(require_stopped "$app")
+# Without a list of processes nothing is known, so the script must not go on.
+ps() { return 1; }
+status=0
+bash -c "$(declare -f ps require_stopped); set -euo pipefail; require_stopped '$app'; echo went on" \
+  > /dev/null || status=$?
+[[ "$status" != 0 ]]
+echo "Running app check passed"

@@ -26,4 +26,14 @@ if choose_identity "" "" "$a" "${local_key/Azulejos/Other}" <<< "" 2>/dev/null; 
 if choose_identity "" "" "$b" "$local_key" <<< "$first" 2>/dev/null; then exit 1; fi
 if choose_identity "" "" "$a" "$first" <<< "" 2>/dev/null; then exit 1; fi
 if choose_identity "" "" "$a" "${local_key/NOT_TRUSTED/CERT_EXPIRED}" <<< "" 2>/dev/null; then exit 1; fi
+# As codesign does, the certificates come only with -vv, on stderr.
+codesign() {
+  [[ "$2" != missing ]] || return 1
+  echo "Identifier=ar.elzoona.azulejos" >&2
+  if [[ "$2" == adhoc ]]; then echo "Signature=adhoc" >&2; return; fi
+  if [[ "$1" == -dvv ]]; then echo "Authority=Azulejos Local" >&2; fi
+}
+[[ $(previous_signature certificate) == signed ]]
+[[ -z $(previous_signature adhoc) ]]
+[[ -z $(previous_signature missing) ]]
 echo "Signing selection passed"

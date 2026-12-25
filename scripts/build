@@ -5,25 +5,10 @@ out="$PWD/.build/app"
 # Package.swift has the same.
 minimum=15.0
 source scripts/signing
+source scripts/running
 
-# Replacing a running bundle leaves a process macOS can no longer identify, and Accessibility
-# requests involving it can fail with kAXErrorAPIDisabled.
-require_stopped() {
-  local running
-  running=$(ps -axo pid=,comm= | awk -v out="$out/" '
-    { pid = $1; sub(/^ *[0-9]+ +/, "") }
-    index($0, out) == 1 { name = $0; sub(/.*\//, "", name); print "  " name " (pid " pid ")" }
-  ')
-  [[ -z "$running" ]] && return
-  echo "Quit these apps before rebuilding. Restore any tiled windows first." >&2
-  echo "$running" >&2
-  exit 1
-}
-require_stopped
-previous=""
-if codesign -dv "$out/Azulejos.app" 2>&1 | grep -q '^Authority='; then
-  previous=signed
-fi
+require_stopped "$out/"
+previous=$(previous_signature "$out/Azulejos.app")
 # The last two are from earlier previews.
 for folder in azulejos azulejos-preview spacegaucho-preview; do
   pin_file="$HOME/.config/$folder/signing-identity"
@@ -102,7 +87,7 @@ PLIST
   fi
   echo "$out/$name.app"
 }
-require_stopped
+require_stopped "$out/"
 rm -f "$out/TestWindows"
 bundle "Azulejos" ar.elzoona.azulejos "$bin/Azulejos" "$identity"
 bundle "Test Windows" ar.elzoona.azulejos.testwindows "$stage/TestWindows" -

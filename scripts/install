@@ -4,10 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target="/Applications/Azulejos.app"
-if ps -axo comm= | grep -Fq "$target/Contents/MacOS/"; then
-  echo "Quit Azulejos from its menu first." >&2
-  exit 1
-fi
+source scripts/running
+require_stopped "$target/Contents/MacOS/"
 if [[ -e "$target" ]]; then
   id=$(plutil -extract CFBundleIdentifier raw "$target/Contents/Info.plist")
   [[ "$id" == ar.elzoona.azulejos ]] || { echo "$target is another app ($id)." >&2; exit 1; }
@@ -17,6 +15,8 @@ stage=$(mktemp -d /Applications/.azulejos.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
 ditto ".build/app/Azulejos.app" "$stage/Azulejos.app"
 codesign --verify --strict "$stage/Azulejos.app"
+# It may have been opened during the build.
+require_stopped "$target/Contents/MacOS/"
 if [[ -e "$target" ]]; then mv "$target" "$stage/old.app"; fi
 if ! mv "$stage/Azulejos.app" "$target"; then
   if [[ -e "$stage/old.app" ]]; then mv "$stage/old.app" "$target"; fi
