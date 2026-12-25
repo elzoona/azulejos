@@ -11,7 +11,7 @@ private struct Simulation {
   var dice: Dice
   let world = World()
   let displays: [Display]
-  var log: [String] = []
+  var log: [String] { world.log }
   /// The user excluded these.
   var excluded: Set<ProcessIdentity> = []
   private var exited: Set<ProcessIdentity> = []
@@ -27,16 +27,20 @@ private struct Simulation {
   /// Whether the session starts again while windows wait, and tabs change meanwhile.
   private let takesOver: Bool
 
+  /// Whether writes and saves fail, arrive late or are the last thing before this process dies, and
+  /// time passes between a shortcut and the pass that carries it out.
+  private var isInterruptible: Bool
   private let choices: Choices
 
   init(
     seed: UInt64, spaces: Bool = false, rules: Bool = false, takesOver: Bool = false,
-    choices: Choices = .recorded
+    interrupted: Bool = false, choices: Choices = .recorded
   ) {
     self.choices = choices
     world.settings.cycle = TileLayout.allCases.filter(choices.layouts.contains)
     hasRules = rules
     self.takesOver = takesOver
+    isInterruptible = interrupted
     dice = Dice(state: seed)
     // Also displays above and to the left of the main one, and areas that end between points.
     if seed % 3 == 1 {
@@ -60,10 +64,16 @@ private struct Simulation {
     Int.random(in: 0..<100, using: &dice) < percent
   }
 
+  /// Most apps answer in order, and some change their windows later.
+  private mutating func fresh() -> World.App {
+    guard isInterruptible else { return World.App() }
+    return World.App(queuesMoves: true, answersInOrder: chance(70))
+  }
+
   private mutating func launch() {
     let process = app(nextApp)
     nextApp += 1
-    world.apps[process] = World.App()
+    world.apps[process] = fresh()
     for _ in 0..<Int.random(in: 0...2, using: &dice) { open(in: process) }
   }
 
@@ -155,7 +165,7 @@ private struct Simulation {
     let space = chance(20) ? UInt64(900 + old.id) : old.desktops.randomElement(using: &dice)!
     world.displays[index] = Display(
       id: old.id, area: old.area, bounds: old.bounds, space: space, desktops: old.desktops)
-    log.append("show \(space) on \(old.id)")
+    world.log.append("show \(space) on \(old.id)")
   }
 
   /// The user drags a window to a Space in Mission Control.
@@ -173,7 +183,7 @@ private struct Simulation {
       world.apps[process]?.windows[id]?.frame = frame
       settle(id, in: process, from: window.frame)
     }
-    log.append("take \(id) to \(space)")
+    world.log.append("take \(id) to \(space)")
   }
 
   /// Every Space, two at a time.
@@ -214,13 +224,17 @@ private struct Simulation {
     }
     guard canRestore, world.displays.count == 2 else { return }
     showEverything()
+    world.deliver()
     let shown = world.displays
     try eachPair { try world.stop() }
     world.displays = shown
-    #expect(try world.restart())
+    let isRestored = try world.restart()
+    #expect(
+      isRestored || !world.truth.lost.isEmpty,
+      "\(world.record) \(log.suffix(30).joined(separator: "\n"))")
     world.check("Restart")
     lastDisplays = []
-    log.append("restart")
+    world.log.append("restart")
   }
 
   /// Stop and start again with whatever is on screen now.
@@ -255,17 +269,56 @@ private struct Simulation {
     }
     world.check("Takeover")
     lastDisplays = []
-    log.append("take over \(changes), left \(world.record.count)")
+    world.log.append("take over \(changes), left \(world.record.count)")
   }
 
   /// Also for an app that is not running.
   private mutating func rule() {
     let app = "test.app\(Int.random(in: 1..<nextApp, using: &dice))"
     if world.floating.remove(app) == nil { world.floating.insert(app) }
-    log.append("float \(world.floating.sorted())")
+    world.log.append("float \(world.floating.sorted())")
+  }
+
+  /// Something goes wrong at one of the next native writes or saves.
+  private mutating func interrupt() {
+    world.interruptions = [:]
+    guard isInterruptible, chance(25) else { return }
+    let point = world.point + Int.random(in: 1...10, using: &dice)
+    let interruption = Interruption.allCases.filter { $0 != .lost }.randomElement(using: &dice)!
+    world.interruptions[point] = interruption
+    world.busyFor = Int.random(in: 0...8, using: &dice)
+    world.log.append("\(interruption) at \(point)")
+  }
+
+  /// This process has died, or a pass ended the session.
+  private mutating func relaunch() throws {
+    world.log.append("relaunch")
+    try world.relaunch()
+    world.check("Relaunch")
+    (lastDisplays, dragged) = ([], [])
+  }
+
+  /// What can happen only in sessions with interruptions.
+  private mutating func disturb() throws {
+    if chance(35) { world.deliver() }
+    if chance(20), let command = Command.assignable.dropLast().randomElement(using: &dice) {
+      world.press(command)
+      world.log.append("press \(command.word)")
+    }
+    if chance(4) {
+      world.now += .seconds(6)
+      world.log.append("wait")
+    }
+    if chance(4) {
+      // Stop, or the host ends the session.
+      interrupt()
+      _ = try? world.stop()
+      try relaunch()
+    }
   }
 
   private mutating func change() throws {
+    if isInterruptible { try disturb() }
     if takesOver, chance(8) { return try takeOver() }
     if chance(4) { return try restart() }
     if hasRules, chance(8) { return rule() }
@@ -274,17 +327,17 @@ private struct Simulation {
     switch Int.random(in: 0..<23, using: &dice) {
     case 0:
       if world.apps.count < 6 { launch() }
-      log.append("launch")
+      world.log.append("launch")
     case 1:
       guard world.apps.count > 1, let process else { return }
       let old = world.apps[process]!
       world.apps[process] = nil
       exited.insert(process)
       excluded.remove(process)
-      log.append("exit \(process.pid)")
+      world.log.append("exit \(process.pid)")
       if chance(50) {
         let again = ProcessIdentity(pid: process.pid, launchedAt: process.launchedAt + 1)
-        world.apps[again] = World.App()
+        world.apps[again] = fresh()
         // Often with windows where they were, but not exactly on a tile of another one.
         for window in old.windows.sorted(by: { $0.key < $1.key }).map(\.value) where chance(60) {
           var frame = window.frame.offsetBy(dx: 3, dy: 3)
@@ -297,25 +350,25 @@ private struct Simulation {
     case 2...5:
       guard let process else { return }
       open(in: process)
-      log.append("open in \(process.pid)")
+      world.log.append("open in \(process.pid)")
     case 6, 7:
       guard let (process, id) = anyWindow() else { return }
       world.close(id, in: process)
-      log.append("close \(id)")
+      world.log.append("close \(id)")
     case 8:
       guard let process else { return }
       world.apps[process]?.hangs.toggle()
-      log.append("hang \(process.pid)")
+      world.log.append("hang \(process.pid)")
     case 9:
       guard let process else { return }
       world.apps[process]?.hidden.toggle()
-      log.append("hide \(process.pid)")
+      world.log.append("hide \(process.pid)")
     case 10, 11:
       guard let (process, id) = anyWindow() else { return }
       let old = world.apps[process]?.windows[id]?.exclusion
       world.apps[process]?.windows[id]?.exclusion =
         old == nil ? Exclusion.allCases.dropFirst().randomElement(using: &dice) : nil
-      log.append("exclusion of \(id)")
+      world.log.append("exclusion of \(id)")
     case 12, 13:
       if hasSpaces {
         plug()
@@ -336,14 +389,14 @@ private struct Simulation {
       } else {
         world.displays = displays
       }
-      log.append("displays \(world.displays.map(\.id))")
+      world.log.append("displays \(world.displays.map(\.id))")
     case 14:
       guard let (process, id) = anyWindow(), let area = world.displays.first?.area,
         world.displays[0].showsDesktop, world.window(id).map(world.isShown) == true
       else { return }
       let origin = CGPoint(x: area.minX + CGFloat(id) * 11 + 3, y: area.minY + 5)
       moved(id, in: process, to: CGRect(origin: origin, size: CGSize(width: 405, height: 304)))
-      log.append("move \(id)")
+      world.log.append("move \(id)")
     case 20...22:
       // The user drags an edge or the whole window.
       guard let (process, id) = anyWindow(), var frame = world.frame(id),
@@ -377,7 +430,7 @@ private struct Simulation {
         x: [bounds.minX, bounds.minX + bounds.width / 4, bounds.midX, bounds.maxX - 1]
           .randomElement(using: &dice)!,
         y: [bounds.minY, bounds.midY, bounds.maxY - 1].randomElement(using: &dice)!)
-      log.append("drag \(id) to \(frame)")
+      world.log.append("drag \(id) to \(frame)")
     case 15:
       // Of all displays that have none of their own, or of one.
       let next = choices.layouts.randomElement(using: &dice) ?? .dwindle
@@ -387,20 +440,20 @@ private struct Simulation {
         world.settings.layouts[display.key] = chance(70) ? next : nil
       }
       world.gap = CGFloat(Int.random(in: 0...10, using: &dice) * 2)
-      log.append("\(world.layout), \(world.settings.layouts) with gap \(world.gap)")
+      world.log.append("\(world.layout), \(world.settings.layouts) with gap \(world.gap)")
     case 16:
       guard let process else { return }
       if excluded.remove(process) == nil { excluded.insert(process) }
-      log.append("exclude \(process.pid)")
+      world.log.append("exclude \(process.pid)")
     case 17:
       guard let (process, id) = anyWindow() else { return }
       if world.apps[process]?.stuck.remove(id) == nil { world.apps[process]?.stuck.insert(id) }
-      log.append("stuck \(id)")
+      world.log.append("stuck \(id)")
     default:
       guard let (process, id) = anyWindow() else { return }
       world.frontmost = process
       world.apps[process]?.focused = id
-      log.append("focus \(id)")
+      world.log.append("focus \(id)")
     }
   }
 
@@ -420,14 +473,19 @@ private struct Simulation {
       left -= 1
     }
     // Some of them only, as after an event.
-    let reads = managed.filter { _ in all || chance(60) }
+    var reads = managed.filter { _ in all || chance(60) }
+    if isInterruptible, let front = world.frontmost, managed.contains(front), !reads.contains(front)
+    {
+      reads.append(front)
+    }
     let commands: [Command] =
       !isFinal && chance(35)
       ? (0..<Int.random(in: 1...3, using: &dice)).map { _ in
         choices.commands.randomElement(using: &dice)!
       } : []
-    if !commands.isEmpty { log.append("commands \(commands.map(\.word))") }
-    defer { world.heldAt = nil }
+    if !commands.isEmpty { world.log.append("commands \(commands.map(\.word))") }
+    defer { (world.heldAt, world.interruptions) = (nil, [:]) }
+    interrupt()
     do {
       try world.pass(
         managed, reads: Set(reads),
@@ -435,10 +493,16 @@ private struct Simulation {
         released: released,
         commands: commands, isDiscarded: isInterrupted && chance(30))
     } catch is Superseded {
-      log.append("pass discarded after \(world.writes)")
+      world.log.append("pass discarded after \(world.writes)")
+      if world.crashed { try relaunch() }
       return
+    } catch {
+      guard isInterruptible else { throw error }
+      world.log.append("pass failed after \(world.writes): \(error)")
+      return try relaunch()
     }
-    log.append("pass read \(reads.map(\.pid)) wrote \(world.writes)")
+    if world.crashed { return try relaunch() }
+    world.log.append("pass read \(reads.map(\.pid)) wrote \(world.writes)")
     if !isFinal, commands.isEmpty, world.queue.entries.isEmpty, world.displays == lastDisplays {
       for (slot, float) in floats
       where float.pending == nil && float == world.engine.arrangement.floats[slot] {
@@ -467,6 +531,9 @@ private struct Simulation {
     world.displays = displays
     showEverything()
     if hasSpaces { leaveFullscreen() }
+    world.deliver()
+    let isInterruptible = isInterruptible
+    self.isInterruptible = false
     var placed: Set<UInt32> = []
     // A tile that reaches onto the other display is seen only while both its own Space and the one
     // that macOS counts it on are shown.
@@ -502,10 +569,15 @@ private struct Simulation {
     var left: [Unrestored] = []
     try eachPair { left = try world.stop() }
     // Nobody reads an app that was released, so a window closed there keeps its entry.
-    #expect(Set(left.map(\.process)).isSubset(of: forgotten))
+    let lost = isInterruptible ? world.truth.lost : []
+    #expect(Set(left.map(\.process)).isSubset(of: forgotten.union(lost.map(\.process))))
     for session in world.record.sessions {
       for entry in session.originals {
-        #expect(world.apps[session.process]?.windows[entry.id] == nil)
+        #expect(
+          world.apps[session.process]?.windows[entry.id] == nil
+            || lost.contains(.init(process: session.process, window: entry.id)),
+          "Entry \(entry) stays, window \(world.frame(entry.id) ?? .zero): \(log.suffix(60).joined(separator: "\n"))"
+        )
       }
     }
     for (process, app) in world.apps {
@@ -553,9 +625,11 @@ func longRandomSessionsWithTakeoversKeepEveryInvariant(seed: UInt64) throws {
   }
 }
 
+private let isStress = ProcessInfo.processInfo.environment["AZULEJOS_STRESS"] == "1"
+
 /// Combine takeover, float rules and changing Spaces within the same session.
 private let mixedSeeds: [UInt64] =
-  ProcessInfo.processInfo.environment["AZULEJOS_STRESS"] == "1"
+  isStress
   ? Array(0..<1500)
   : Array(0..<200) + [
     351, 504, 745, 837, 861, 886, 898, 922, 948, 977, 1153, 1165, 1229, 1281, 1303, 1304, 1344,
@@ -567,6 +641,28 @@ private let mixedSeeds: [UInt64] =
 func mixedRecoverySessions(seed: UInt64) throws {
   var simulation = Simulation(seed: seed, spaces: true, rules: true, takesOver: true)
   do { try simulation.run(steps: 100) } catch {
+    Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
+  }
+}
+
+/// The same where native writes and saves are interrupted at any point, see `Interruption`.
+@Test(arguments: 0..<(isStress ? 3000 : 60) as Range<UInt64>)
+func interruptedRandomSessionsKeepEveryInvariant(seed: UInt64) throws {
+  try runInterrupted(seed: seed, choices: .recorded)
+}
+
+/// The same with the Main layout too.
+@Test(arguments: 0..<(isStress ? 3000 : 60) as Range<UInt64>)
+func interruptedRandomSessionsWithMainKeepEveryInvariant(seed: UInt64) throws {
+  try runInterrupted(seed: seed, choices: .current)
+}
+
+private func runInterrupted(seed: UInt64, choices: Choices) throws {
+  var simulation = Simulation(
+    seed: seed, spaces: seed % 2 == 1, rules: seed % 5 == 0, takesOver: seed % 3 == 0,
+    interrupted: true, choices: choices)
+  simulation.world.label = "seed \(seed)"
+  do { try simulation.run(steps: 80) } catch {
     Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
   }
 }

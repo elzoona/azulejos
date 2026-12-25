@@ -10,8 +10,9 @@ func app(_ number: Int, launch: UInt64 = 1) -> ProcessIdentity {
   ProcessIdentity(pid: Int32(number), launchedAt: launch)
 }
 
-/// Any number of fake apps on any displays, and a session that manages them. Every write is checked
-/// as it happens: its original is on disk, the lease holds and the window may be moved.
+/// Any number of fake apps on any displays, and a session that manages them. Every native write is
+/// checked as it happens: its original is on disk, the lease holds and the window may be moved. What
+/// the app saved and did is judged by `Truth`, which it cannot change.
 final class World: Journal, @unchecked Sendable {
   struct Window {
     var frame: CGRect
@@ -40,6 +41,14 @@ final class World: Journal, @unchecked Sendable {
     var stuck: Set<UInt32> = []
     /// A move that times out can still take effect later.
     var queuesMoves = false
+    /// It answers a request once it is done with all before it. So after a timeout the next answer shows
+    /// that the write has arrived. Others answer at once and change the window at some later time. That
+    /// some do is assumed, see "Moving and resizing" in docs/macos-behavior.md.
+    var answersInOrder = true
+    /// So many more calls time out, before an app that answers in order gets to them.
+    var busy = 0
+    /// A window that it was asked to raise, when that timed out.
+    var raising: UInt32?
   }
   struct Timeout: WindowWriteError { var mayApplyLater = false }
   /// What every app throws while this is set, such as after access was lost.
@@ -106,6 +115,35 @@ final class World: Journal, @unchecked Sendable {
   private(set) var raised: [UInt32] = []
   var now = Duration.zero
 
+  var truth = Truth()
+  /// Says which case a test is at when something goes wrong.
+  var label = ""
+  /// What happened so far, in random sessions.
+  var log: [String] = []
+  /// What goes wrong, by the number of the native write or save.
+  var interruptions: [Int: Interruption] = [:]
+  /// The number of the latest native write or save.
+  var point = 0
+  /// Which of them were saves.
+  var savePoints: Set<Int> = []
+  /// What timed out arrives just before this one.
+  var deliverAt: Int?
+  /// How many calls time out after a write that was queued. `deliver` ends it.
+  var busyFor = 0
+  var crashed = false
+  var nativeWrites = 0
+  /// macOS limits the height of a window to what fits below its position.
+  var clipsResizes = false
+  /// The lease of the operation under way.
+  var governing = PassLease()
+  /// As the host saved them after the latest pass that counts.
+  private(set) var savedPlaces = SavedPlaces()
+  /// The window that was raised last, as of the start of a pass and now.
+  private(set) var raisedBefore: (window: UInt32, at: Duration)?
+  /// Whether the current or latest pass was to read the app that has the keyboard.
+  private(set) var readsFront = true
+  private var raisedLast: (window: UInt32, at: Duration)?
+
   func open(
     _ id: UInt32, in process: ProcessIdentity, at frame: CGRect, home: CGRect? = nil,
     change: (inout Window) -> Void = { _ in }
@@ -113,6 +151,8 @@ final class World: Journal, @unchecked Sendable {
     var window = Window(frame: frame, home: home ?? frame)
     window.space = space(at: frame)
     change(&window)
+    let key = Truth.Key(process: process, window: id)
+    truth.placed[key] = frame
     apps[process, default: App()].windows[id] = window
     apps[process]?.order.append(id)
     raises.append(id)
@@ -171,16 +211,31 @@ final class World: Journal, @unchecked Sendable {
     }
     let managed = managed ?? all
     allowed = Set(managed).union(released)
+    governing = lease
+    raisedBefore = raisedLast
+    truth.raising = Set(
+      apps.compactMap { process, app in app.raising.map { .init(process: process, window: $0) } })
+    truth.front = frontmost.flatMap { process in
+      apps[process]?.focused.map { .init(process: process, window: $0) }
+    }
+    readsFront = due.map { due in frontmost.map(due.contains) ?? true } ?? true
     (writes, reads, raised) = ([], [], [])
-    for command in commands { queue.add(command) }
+    for command in commands { press(command) }
+    defer { judge() }
     let committed = engine
     var report = Automatic.Report()
     do {
-      try run(managed, due, resting, exited, released, &report)
+      let result = Result { try run(managed, due, resting, exited, released, &report) }
+      judge(report)
+      judgeSetAside(report)
+      try result.get()
+      // The host finds out what ended the lease before the result counts.
       if isDiscarded { throw Superseded() }
+      try lease.check()
       try report.commitRetirements(to: self)
     } catch is Superseded {
       _ = queue.settle(report, isDiscarded: true, at: now)
+      judgeQueue(report)
       let stale = engine
       engine = committed
       engine.carry(stale, at: now)
@@ -191,6 +246,9 @@ final class World: Journal, @unchecked Sendable {
       settings.apply(report.resolved[entry.id] ?? entry.command)
     }
     expired += queue.settle(report, isDiscarded: false, at: now)
+    judgeQueue(report)
+    savedPlaces = engine.places
+    truth.settledFocus = truth.focus
     return report
   }
   private(set) var expired: [Command] = []
@@ -210,6 +268,14 @@ final class World: Journal, @unchecked Sendable {
       open: { process, restoring in try self.connect(process) })
   }
 
+  func focus(_ id: UInt32, in process: ProcessIdentity) {
+    raises.removeAll { $0 == id }
+    raises.append(id)
+    frontmost = process
+    apps[process]?.focused = id
+    apps[process]?.raising = nil
+  }
+
   /// Passes until nothing is written any more.
   func settle(_ managed: [ProcessIdentity]? = nil, limit: Int = 8) throws {
     for _ in 0..<limit {
@@ -223,12 +289,15 @@ final class World: Journal, @unchecked Sendable {
     #expect(allowed.contains(process), "\(process.pid) must not be read")
     reads.append(process)
     if let refusal { throw refusal }
-    guard let app = apps[process], !app.hangs else { throw Timeout() }
+    guard apps[process]?.hangs == false else { throw Timeout() }
+    try ask(process)
+    guard let app = apps[process] else { throw Timeout() }
     let listed = app.order.filter { app.windows[$0].map { $0.listed && isShown($0) } == true }
     let spaces = app.windows.compactMapValues { window in
       window.space.map { WindowSpace(id: $0, isShown: isShown(window)) }
     }
     let excluded = listed.reduce(into: [:]) { $0[$1] = app.windows[$1]?.exclusion }
+    if !app.hidden { noteRead(process, app, listed: listed) }
     return Connection(
       world: self, process: process,
       evidence: app.hidden
@@ -256,6 +325,7 @@ final class World: Journal, @unchecked Sendable {
       return window
     }
     func exclusion(_ id: UInt32) throws -> Exclusion? {
+      try world.ask(process)
       if let app = world.apps[process], !app.hangs, let window = app.windows[id],
         !world.isShown(window)
       {
@@ -264,18 +334,26 @@ final class World: Journal, @unchecked Sendable {
       let window = try reach(id)
       return world.apps[process]?.hidden == true ? .hidden : window.exclusion
     }
-    func frame(_ id: UInt32) throws -> CGRect { try reach(id).frame }
+    func frame(_ id: UInt32) throws -> CGRect {
+      try world.ask(process)
+      return try reach(id).frame
+    }
     func raise(_ id: UInt32) throws {
+      do { try world.ask(process) } catch {
+        // It happens once the app gets to it.
+        world.apps[process]?.raising = id
+        throw error
+      }
       _ = try reach(id)
       world.raised.append(id)
-      world.raises.removeAll { $0 == id }
-      world.raises.append(id)
-      world.frontmost = process
-      world.apps[process]?.focused = id
+      world.raisedLast = (id, world.now)
+      world.focus(id, in: process)
+      world.truth.focus[process] = id
     }
     func move(_ id: UInt32, to frame: CGRect, within area: CGRect?) throws {
+      let wasRevoked = (try? world.governing.check()) == nil
       world.beforeMove?(process, id)
-      var window = try reach(id)
+      let window = try reach(id)
       #expect(world.allowed.contains(process), "\(process.pid) must not be written")
       #expect(window.exclusion == nil && world.apps[process]?.hidden == false)
       #expect(
@@ -283,53 +361,73 @@ final class World: Journal, @unchecked Sendable {
         "Window \(id) moves without its first original on disk")
       world.writes.append(id)
       if world.apps[process]?.stuck.contains(id) == true {
-        throw Timeout(mayApplyLater: world.apps[process]?.queuesMoves == true)
+        let mayApplyLater = world.apps[process]?.queuesMoves == true
+        // A test can let it arrive by hand.
+        if mayApplyLater { world.truth.lost.insert(.init(process: process, window: id)) }
+        throw Timeout(mayApplyLater: mayApplyLater)
       }
-      window.frame = window.answer(to: frame)
-      // A window that is moved to another display joins the Space that it shows.
-      if window.space != nil {
-        // One that is larger than asked can reach far onto the next display. It does not join the Space
-        // of a fullscreen window by that.
-        let reached = world.space(at: window.frame)
-        let isDesktop = world.displays.contains { $0.space == reached && $0.showsDesktop }
-        window.space = isDesktop ? reached : world.space(at: frame)
-        #expect(
-          world.displays.contains { $0.space == window.space && $0.showsDesktop },
-          "Window \(id) is moved behind a fullscreen window")
-      }
-      world.apps[process]?.windows[id] = window
+      try world.place(id, in: process, at: frame, within: area, wasRevoked: wasRevoked)
     }
   }
 
-  func load() throws -> RecoveryRecord { memory }
+  func load() throws -> RecoveryRecord {
+    guard !crashed else { throw Crashed() }
+    return memory
+  }
   func save(_ next: RecoveryRecord) throws {
     #expect(next.isValid)
-    memory = next
-    saves += 1
+    try interrupted {
+      memory = next
+      saves += 1
+      judge()
+    }
   }
 
   /// End the session as the host does, with the displays as they are now.
   @discardableResult
   func stop() throws -> [Unrestored] {
     allowed = Set(record.sessions.map(\.process))
-    return try Moves.restore(record, displays: displays, connect: connect, journal: self)
+    let lease = PassLease()
+    governing = lease
+    defer { judge() }
+    return try Moves.restore(
+      record, displays: displays,
+      connect: { LeasedBackend(try self.connect($0), lease: lease) }, journal: self)
   }
 
   /// Stop, and start again with what the file has. Returns whether every window was restored. The new
   /// session takes over the originals of the others.
   @discardableResult
   func restart(whileOff change: () throws -> Void = {}) throws -> Bool {
+    savedPlaces = engine.places
+    return try relaunch(whileOff: change)
+  }
+
+  /// Start again after this process ended in any way, with what its files have. The host tries to
+  /// restore once before it tiles.
+  @discardableResult
+  func relaunch(whileOff change: () throws -> Void = {}) throws -> Bool {
+    (crashed, interruptions) = (false, [:])
+    lease = PassLease()
     try stop()
     let isRestored = record.isEmpty
     let places = try JSONDecoder().decode(
-      SavedPlaces.self, from: JSONEncoder().encode(engine.places))
-    #expect(places == engine.places && places.isValid)
+      SavedPlaces.self, from: JSONEncoder().encode(savedPlaces))
+    #expect(places == savedPlaces && places.isValid)
     try change()
     engine = Automatic(remembering: places)
     let running = record.sessions.filter { apps[$0.process] != nil }
     if running != record.sessions { try save(RecoveryRecord(running)) }
     engine.takeOver(record, bundles: bundles)
     queue = CommandQueue()
+    // What the earlier session saw is gone with it.
+    truth.takenOver = Set(
+      record.sessions.flatMap { session in
+        session.originals.map { Truth.Key(process: session.process, window: $0.id) }
+      })
+    (truth.separate, truth.appeared, truth.presses, truth.focus) = ([], [:], [:], [:])
+    truth.settledFocus = [:]
+    truth.givenUp = []
     return isRestored
   }
 
