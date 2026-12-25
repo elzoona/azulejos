@@ -40,7 +40,7 @@ Everything is saved in `~/.config/azulejos/settings.json`, created on first laun
 | `floating` | Bundle identifiers of all apps that [float](#floats). If the key is missing, those are Calculator, Digital Color Meter and Stickies |
 | `shortcuts` | The shortcuts you changed, such as `"float": "control+option+k"`. Empty text turns one off |
 
-Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. To edit it, quit Azulejos first. If the file is invalid, Azulejos logs an error, uses defaults and leaves the file unchanged. The Rust app's configuration is never read.
+Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. To edit it, quit Azulejos first. If the file is invalid or unreadable, Azulejos leaves it unchanged and does not start tiling automatically. It can still restore saved windows. Repair the file and reopen Azulejos. The Rust app's configuration is never read.
 
 ### Back up the settings
 
@@ -91,7 +91,7 @@ Use an isolated desktop with disposable windows. For the sample app, run `open "
 
 Compare positions and sizes with the originals. Restoration accepts up to one point less height. If the original is taller than the current usable area, Azulejos also accepts a shorter window that reaches the maximum usable height within one point. It logs that adjustment and removes the saved original. See [restoration](docs/architecture.md#restoration).
 
-After an interruption, open Azulejos again. It restores the windows of the last session first and then starts tiling. If some could not be restored, tiling waits. Reconnect displays, show minimized, hidden and fullscreen windows, and choose **Restore originals** in **Settings → General**. Those on another desktop follow when you go there. Entries of apps that have exited are removed. If the recovery file is damaged or was written by a newer version, Azulejos says which, leaves the file unchanged and moves nothing. Keep the recovery file intact while any windows need restoration. See [recovery and limitations](docs/architecture.md).
+After an interruption, open Azulejos again. Startup waits for an unlocked desktop with a connected display and no detected Space transition or overview. It restores the windows of the last session first and then starts tiling. If some could not be restored, tiling waits. Reconnect displays, show minimized, hidden and fullscreen windows, and choose **Restore originals** in **Settings → General**. Those on another desktop follow when you go there. Entries of apps that have exited are removed. If the recovery file is damaged or was written by a newer version, Azulejos says which, leaves the file unchanged and moves nothing. Keep the recovery file intact while any windows need restoration. See [recovery and limitations](docs/architecture.md).
 
 ## Automatic tiling and shortcuts
 
