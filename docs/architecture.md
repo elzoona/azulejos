@@ -260,9 +260,13 @@ The menu checks one row only when both the frontmost process launch and its obse
 
 ### Menu bar menu
 
-`MenuContent` is a value with everything the menu shows. `MenuState` makes a new one after the manager announces a change and publishes it only if it differs, because each update of a SwiftUI menu [closes an open submenu](macos-behavior.md#focus). While the menu is open the content stays, so items do not move under the pointer either. Only the checkmark follows the focus, and only until an item is highlighted. When the menu closes, the content catches up after the click.
+[`MenuPanel`](../Sources/Azulejos/MenuPanel.swift) owns the status item and a popover with SwiftUI content. A real menu cannot hold a button beside a title, and SwiftUI's `MenuBarExtra` [cannot be opened or closed by the app](macos-behavior.md#permission-signing-and-launching). The popover closes at a click elsewhere. The lists scroll once they are taller than the display with the panel. While the panel has the keyboard it does not count as a window of Azulejos, so the checkmark and the commands stay with the app before it.
 
-So an open menu can be out of date, and clicks never act on its content. A window row is checked as described below. **Layout** does nothing while a preview or a restore keeps the layout fixed. Other commands go through `Manager.perform`, which ignores window commands once tiling is off. **Stop Tiling** is never disabled.
+`MenuContent` is a value with everything the panel shows. `MenuState` makes a new one after the manager announces a change and publishes it only if it differs, because each update of a SwiftUI menu [closes an open submenu](macos-behavior.md#focus). While a menu of the panel is open, such as **Commands** or a layout, the content stays. Only the checkmark follows the focus, and only until an item is highlighted. When the menu closes, the content catches up after the click. The panel itself is always current.
+
+A click can still be out of date, so none acts on the content. A window row is checked as described below. A layout does nothing while a preview or a restore keeps it fixed. Other commands go through `Manager.perform`, which ignores window commands once tiling is off. **Stop Tiling** is never disabled.
+
+The float button sends `floatWindow` with the window and the wanted state, not a request to change it. So a second click before the next pass does no harm. It is checked like a click on the title, never raises anything and does not depend on the focus.
 
 A menu click identifies the session, the logical slot, the process launch and the physical window. Before tiling starts, the worker checks fresh eligibility and raises the window without arranging anything. During automatic tiling, the selection goes through the focus queue. A fresh read can transfer a slot to another tab. The queue drops a stale or unavailable selection without choosing another window. Titles and icons play no part in matching.
 

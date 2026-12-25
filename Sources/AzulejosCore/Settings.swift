@@ -1,5 +1,12 @@
 import Foundation
 
+/// What the menu shows of the windows.
+public enum MenuWindows: String, CaseIterable, Sendable {
+  /// Each with a button that floats or tiles it.
+  case floats
+  case names, hidden
+}
+
 public struct SavedSettings: Equatable, Sendable {
   public static let gaps: ClosedRange<CGFloat> = 0...48
   /// Less than half would not be the main window, and more leaves no useful stack.
@@ -10,14 +17,17 @@ public struct SavedSettings: Equatable, Sendable {
   /// Entries of `mainApps` that mean nothing, as text. They are ignored, and stay in the file until
   /// the user changes them.
   public var badMainApps: [String: String]
+  public var menuWindows: MenuWindows
   public init(
     _ arranged: LayoutSettings = LayoutSettings(), choice: AppChoice = AppChoice(),
-    shortcuts: ShortcutSettings = ShortcutSettings(), badMainApps: [String: String] = [:]
+    shortcuts: ShortcutSettings = ShortcutSettings(), badMainApps: [String: String] = [:],
+    menuWindows: MenuWindows = .floats
   ) {
     self.arranged = arranged
     self.choice = choice
     self.shortcuts = shortcuts
     self.badMainApps = badMainApps
+    self.menuWindows = menuWindows
   }
 }
 
@@ -118,6 +128,7 @@ public struct SettingsFile: Sendable {
     var shortcuts: [String: Entry]?
     /// Percent by bundle identifier.
     var mainApps: [String: Entry]?
+    var menuWindows: Entry?
   }
 
   /// An entry of a list, by its text whatever it is. So a mistake can be reported and does not cost
@@ -188,7 +199,9 @@ public struct SettingsFile: Sendable {
         // The list is complete, so utilities that this copy adds never change a saved choice.
         floating: contents.floating ?? AppChoice.utilities.sorted()),
       shortcuts: ShortcutSettings(changes: contents.shortcuts?.mapValues(\.text) ?? [:]),
-      badMainApps: entries.filter { percents[$0.key] == nil })
+      badMainApps: entries.filter { percents[$0.key] == nil },
+      // It only changes how the menu looks, so a mistake here costs nothing else.
+      menuWindows: contents.menuWindows.flatMap { MenuWindows(rawValue: $0.text) } ?? .floats)
   }
 
   public func save(_ settings: SavedSettings) throws {
@@ -204,7 +217,8 @@ public struct SettingsFile: Sendable {
       floating: settings.choice.floating.sorted(),
       shortcuts: settings.shortcuts.changes.isEmpty
         ? nil : settings.shortcuts.changes.mapValues { Entry($0) },
-      mainApps: mainApps.isEmpty ? nil : mainApps.mapValues { Entry($0, isNumber: true) })
+      mainApps: mainApps.isEmpty ? nil : mainApps.mapValues { Entry($0, isNumber: true) },
+      menuWindows: settings.menuWindows == .floats ? nil : Entry(settings.menuWindows.rawValue))
     // An atomic write replaces a link, which would cut the file off from a dotfile manager.
     try encoder.encode(contents).write(to: file.resolvingSymlinksInPath(), options: .atomic)
   }

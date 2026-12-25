@@ -27,21 +27,14 @@ extension Automatic {
   ) throws -> CommandQueue.Outcome {
     switch command {
     case .focusWindow(let slot, let process, let window):
-      let matches = { (candidate: Slot) in
-        candidate.id == slot && candidate.process == process && candidate.binding?.id == window
-      }
-      guard pass.request.apps.contains(process), members.contains(process),
-        !pass.request.resting.contains(process), tracker.slots.contains(where: matches)
-      else { return .refused(.unavailable) }
-      if pass.connections[process] == nil {
-        // An AX read may have transferred this slot to a different tab.
-        guard try read(process, &pass, &report) else { return .refused(.unavailable) }
-        arrange(pass)
-        guard tracker.slots.contains(where: matches) else { return .refused(.unavailable) }
-      }
-      guard stops.contains(where: { $0.slot == slot }) else { return .refused(.unavailable) }
+      guard try finds(slot, process, window, &pass, &report) else { return .refused(.unavailable) }
       want(slot, &pass, selectedWindow: window)
       return .done
+    case .floatWindow(let slot, let process, let window, let floats):
+      guard try finds(slot, process, window, &pass, &report) else { return .refused(.unavailable) }
+      report.subjects[entry] = slot
+      guard (arrangement.floats[slot] != nil) != floats else { return .done }
+      return float(slot).map { .refused($0) } ?? .done
     case .focusNext: return try cycle(from: subject, by: 1, &pass, &report)
     case .focusPrevious: return try cycle(from: subject, by: -1, &pass, &report)
     case .focus(let direction): return try focus(direction, from: subject, &pass, &report)
@@ -80,6 +73,26 @@ extension Automatic {
       default: size(subject, on: display, command)
       }
     return refusal.map { .refused($0) } ?? .done
+  }
+
+  /// Whether the slot still has this window of the menu and is on screen.
+  private mutating func finds(
+    _ slot: Int, _ process: ProcessIdentity, _ window: UInt32, _ pass: inout Pass,
+    _ report: inout Report
+  ) throws -> Bool {
+    let matches = { (candidate: Slot) in
+      candidate.id == slot && candidate.process == process && candidate.binding?.id == window
+    }
+    guard pass.request.apps.contains(process), members.contains(process),
+      !pass.request.resting.contains(process), tracker.slots.contains(where: matches)
+    else { return false }
+    if pass.connections[process] == nil {
+      // An AX read may have transferred this slot to a different tab.
+      guard try read(process, &pass, &report) else { return false }
+      arrange(pass)
+      guard tracker.slots.contains(where: matches) else { return false }
+    }
+    return stops.contains { $0.slot == slot }
   }
 
   private func done(_ changed: Bool) -> CommandQueue.Refusal? { changed ? nil : .unchanged }

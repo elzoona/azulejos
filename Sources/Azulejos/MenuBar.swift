@@ -34,9 +34,9 @@ final class SettingsRequests: ObservableObject {
   @Published var count = 0
 }
 
-struct MenuBarIcon: View {
+enum MenuBarIcon {
   // The signed app carries the vector in Contents/Resources. SwiftPM uses a resource bundle.
-  static let mark: NSImage = {
+  @MainActor static let mark: NSImage = {
     let url =
       Bundle.main.url(forResource: "MenuTile", withExtension: "svg")
       ?? Bundle.module.url(forResource: "MenuTile", withExtension: "svg")
@@ -45,15 +45,16 @@ struct MenuBarIcon: View {
     image.isTemplate = true
     return image
   }()
+}
 
+/// Only a SwiftUI view can open the settings.
+struct SettingsOpener: View {
   @Environment(\.openSettings) private var openSettings
   /// Not the manager, which would draw the item again at every pass.
   @ObservedObject var requests: SettingsRequests
 
-  /// This view exists as long as the app runs, so it opens the settings for everyone.
   var body: some View {
-    Image(nsImage: Self.mark)
-      .accessibilityLabel("Azulejos")
+    Color.clear
       .onChange(of: requests.count, initial: true) {
         guard requests.count > 0 else { return }
         openSettings()
@@ -88,6 +89,7 @@ struct MenuWindow: Identifiable, Equatable {
   }
   var key: Key { Key(generation: generation, process: process, slot: id, window: window) }
   var isFocused: Bool
+  let isFloating: Bool
   let id: Int
   let generation: UUID
   let window: UInt32
@@ -122,6 +124,7 @@ extension Manager {
       let title = menuTitles.label(for: slot.process, window: window.id)
       return MenuWindow(
         isFocused: slot.process == menuFront && window.id == focused,
+        isFloating: session.arrangement.floats[slot.id] != nil,
         id: slot.id, generation: menuGeneration, window: window.id, display: display,
         process: slot.process, label: title ?? (short + suffix))
     }
@@ -132,7 +135,8 @@ extension Manager {
 struct MenuContent: Equatable {
   struct Screen: Equatable, Identifiable {
     let id: UInt32
-    let title: String
+    let name: String
+    let isFullscreen: Bool
     var rows: [MenuWindow]
   }
   struct Group: Equatable {
@@ -146,6 +150,9 @@ struct MenuContent: Equatable {
   enum Main: Equatable { case stop, review, waiting, start }
 
   var screens: [Screen]
+  let shows: MenuWindows
+  /// Whether each window has a button to float or tile it. Only a running session can do that.
+  let canFloat: Bool
   let empty: String
   let main: Main
   let canStart: Bool
@@ -167,13 +174,13 @@ struct MenuContent: Equatable {
 
   @MainActor init(_ model: Manager) {
     let names = Desktop.displayNames()
-    let windows = model.menuWindows
+    shows = model.menuShows
+    canFloat = model.automatic && model.menuShows == .floats
+    let windows = model.menuShows == .hidden ? [] : model.menuWindows
     screens = model.connected.map { display in
-      let layout = model.ownLayout(of: display) ?? model.layout
-      let fullscreen = model.session.arrangement.view(display.id).isFullscreen
-      return Screen(
-        id: display.id,
-        title: "\(names[display.id] ?? "Display") · \(fullscreen ? "Fullscreen" : layout.name)",
+      Screen(
+        id: display.id, name: names[display.id] ?? "Display",
+        isFullscreen: model.session.arrangement.view(display.id).isFullscreen,
         rows: windows.filter { $0.display == display.id })
     }
     empty = model.automatic || model.hasPreview ? "No managed windows" : "Not tiled"
@@ -219,9 +226,9 @@ struct MenuContent: Equatable {
   }
 }
 
-/// Publishes only what changes the menu. At every update SwiftUI takes the submenu off each item and
-/// puts it back, even if nothing in it changed, and that closes an open one. The manager announces
-/// changes at every pass.
+/// Publishes only what changes the panel. The manager announces changes at every pass. A menu that
+/// opens from the panel holds it still: at every update SwiftUI takes the submenu off each item and
+/// puts it back, even if nothing in it changed, and that closes an open one.
 @MainActor
 final class MenuState: ObservableObject {
   @Published private(set) var content: MenuContent
@@ -271,60 +278,6 @@ final class MenuState: ObservableObject {
       next = content.checked(as: next)
     }
     if next != content { content = next }
-  }
-}
-
-struct MenuBar: View {
-  @ObservedObject var state: MenuState
-  /// Not observed.
-  let model: Manager
-
-  var body: some View {
-    let content = state.content
-    ForEach(content.screens) { screen in
-      Section(screen.title) {
-        if screen.rows.isEmpty { Text(content.empty) }
-        ForEach(screen.rows, id: \.key) { row in
-          Toggle(isOn: Binding(get: { row.isFocused }, set: { _ in model.focus(row) })) {
-            Label {
-              Text(verbatim: row.label)
-            } icon: {
-              row.icon
-            }
-          }.disabled(content.areRowsDisabled)
-        }
-      }
-    }
-    Divider()
-    switch content.main {
-    case .stop:
-      // Always enabled. The manager is busy during a whole session.
-      Button("Stop Tiling") { model.perform(.stop) }
-      if content.isInputSecure { Text("Secure input is on. Shortcuts may not work.") }
-    case .review: Button("Review Recovery…") { model.showSettings(.general) }
-    case .waiting: Button("Waiting to Tile…") { model.showSettings(.general) }
-    case .start: Button("Start Tiling") { model.begin() }.disabled(!content.canStart)
-    }
-    Menu("Layout") {
-      LayoutPickers(choices: content.layouts) { command in
-        // This may have changed since the menu opened.
-        if !model.fixesLayout { model.perform(command) }
-      }
-    }.disabled(content.isLayoutFixed)
-    if !content.groups.isEmpty {
-      Menu("Window Commands") {
-        ForEach(content.groups, id: \.name) { group in
-          Menu(group.name) {
-            ForEach(group.items, id: \.command) { item in
-              Button(item.title) { model.perform(item.command) }
-            }
-          }
-        }
-      }
-    }
-    Divider()
-    Button("Settings…") { model.showSettings() }
-    Button("Quit Azulejos") { NSApp.terminate(nil) }
   }
 }
 

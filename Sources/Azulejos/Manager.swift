@@ -32,6 +32,10 @@ final class Manager: ObservableObject {
   /// What the user chose. A running session follows through the command queue.
   @Published private var arranged = LayoutSettings()
   private var badMainApps: [String: String] = [:]
+  /// What the menu shows of the windows.
+  @Published var menuShows = MenuWindows.floats {
+    didSet { if menuShows != oldValue, savesSettings { saveSettings() } }
+  }
   /// A preview is read or a restore is due, so the layout cannot change now.
   var fixesLayout: Bool { !automatic && (busy || !pending.isEmpty) }
   /// For displays without a layout of their own.
@@ -250,6 +254,7 @@ final class Manager: ObservableObject {
         choice = saved.choice
         keys = saved.shortcuts
         badMainApps = saved.badMainApps
+        menuShows = saved.menuWindows
         for app in badMainApps.keys.sorted() {
           activity.record(
             "Load settings — the main app “\(app)” needs a whole number from 50 to 90. It is ignored.",
@@ -274,7 +279,8 @@ final class Manager: ObservableObject {
     do {
       try settings.save(
         SavedSettings(
-          arranged, choice: choice, shortcuts: keys, badMainApps: badMainApps))
+          arranged, choice: choice, shortcuts: keys, badMainApps: badMainApps,
+          menuWindows: menuShows))
       settingsFailed = false
     } catch {
       settingsFailed = true
@@ -366,6 +372,12 @@ final class Manager: ObservableObject {
         if raised && quitting == nil { activate(process) }
       } catch { activity.failure("Focus", error) }
     }
+  }
+
+  /// Float or tile a window of the menu. It does not get the focus.
+  func float(_ row: MenuWindow, _ floats: Bool) {
+    guard automatic, row.generation == menuGeneration else { return }
+    perform(.floatWindow(slot: row.id, process: row.process, window: row.window, floats: floats))
   }
 
   private func pressed(_ command: Command) {
@@ -751,7 +763,7 @@ final class Manager: ObservableObject {
         }
       }
       for item in evidence { menuFocus.record(item.evidence.focused, for: item.process) }
-      updateMenuFront(ownsKeyWindow: NSApp?.keyWindow != nil)
+      updateMenuFront(ownsKeyWindow: MenuPanel.ownsKeyWindow)
       displays = screens()
       hasPreview = true
       let windows = evidence.reduce(0) { $0 + $1.evidence.windows.count }
@@ -1186,7 +1198,7 @@ extension Manager {
         aside.isEmpty
           ? "No managed windows set aside" : "Set aside · " + aside.joined(separator: " · "))
     }
-    updateMenuFront(ownsKeyWindow: NSApp?.keyWindow != nil)
+    updateMenuFront(ownsKeyWindow: MenuPanel.ownsKeyWindow)
     menuFocus.retain(update.engine.members)
     for process in failing.keys { menuFocus.record(nil, for: process) }
     menuTitles.retain(Set(update.engine.members))

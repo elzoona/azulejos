@@ -171,6 +171,8 @@ extension Command {
     switch self {
     case .focus(let direction): "Focus \(direction.name)"
     case .focusWindow: "Focus selected window"
+    case .floatWindow(_, _, _, let floats):
+      floats ? "Float selected window" : "Tile selected window"
     case .focusNext: "Focus next window"
     case .focusPrevious: "Focus previous window"
     case .move(let direction): "Move \(direction.name)"
