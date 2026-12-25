@@ -53,7 +53,9 @@ public struct MoveBatch: Sendable {
   ) throws -> [MoveResult] {
     guard try journal.load() == record else { throw MoveError.pending }
     let waiting = Set(
-      moves.filter { record.waiting(for: $0.process, window: $0.window) }.map { $0.window.id })
+      moves.filter { record.waiting(for: $0.process, window: $0.window, on: displays) }.map {
+        $0.window.id
+      })
     let backends = try check(connect, lease, record, waiting)
     var saved = record
     for move in moves where move.window.frame != move.target {
@@ -170,7 +172,9 @@ public struct MoveBatch: Sendable {
       remaining[uncertain.process][index].awaitingWrite = true
     }
     for move in moves {
-      if move == uncertain || record.waiting(for: move.process, window: move.window) { continue }
+      if move == uncertain || record.waiting(for: move.process, window: move.window, on: displays) {
+        continue
+      }
       if let index = remaining[move.process].firstIndex(where: { $0.id == move.window.id }),
         move.window.frame != move.target
       {

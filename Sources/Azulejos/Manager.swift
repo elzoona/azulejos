@@ -1163,8 +1163,10 @@ extension Manager {
     for (command, reason) in update.refused {
       activity.record("“\(command.name)” did nothing — \(reason.rawValue)")
     }
-    for command in update.expired {
-      activity.record("Gave up on “\(command.name)” — an app does not respond", isError: true)
+    for command in update.givenUp {
+      activity.record(
+        "Gave up on “\(command.name)” — it waited too long, or a command before it lost its window",
+        isError: true)
     }
     if let failure = report.focusFailure { activity.failure("Focus", failure) }
     // A failing app is retried for as long as it runs, so only the first times are news.

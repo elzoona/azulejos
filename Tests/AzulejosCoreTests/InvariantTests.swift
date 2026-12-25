@@ -87,7 +87,12 @@ extension World {
       "An entry is left: \(label)")
     for (process, app) in apps {
       for (id, window) in app.windows {
-        #expect(window.frame == window.home, "Window \(id) is not back: \(label)")
+        // `judge` makes a frame that is one point short the home once the entry goes. While a write can
+        // still arrive the entry stays, although macOS gives no more height back.
+        let isPending = record[process].contains { $0.id == id }
+        #expect(
+          window.frame == window.home || isPending && isHome(window.frame, window.home),
+          "Window \(id) is not back: \(label)")
         // Not a point more is lost each time.
         if let home = truth.shortened[Key(process: process, window: id)] {
           #expect(home.height - window.frame.height <= 1, "Window \(id): \(label)")
@@ -405,22 +410,11 @@ extension KnownBug {
       return isFound
     }
     switch self {
-    case .shortDelivery, .unmarkedReturn:
+    case .unmarkedReturn:
       for aftermath in [.goOn, .stop] as [Aftermath] {
         for work in Work.allCases where !isFound {
           try interruptEverywhere(work, aftermath, inOrder: false, until: look)
         }
-      }
-    case .separateAfterTakeover:
-      for changes in sequences(of: Neighbor.allCases, upTo: 3) {
-        if look(try changing(changes, passes: true)) { break }
-      }
-    case .lostSubject, .unknownSubject, .expired, .follower, .forgottenFocus:
-      for events in sequences(of: Meanwhile.allCases, upTo: 3) {
-        for before in Before.allCases where !isFound {
-          _ = look(try pressing(.sendNext, before, events))
-        }
-        if isFound { break }
       }
     }
     return isFound
@@ -454,4 +448,23 @@ func aNamedWindowFloatsWhateverHasFocus(isDiscarded: Bool) throws {
   try world.settle()
   #expect(Set(world.engine.arrangement.floats.keys) == [slot])
   #expect(world.raised.isEmpty)
+}
+
+/// The window that had focus when a row was clicked can go before the command is repeated.
+@Test func aNamedWindowFloatsAlsoIfTheOneWithFocusIsGone() throws {
+  let world = World()
+  let (one, two) = (app(1), app(2))
+  world.open(11, in: one, at: CGRect(x: 40, y: 60, width: 400, height: 300))
+  world.open(21, in: two, at: CGRect(x: 90, y: 90, width: 500, height: 400))
+  world.frontmost = one
+  world.apps[one]?.focused = 11
+  try world.settle()
+  let slot = try #require(world.engine.tracker.slots.first { $0.binding?.id == 21 }?.id)
+  world.press(.floatWindow(slot: slot, process: two, window: 21, floats: true))
+  world.apps[two]?.hangs = true
+  #expect(throws: Superseded.self) { try world.pass(isDiscarded: true) }
+  world.apps[two]?.hangs = false
+  world.close(11, in: one)
+  try world.settle()
+  #expect(Set(world.engine.arrangement.floats.keys) == [slot])
 }

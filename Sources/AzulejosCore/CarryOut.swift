@@ -8,16 +8,47 @@ extension Automatic {
 
   /// Carry out the commands in order. One that has to wait holds back those after it.
   mutating func carryOut(_ pass: inout Pass, _ report: inout Report) throws {
+    var isBehindLost = false
     for entry in pass.request.commands {
-      let subject = entry.subject.flatMap { slot in isPresent(slot) ? slot : nil } ?? current(pass)
+      if !entry.command.isSetting {
+        if isBehindLost || pass.time() - entry.givenAt >= CommandQueue.patience {
+          report.outcomes[entry.id] = .givenUp
+          isBehindLost = true
+          continue
+        }
+        if hasLostSubject(entry, pass) {
+          report.subjects[entry.id] = entry.subject
+          report.outcomes[entry.id] = .refused(.unavailable)
+          isBehindLost = true
+          continue
+        }
+      }
+      let subject = entry.subject ?? current(pass)
       report.subjects[entry.id] = subject
       let outcome = try carryOut(entry.command, entry.id, about: subject, &pass, &report)
       report.outcomes[entry.id] = outcome
       if outcome == .waiting { return }
+      isBehindLost = isBehindLost || outcome.losesFollowers
     }
   }
 
-  private func isPresent(_ slot: Int) -> Bool {
+  /// Whether what an earlier pass found this command to be about is out of reach now. It must not turn
+  /// to another window then.
+  private func hasLostSubject(_ entry: CommandQueue.Entry, _ pass: Pass) -> Bool {
+    guard !entry.command.namesWindow, let origin = entry.origin else { return false }
+    guard let slot = origin.slot else {
+      let now = current(pass).flatMap { slot in tracker.slots.first { $0.id == slot }?.binding?.id }
+      return origin.app != pass.request.frontmost
+        || origin.window != nil && now != nil && origin.window != now
+    }
+    switch entry.command {
+    // They are about the display, which stays the same while its window is minimized.
+    case .layout, .nextLayout: return arrangement.shownDisplay(of: slot) == nil
+    default: return !stops.contains { $0.slot == slot }
+    }
+  }
+
+  func isPresent(_ slot: Int) -> Bool {
     tracker.slots.contains { $0.id == slot && $0.binding != nil }
   }
 

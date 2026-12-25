@@ -234,7 +234,7 @@ final class World: Journal, @unchecked Sendable {
       try lease.check()
       try report.commitRetirements(to: self)
     } catch is Superseded {
-      _ = queue.settle(report, isDiscarded: true, at: now)
+      _ = queue.settle(report, isDiscarded: true)
       judgeQueue(report)
       let stale = engine
       engine = committed
@@ -245,13 +245,12 @@ final class World: Journal, @unchecked Sendable {
       guard let outcome = report.outcomes[entry.id], outcome != .waiting else { continue }
       settings.apply(report.resolved[entry.id] ?? entry.command)
     }
-    expired += queue.settle(report, isDiscarded: false, at: now)
+    givenUp += queue.settle(report, isDiscarded: false)
     judgeQueue(report)
     savedPlaces = engine.places
-    truth.settledFocus = truth.focus
     return report
   }
-  private(set) var expired: [Command] = []
+  private(set) var givenUp: [Command] = []
 
   private func run(
     _ managed: [ProcessIdentity], _ due: Set<ProcessIdentity>?, _ resting: Set<ProcessIdentity>,
@@ -421,12 +420,7 @@ final class World: Journal, @unchecked Sendable {
     engine.takeOver(record, bundles: bundles)
     queue = CommandQueue()
     // What the earlier session saw is gone with it.
-    truth.takenOver = Set(
-      record.sessions.flatMap { session in
-        session.originals.map { Truth.Key(process: session.process, window: $0.id) }
-      })
     (truth.separate, truth.appeared, truth.presses, truth.focus) = ([], [:], [:], [:])
-    truth.settledFocus = [:]
     truth.givenUp = []
     return isRestored
   }

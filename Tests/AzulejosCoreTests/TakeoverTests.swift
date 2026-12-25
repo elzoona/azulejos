@@ -282,3 +282,37 @@ func aTabThatChangedWhileNothingWasTiledGetsTheOriginal(_ closed: Bool) throws {
   try w.stop()
   #expect(w.frame(90) == tile)
 }
+
+/// 12 and a minimized window at the same frame were open at once after the restart. macOS may not say
+/// on which desktop a minimized one is.
+@Test(arguments: [10, nil] as [UInt64?])
+func aWindowThatWasMinimizedBesideAnotherIsNotItsNextTab(space: UInt64?) throws {
+  let world = try world()
+  let tile = try #require(world.frame(12))
+  world.open(13, in: one, at: tile) {
+    ($0.exclusion, $0.onScreen, $0.space) = (.minimized, false, space)
+  }
+  #expect(try !world.restart())
+  try world.settle()
+  world.close(12, in: one)
+  try world.settle()
+  #expect(world.engine.setAside.isEmpty)
+  #expect(world.original(13, of: one) == nil, "It has never been moved")
+  world.change(13, of: one) { ($0.exclusion, $0.onScreen, $0.space) = (nil, true, 10) }
+  try world.settle()
+  #expect(world.original(13, of: one) == tile, "Its own frame, and not that of 12")
+}
+
+/// The display changes before the next read, so the window that is left is elsewhere by then.
+@Test func aWindowThatMovedAfterAnotherClosedIsStillNotItsNextTab() throws {
+  let world = try world()
+  let tile = try #require(world.frame(12))
+  world.open(13, in: one, at: tile) { ($0.exclusion, $0.onScreen) = (.minimized, false) }
+  #expect(try !world.restart())
+  try world.settle()
+  world.close(12, in: one)
+  world.change(13, of: one) { $0.frame.origin.x += 50 }
+  for _ in 0..<4 { try world.pass() }
+  #expect(world.engine.setAside.isEmpty)
+  #expect(world.original(13, of: one) == nil)
+}

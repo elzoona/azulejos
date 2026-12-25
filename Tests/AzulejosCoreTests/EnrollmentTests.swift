@@ -28,6 +28,10 @@ private final class Session {
   var pointer = CGPoint(x: 600, y: 400)
   var interrupted = false
   var transition: Spaces.Transition?
+  /// Whether macOS says which windows are in front of others.
+  var knowsStack = true
+  /// The next pass is discarded, because a Space slides when it returns.
+  var discardsNext = false
   /// What the outline was told to show, in order.
   var landings: [CGRect?] = []
 
@@ -67,15 +71,30 @@ private final class Session {
       activate: { [unowned self] in activated.append($0) },
       screens: { [unowned self] in displays }, time: time, sources: sources,
       held: { [unowned self] in held }, pointer: { [unowned self] in pointer },
-      windows: { [world] in
-        world.all.flatMap { process in
-          world.apps[process]!.windows.map { WindowSample(id: $0.key, frame: $0.value.frame) }
-        }
+      windows: { [unowned self, world] in
+        !knowsStack
+          ? []
+          : world.all.flatMap { process in
+            world.apps[process]!.windows.map { WindowSample(id: $0.key, frame: $0.value.frame) }
+          }
       }, showLanding: { [unowned self] in landings.append($0) },
-      locked: { [unowned self] in locked }, transition: { [unowned self] _ in transition },
+      locked: { [unowned self] in locked },
+      transition: { [unowned self] _ in slides() ? .slide : transition },
       presence: { [unowned self] process in
         running.contains { $0.process == process } ? .running : .exited
       })
+  }
+
+  /// The loop asks before and after a pass. In between the pass has read something.
+  private var readsBefore: Int?
+  private func slides() -> Bool {
+    guard discardsNext else { return false }
+    guard let before = readsBefore, world.reads.count > before else {
+      readsBefore = world.reads.count
+      return false
+    }
+    (discardsNext, readsBefore) = (false, nil)
+    return true
   }
 
   func start() async throws {
@@ -636,6 +655,116 @@ func theOutlineIsGoneInMissionControlAndAfterAStop() async throws {
   #expect(session.landings.count == 4 && session.landings.last == .some(nil))
   session.time.advance(by: .seconds(1))
   #expect(session.landings.count == 4)
+}
+
+// MARK: Commands that have to wait
+
+@MainActor
+@Test(hostTestLimit, arguments: [false, true])
+func aCommandGivenInMissionControlIsCarriedOutOnlySoonAfter(isSoon: Bool) async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  await session.advance(.seconds(3))
+  let gap = manager.gap
+  session.transition = .overview
+  session.keys.action?(.float)
+  session.keys.action?(.widerGap)
+  await session.advance(isSoon ? .seconds(1) : .seconds(6))
+  #expect(manager.tracker.slots.count == session.plan.count)
+  session.transition = nil
+  await session.advance(.seconds(2))
+  #expect(session.plan.contains(11) == !isSoon)
+  #expect(manager.gap == gap + 2, "The gap is a setting")
+  #expect(session.frames(mailApp) != session.homes(mailApp))
+  #expect(manager.activity.transcript.contains("Gave up on") == !isSoon)
+  await session.stop()
+}
+
+/// The app in front was just launched and does not answer. By the time it does the user is in another one.
+@MainActor
+@Test(hostTestLimit)
+func aWaitingCommandDoesNotFollowTheUserToAnotherApp() async throws {
+  let session = try Session()
+  let manager = session.manager
+  session.knowsStack = false
+  session.running = [mailApp, notesApp]
+  try await session.start()
+  await session.advance(.seconds(3))
+  session.running = [mailApp, notesApp, toolApp]
+  session.world.apps[toolApp.process]?.hangs = true
+  session.world.apps[toolApp.process]?.focused = 31
+  session.frontmost = toolApp.process
+  session.keys.action?(.float)
+  await session.advance(ms(50))
+  session.world.apps[notesApp.process]?.focused = 21
+  session.frontmost = notesApp.process
+  session.world.apps[toolApp.process]?.hangs = false
+  await session.advance(.seconds(2))
+  #expect(session.plan == [11, 12, 21, 22, 31, 32], "Nothing floats")
+  #expect(manager.activity.transcript.contains("its window is no longer available"))
+  await session.stop()
+}
+
+/// The user minimizes the window before the discarded pass is repeated.
+@MainActor
+@Test(hostTestLimit)
+func aCommandWhoseWindowIsGoneTurnsToNoOther() async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  await session.advance(.seconds(3))
+  session.discardsNext = true
+  session.keys.action?(.float)
+  session.keys.action?(.sendNext)
+  await session.advance(ms(300))
+  #expect(!session.discardsNext && session.plan.contains(11), "The first pass does not count")
+  session.world.apps[mailApp.process]?.windows[11]?.exclusion = .minimized
+  session.world.apps[mailApp.process]?.focused = 12
+  await session.advance(.seconds(2))
+  #expect(session.plan == [12, 21, 22, 31, 32])
+  #expect(manager.plan.allSatisfy { $0.display == 1 })
+  #expect(manager.activity.transcript.contains("its window is no longer available"))
+  await session.stop()
+}
+
+@MainActor
+@Test(hostTestLimit)
+func aCommandToASilentAppIsAboutTheFocusThatADiscardedPassSaw() async throws {
+  let session = try Session()
+  try await session.start()
+  await session.advance(.seconds(3))
+  session.discardsNext = true
+  session.world.apps[mailApp.process]?.focused = 12
+  session.sources.receive?(.app(mailApp.process))
+  await session.advance(ms(300))
+  #expect(!session.discardsNext)
+  session.world.apps[mailApp.process]?.hangs = true
+  session.keys.action?(.float)
+  await session.advance(.seconds(2))
+  #expect(session.plan == [11, 21, 22, 31, 32])
+  await session.stop()
+}
+
+/// Its age would not count, because the clock of the loop stops during sleep.
+@MainActor
+@Test(hostTestLimit)
+func sleepDropsWindowCommandsAndKeepsSettings() async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  await session.advance(.seconds(3))
+  let gap = manager.gap
+  session.held = true
+  session.keys.action?(.float)
+  session.keys.action?(.widerGap)
+  session.sources.receive?(.sleep)
+  session.held = false
+  session.sources.receive?(.wake)
+  await session.advance(.seconds(2))
+  #expect(session.plan.contains(11))
+  #expect(manager.gap == gap + 2)
+  await session.stop()
 }
 
 @MainActor
