@@ -42,7 +42,7 @@ body:
     id: macos
     attributes:
       label: macOS version and Mac architecture
-      placeholder: macOS 14.x, Apple silicon
+      placeholder: macOS 15.x, Apple silicon
     validations:
       required: true
   - type: textarea

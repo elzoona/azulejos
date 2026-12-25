@@ -14,9 +14,20 @@ concurrency:
 
 jobs:
   swift:
-    name: Swift package
-    runs-on: macos-15
-    timeout-minutes: 10
+    name: ${{ matrix.macos }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { macos: macOS 15, image: macos-15 }
+          - { macos: macOS 26, image: macos-26 }
+          - { macos: macOS 27, image: xcode-27 }
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - run: scripts/check
+      - run: scripts/build-preview
+      # Nobody grants access here, so "denied" is the answer of an app that starts.
+      - name: Start the packaged app
+        run: scripts/check-accessibility || [ $? -eq 1 ]

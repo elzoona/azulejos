@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
   name: "Azulejos",
-  platforms: [.macOS(.v14)],
+  platforms: [.macOS(.v15)],
   products: [
     .executable(name: "Azulejos", targets: ["Azulejos"]),
     .library(name: "AzulejosCore", targets: ["AzulejosCore"]),

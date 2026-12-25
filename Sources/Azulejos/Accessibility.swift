@@ -137,10 +137,9 @@ final class Accessibility: WindowConnection {
   }
 
   // macOS has no public AX attribute for the corresponding CGWindowID.
-  private typealias Lookup = @convention(c) (AXUIElement, UnsafeMutablePointer<UInt32>) -> AXError
-  private static func windowLookup() throws -> Lookup {
-    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow")
-    else { throw AccessError.unsupported }
+  typealias Lookup = @convention(c) (AXUIElement, UnsafeMutablePointer<UInt32>) -> AXError
+  static func windowLookup(_ find: PrivateCalls.Find = PrivateCalls.find) throws -> Lookup {
+    guard let symbol = find("_AXUIElementGetWindow") else { throw AccessError.unsupported }
     return unsafeBitCast(symbol, to: Lookup.self)
   }
 
