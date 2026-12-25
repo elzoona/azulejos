@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import SwiftUI
 import Testing
 
 @testable import Azulejos
@@ -963,4 +964,156 @@ func menuChecksOnlyTheFrontAppsObservedWindowIncludingFloats() async throws {
   #expect(session.interrupted)
   #expect(session.frames(notesApp) == session.homes(notesApp))
   await session.stop()
+}
+
+/// The menu bar menu as SwiftUI builds it, with the pointer where a test puts it. It is never shown.
+@MainActor
+private final class HostedMenu {
+  final class Tracked: NSMenu {
+    var item: NSMenuItem?
+    override var highlightedItem: NSMenuItem? { item }
+  }
+  let state: MenuState
+  let menu: NSMenu
+  let tracked = Tracked()
+  /// How often an item lost its submenu, which closes that if it is open.
+  private(set) var detached = 0
+  private var watches: [NSKeyValueObservation] = []
+
+  init(_ manager: Manager) {
+    state = MenuState(manager)
+    menu = NSHostingMenu(rootView: MenuBar(state: state, model: manager))
+  }
+
+  func item(_ title: String) throws -> NSMenuItem {
+    try #require(menu.items.first { $0.title == title })
+  }
+  func watch() throws {
+    watches = try ["Layout", "Window Commands"].map {
+      try item($0).observe(\.submenu, options: [.new]) { [weak self] _, change in
+        guard change.newValue == .some(nil) else { return }
+        MainActor.assumeIsolated { self?.detached += 1 }
+      }
+    }
+  }
+  /// SwiftUI updates the items in a later turn.
+  func draw() async throws { try await Task.sleep(for: .milliseconds(100)) }
+  var labels: [String] { state.content.screens.flatMap(\.rows).map(\.label) }
+  var checked: [UInt32] {
+    state.content.screens.flatMap(\.rows).filter(\.isFocused).map(\.window)
+  }
+}
+
+/// Each pass announces changes of the manager, also if nothing changed.
+@MainActor
+@Test(hostTestLimit, arguments: [true, false])
+func quietPassesLeaveTheMenuAlone(_ isOpen: Bool) async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  let hosted = HostedMenu(manager)
+  if isOpen { hosted.state.opened(hosted.tracked) }
+  try await hosted.draw()
+  try hosted.watch()
+  var announced = 0
+  let count = manager.objectWillChange.sink { announced += 1 }
+  await session.advance(.seconds(10))
+  await manager.refreshMenuFocus()?.value
+  try await hosted.draw()
+  #expect(announced > 0 && hosted.detached == 0)
+  count.cancel()
+  await session.stop()
+}
+
+@MainActor
+@Test(hostTestLimit)
+func anOpenSubmenuStaysWhileWindowsChange() async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  let hosted = HostedMenu(manager)
+  hosted.state.opened(hosted.tracked)
+  try await hosted.draw()
+  let before = hosted.state.content
+  let gone = try #require(before.screens.flatMap(\.rows).first { $0.window == 22 })
+  hosted.tracked.item = try hosted.item("Layout")
+  try hosted.watch()
+
+  // A window opens, another one closes and the focus goes to another app.
+  session.world.open(
+    13, in: mailApp.process, at: CGRect(x: 40, y: 60, width: 400, height: 300))
+  session.world.close(22, in: notesApp.process)
+  session.frontmost = notesApp.process
+  session.world.apps[notesApp.process]?.focused = 21
+  await session.advance(.seconds(3))
+  await manager.refreshMenuFocus()?.value
+  try await hosted.draw()
+  #expect(hosted.detached == 0 && hosted.state.content == before)
+  #expect(Set(manager.menuWindows.map(\.window)) == [11, 12, 13, 21, 31, 32])
+
+  // A click acts on what is there now.
+  let raised = session.world.raised
+  manager.focus(gone)
+  await session.advance(.seconds(1))
+  #expect(session.world.raised == raised)
+
+  hosted.state.closed(NSMenu())
+  #expect(hosted.state.content == before, "Another menu closed")
+  hosted.state.closed(hosted.tracked)
+  try await hosted.draw()
+  #expect(hosted.state.content == MenuContent(manager))
+  #expect(hosted.labels.count == 6 && hosted.checked == [21])
+  #expect(hosted.detached > 0, "Otherwise this test would not see an update")
+  await session.stop()
+}
+
+@MainActor
+@Test(hostTestLimit)
+func theCheckmarkFollowsInAnOpenMenuUntilAnItemIsHighlighted() async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  let hosted = HostedMenu(manager)
+  hosted.state.opened(hosted.tracked)
+  #expect(hosted.checked == [11])
+  func focus(_ id: UInt32) async throws {
+    session.world.apps[mailApp.process]?.focused = id
+    await manager.refreshMenuFocus()?.value
+    try await hosted.draw()
+  }
+  try await focus(12)
+  #expect(hosted.checked == [12])
+  hosted.tracked.item = try hosted.item("Settings…")
+  try await focus(11)
+  #expect(hosted.checked == [12])
+  hosted.state.closed(hosted.tracked)
+  try await hosted.draw()
+  #expect(hosted.checked == [11])
+  await session.stop()
+}
+
+/// The menu can still say what was true when it opened.
+@MainActor
+@Test(hostTestLimit)
+func stopWorksInAMenuThatIsOutOfDate() async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  let hosted = HostedMenu(manager)
+  hosted.state.opened(hosted.tracked)
+  try await hosted.draw()
+  hosted.tracked.item = try hosted.item("Layout")
+  session.world.close(12, in: mailApp.process)
+  await session.advance(.seconds(2))
+  try await hosted.draw()
+  #expect(hosted.state.content.main == .stop)
+  // What its item does. A menu that is not shown has no action to send.
+  manager.perform(.stop)
+  manager.perform(.stop)
+  await session.idle()
+  #expect(!manager.automatic && !manager.wantsTiling && manager.pending.isEmpty)
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+  hosted.state.closed(hosted.tracked)
+  try await hosted.draw()
+  #expect(hosted.state.content.main == .start && hosted.state.content.groups.isEmpty)
 }

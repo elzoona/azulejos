@@ -1,5 +1,6 @@
 import AppKit
 import AzulejosCore
+import Combine
 import SwiftUI
 import os
 
@@ -28,6 +29,11 @@ final class MenuTitles: Sendable {
   }
 }
 
+@MainActor
+final class SettingsRequests: ObservableObject {
+  @Published var count = 0
+}
+
 struct MenuBarIcon: View {
   // The signed app carries the vector in Contents/Resources. SwiftPM uses a resource bundle.
   static let mark: NSImage = {
@@ -41,14 +47,15 @@ struct MenuBarIcon: View {
   }()
 
   @Environment(\.openSettings) private var openSettings
-  @ObservedObject var model: Manager
+  /// Not the manager, which would draw the item again at every pass.
+  @ObservedObject var requests: SettingsRequests
 
   /// This view exists as long as the app runs, so it opens the settings for everyone.
   var body: some View {
     Image(nsImage: Self.mark)
       .accessibilityLabel("Azulejos")
-      .onChange(of: model.settingsRequests, initial: true) {
-        guard model.settingsRequests > 0 else { return }
+      .onChange(of: requests.count, initial: true) {
+        guard requests.count > 0 else { return }
         openSettings()
         NSApp.activate(ignoringOtherApps: true)
       }
@@ -72,7 +79,7 @@ final class MenuFocus: Sendable {
   }
 }
 
-struct MenuWindow: Identifiable {
+struct MenuWindow: Identifiable, Equatable {
   struct Key: Hashable {
     let generation: UUID
     let process: ProcessIdentity
@@ -80,7 +87,7 @@ struct MenuWindow: Identifiable {
     let window: UInt32
   }
   var key: Key { Key(generation: generation, process: process, slot: id, window: window) }
-  let isFocused: Bool
+  var isFocused: Bool
   let id: Int
   let generation: UUID
   let window: UInt32
@@ -121,10 +128,35 @@ extension Manager {
   }
 }
 
-struct MenuBar: View {
-  @ObservedObject var model: Manager
+/// Everything the menu shows. Clicks do not act on it but on the state of the manager at that time.
+struct MenuContent: Equatable {
+  struct Screen: Equatable, Identifiable {
+    let id: UInt32
+    let title: String
+    var rows: [MenuWindow]
+  }
+  struct Group: Equatable {
+    let name: String
+    let items: [Item]
+  }
+  struct Item: Equatable {
+    let command: Command
+    let title: String
+  }
+  enum Main: Equatable { case stop, review, waiting, start }
 
-  private static let groups: [(name: String, commands: [Command])] = [
+  var screens: [Screen]
+  let empty: String
+  let main: Main
+  let canStart: Bool
+  let areRowsDisabled: Bool
+  let isInputSecure: Bool
+  let layouts: LayoutChoices
+  let isLayoutFixed: Bool
+  /// Empty while nothing is tiled.
+  let groups: [Group]
+
+  private static let commands: [(name: String, commands: [Command])] = [
     ("Focus", Direction.allCases.map { .focus($0) } + [.focusNext, .focusPrevious]),
     (
       "Move Window",
@@ -133,45 +165,159 @@ struct MenuBar: View {
     ("Size", [.larger, .smaller, .balance, .turn, .fullscreen]),
   ]
 
-  var body: some View {
+  @MainActor init(_ model: Manager) {
     let names = Desktop.displayNames()
     let windows = model.menuWindows
-    ForEach(model.connected, id: \.id) { display in
+    screens = model.connected.map { display in
       let layout = model.ownLayout(of: display) ?? model.layout
       let fullscreen = model.session.arrangement.view(display.id).isFullscreen
-      let rows = windows.filter { $0.display == display.id }
-      Section("\(names[display.id] ?? "Display") · \(fullscreen ? "Fullscreen" : layout.name)") {
-        if rows.isEmpty {
-          Text(model.automatic || model.hasPreview ? "No managed windows" : "Not tiled")
-        }
-        ForEach(rows, id: \.key) { row in
+      return Screen(
+        id: display.id,
+        title: "\(names[display.id] ?? "Display") · \(fullscreen ? "Fullscreen" : layout.name)",
+        rows: windows.filter { $0.display == display.id })
+    }
+    empty = model.automatic || model.hasPreview ? "No managed windows" : "Not tiled"
+    main =
+      if model.automatic {
+        .stop
+      } else if model.blocked || !model.pending.isEmpty {
+        .review
+      } else if model.wantsTiling {
+        .waiting
+      } else {
+        .start
+      }
+    canStart = !model.busy
+    areRowsDisabled = !model.automatic && model.busy
+    isInputSecure = model.automatic && model.isInputSecure
+    layouts = LayoutChoices(model)
+    isLayoutFixed = model.fixesLayout
+    groups =
+      model.automatic
+      ? Self.commands.map { group in
+        Group(
+          name: group.name,
+          items: group.commands.map { command in
+            // Plain text, because a key equivalent would work a second time while the menu is open.
+            let keys = model.working(command).map { "   \($0.symbols)" } ?? ""
+            return Item(command: command, title: command.name + keys)
+          })
+      } : []
+  }
+
+  /// The same rows with the checkmark where it is in `new`.
+  func checked(as new: MenuContent) -> MenuContent {
+    let focused = Set(new.screens.flatMap(\.rows).filter(\.isFocused).map(\.key))
+    var next = self
+    for screen in next.screens.indices {
+      for row in next.screens[screen].rows.indices {
+        next.screens[screen].rows[row].isFocused = focused.contains(
+          next.screens[screen].rows[row].key)
+      }
+    }
+    return next
+  }
+}
+
+/// Publishes only what changes the menu. At every update SwiftUI takes the submenu off each item and
+/// puts it back, even if nothing in it changed, and that closes an open one. The manager announces
+/// changes at every pass.
+@MainActor
+final class MenuState: ObservableObject {
+  @Published private(set) var content: MenuContent
+  private let model: Manager
+  private weak var open: NSMenu?
+  private var changes: AnyCancellable?
+  private var isDue = false
+
+  init(_ model: Manager) {
+    self.model = model
+    content = MenuContent(model)
+    // It is announced before the change, so look afterwards.
+    changes = model.objectWillChange.sink { [weak self] in
+      MainActor.assumeIsolated { self?.changed() }
+    }
+  }
+
+  private func changed() {
+    guard !isDue else { return }
+    isDue = true
+    Task { [weak self] in
+      self?.isDue = false
+      self?.refresh()
+    }
+  }
+
+  func opened(_ menu: NSMenu) {
+    open = nil
+    refresh()
+    open = menu
+  }
+
+  func closed(_ menu: NSMenu) {
+    guard menu === open else { return }
+    open = nil
+    // The click that closed it comes first.
+    changed()
+  }
+
+  /// While the menu is open its items stay where they are, also for the pointer. Only the checkmark
+  /// follows, because the focus is read when the menu opens. An update also takes the highlight away,
+  /// so it has to wait while there is one.
+  private func refresh() {
+    var next = MenuContent(model)
+    if let open {
+      guard open.highlightedItem == nil else { return }
+      next = content.checked(as: next)
+    }
+    if next != content { content = next }
+  }
+}
+
+struct MenuBar: View {
+  @ObservedObject var state: MenuState
+  /// Not observed.
+  let model: Manager
+
+  var body: some View {
+    let content = state.content
+    ForEach(content.screens) { screen in
+      Section(screen.title) {
+        if screen.rows.isEmpty { Text(content.empty) }
+        ForEach(screen.rows, id: \.key) { row in
           Toggle(isOn: Binding(get: { row.isFocused }, set: { _ in model.focus(row) })) {
             Label {
               Text(verbatim: row.label)
             } icon: {
               row.icon
             }
-          }.disabled(!model.automatic && model.busy)
+          }.disabled(content.areRowsDisabled)
         }
       }
     }
     Divider()
-    if model.automatic {
-      Button("Stop Tiling") { model.perform(.stop) }.disabled(!model.wantsTiling && model.busy)
-      if model.isInputSecure { Text("Secure input is on. Shortcuts may not work.") }
-    } else if model.blocked || !model.pending.isEmpty {
-      Button("Review Recovery…") { model.showSettings(.general) }
-    } else if model.wantsTiling {
-      Button("Waiting to Tile…") { model.showSettings(.general) }
-    } else {
-      Button("Start Tiling") { model.begin() }.disabled(model.busy)
+    switch content.main {
+    case .stop:
+      // Always enabled. The manager is busy during a whole session.
+      Button("Stop Tiling") { model.perform(.stop) }
+      if content.isInputSecure { Text("Secure input is on. Shortcuts may not work.") }
+    case .review: Button("Review Recovery…") { model.showSettings(.general) }
+    case .waiting: Button("Waiting to Tile…") { model.showSettings(.general) }
+    case .start: Button("Start Tiling") { model.begin() }.disabled(!content.canStart)
     }
-    Menu("Layout") { LayoutPickers(model: model) }.disabled(model.fixesLayout)
-    if model.automatic {
+    Menu("Layout") {
+      LayoutPickers(choices: content.layouts) { command in
+        // This may have changed since the menu opened.
+        if !model.fixesLayout { model.perform(command) }
+      }
+    }.disabled(content.isLayoutFixed)
+    if !content.groups.isEmpty {
       Menu("Window Commands") {
-        ForEach(Self.groups, id: \.name) { group in
+        ForEach(content.groups, id: \.name) { group in
           Menu(group.name) {
-            ForEach(group.commands, id: \.self) { CommandButton(model: model, command: $0) }
+            ForEach(group.items, id: \.command) { item in
+              Button(item.title) { model.perform(item.command) }
+            }
           }
         }
       }
@@ -179,18 +325,6 @@ struct MenuBar: View {
     Divider()
     Button("Settings…") { model.showSettings() }
     Button("Quit Azulejos") { NSApp.terminate(nil) }
-  }
-}
-
-/// A command with the shortcut that works for it now.
-struct CommandButton: View {
-  @ObservedObject var model: Manager
-  let command: Command
-  var body: some View {
-    // Plain text, because a key equivalent would work a second time while the menu is open.
-    Button(command.name + (model.working(command).map { "   \($0.symbols)" } ?? "")) {
-      model.perform(command)
-    }
   }
 }
 
