@@ -270,7 +270,9 @@ The menu lists bound slots by display, including floats. See `menuListsManagedWi
 | --- | --- |
 | Accessibility access is granted | Asks once, then looks every 2 s |
 | No other app that arranges all windows runs, see `Desktop.rival` | Looks every 2 s |
+| The session is unlocked, displays are present and no transition or overview is detected | Checks again after 2 s before attempting recovery |
 | Nothing is left of an earlier session. Entries of exited apps are dropped, others are restored once | Waits for a Space change or for **Restore originals** |
+| Settings loaded successfully or no file existed | Stops automatic startup so defaults cannot override exclusions. Recovery above still runs |
 | The included apps were read | Reads them again after 2 s |
 
 It then starts without confirmation. The Developer pane keeps the manual way, with a preview and explicit consent for its set of apps. Losing access during a session ends it but not the wish, so it goes on once access is back. A session that ends because its recovery record is gone or unusable also ends the wish. See `StartTests.swift`.

@@ -883,6 +883,10 @@ extension Manager {
     if let rival = rival() {
       return wait("\(rival) also arranges windows. Quit it, and tiling starts.")
     }
+    let displays = screens()
+    guard !locked(), !displays.isEmpty, transition(displays) == nil else {
+      return wait("Waiting for an unlocked, settled desktop before restoring or tiling.")
+    }
     if !pending.isEmpty {
       if pending.sessions.contains(where: { presence($0.process) == .exited }) { clearExited() }
     }
@@ -890,6 +894,13 @@ extension Manager {
       guard !triedRestore else { return }
       triedRestore = true
       return restoreNow()
+    }
+    // A broken settings file must not turn excluded apps into automatic tiles.
+    // Pending restoration above remains available even without preferences.
+    guard savesSettings else {
+      wantsTiling = false
+      message = "Tiling is off. Repair settings.json and reopen Azulejos."
+      return
     }
     refreshApps()
     confirmed = true

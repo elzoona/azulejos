@@ -15,6 +15,8 @@ private final class Launch {
   let time = ManualTime()
   let keys = FakeKeys()
   var trusted = true
+  var locked = false
+  var transition: Spaces.Transition?
   var asked = 0
   var rival: String?
   var running = [AppEntry(process: safari, name: "Safari", bundle: "test.safari")]
@@ -34,7 +36,8 @@ private final class Launch {
     connect: { [world] process, _ in try world.connect(process) },
     running: { [unowned self] in running }, frontmost: { safari }, activate: { _ in },
     screens: { [world] in world.displays }, time: time, sources: FakeSources(), held: { false },
-    windows: { [] }, showLanding: { _ in }, locked: { false }, transition: { _ in nil },
+    windows: { [] }, showLanding: { _ in }, locked: { [unowned self] in locked },
+    transition: { [unowned self] _ in transition },
     presence: { [unowned self] process in
       running.contains { $0.process == process } ? .running : .exited
     },
@@ -185,4 +188,47 @@ func aRecoveryRecordThatDisappearsTurnsTilingOff() async throws {
   }
   #expect(!manager.automatic && !manager.wantsTiling && manager.pending.isEmpty)
   #expect(launch.world.frame(1) == home)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func invalidGapCannotOverrideExclusionsAtLaunch() async throws {
+  let launch = try Launch()
+  let file = launch.folder.appendingPathComponent("settings.json")
+  let data = Data(#"{"version":1,"layout":"rows","gap":49,"excluded":["test.safari"]}"#.utf8)
+  try data.write(to: file)
+  let manager = launch.manager
+  manager.begin()
+  await launch.wait()
+  #expect(manager.settingsFailed && !manager.automatic && !manager.wantsTiling)
+  #expect(launch.world.reads.isEmpty && launch.world.writes.isEmpty)
+  #expect(try Data(contentsOf: file) == data)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func launchRecoveryWaitsThroughLockAndTransition() async throws {
+  let launch = try Launch()
+  let home = try #require(launch.world.frame(1))
+  launch.world.apps[safari]?.windows[1]?.frame = area
+  let saved = RecoveryRecord([
+    Session(process: safari, originals: [WindowSample(id: 1, frame: home)])
+  ])
+  try FileJournal(directory: launch.folder).save(saved)
+  launch.locked = true
+  let manager = launch.manager
+  manager.begin()
+  await launch.wait()
+  #expect(launch.world.reads.isEmpty && launch.world.record == saved)
+  launch.locked = false
+  launch.transition = .slide
+  await launch.wait()
+  #expect(launch.world.writes.isEmpty && launch.world.record == saved)
+  launch.transition = nil
+  await launch.wait()
+  #expect(manager.automatic)
+  _ = await launch.time.idle()
+  manager.stopAutomatic()
+  while manager.busy { await Task.yield() }
+  #expect(launch.world.frame(1) == home && launch.world.record.isEmpty)
 }

@@ -38,7 +38,7 @@ The reference app handles more cases than are listed here. Add them when their b
 | There is no public way to get the window ID of an Accessibility element | Apple offers none | Looks up the private `_AXUIElementGetWindow` and fails the AX connection with `AccessError.unsupported` if it is missing. Only denied or disabled access counts as permission loss | `withoutTheWindowCallAnAppCannotBeRead` |
 | A minimized standard window can be reported as a dialog | Assumed | Checks for minimized before the kind of window | `Exclusion.classify` |
 | Some windows do not answer for every attribute | Rust app | Reads attributes only when needed and tells a missing one from a failed read | `Accessibility.lacking` |
-| While the screen is locked, Accessibility reports every window as gone | Rust app | Runs no pass while locked | [Observation loop](architecture.md#observation-loop) |
+| While the screen is locked, Accessibility reports every window as gone | Rust app | Runs no pass while locked. Startup also waits before restoration and retries after unlock, tested in `launchRecoveryWaitsThroughLockAndTransition` | [Observation loop](architecture.md#observation-loop) |
 | An app that hangs blocks each call until its timeout | Apple | Uses a 500 ms timeout and reads that app less often | `ObservationSchedule` |
 
 ## Quitting and launching apps
