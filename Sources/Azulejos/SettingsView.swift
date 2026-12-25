@@ -152,6 +152,7 @@ final class LoginItem: ObservableObject {
 
 struct LayoutPane: View {
   @ObservedObject var model: Manager
+  @StateObject private var state = AppsPaneState()
   var body: some View {
     Form {
       Section("Layout") {
@@ -168,8 +169,11 @@ struct LayoutPane: View {
           }
         }
       }.disabled(model.fixesLayout)
+      MainAppsSection(model: model, state: state).disabled(model.fixesLayout)
       Section("Settings file") { FileRow(model: model) }
     }.formStyle(.grouped)
+      .onAppear { model.refreshApps() }
+      .picksApp(state) { model.addMainApp($0) }
   }
 }
 
@@ -215,7 +219,7 @@ struct AppsPane: View {
         if exceptions.isEmpty {
           Text(model.choice.newApps ? "No exceptions" : "No apps").foregroundStyle(.secondary)
         }
-        AddAppMenu(model: model, state: state)
+        AddAppMenu(rows: model.addableApps, state: state) { model.addException($0) }
       } header: {
         VStack(alignment: .leading, spacing: 6) {
           if model.choice.newApps {
@@ -247,12 +251,86 @@ struct AppsPane: View {
       }
     }.formStyle(.grouped)
       .onAppear { model.refreshApps() }
-      .fileImporter(isPresented: $state.picks, allowedContentTypes: [.application]) { result in
-        guard case .success(let url) = result, let bundle = Bundle(url: url)?.bundleIdentifier
-        else { return }
-        model.addException(bundle)
+      .picksApp(state) { model.addException($0) }
+  }
+}
+
+extension View {
+  fileprivate func picksApp(
+    _ state: AppsPaneState, _ add: @escaping (String) -> Void
+  ) -> some View {
+    fileImporter(
+      isPresented: Binding(get: { state.picks }, set: { state.picks = $0 }),
+      allowedContentTypes: [.application]
+    ) { result in
+      guard case .success(let url) = result, let bundle = Bundle(url: url)?.bundleIdentifier
+      else { return }
+      add(bundle)
+    }.fileDialogDefaultDirectory(URL(filePath: "/Applications"))
+  }
+}
+
+/// The apps that get the main place of the Main layout.
+private struct MainAppsSection: View {
+  @ObservedObject var model: Manager
+  @ObservedObject var state: AppsPaneState
+  var body: some View {
+    Section {
+      ForEach(model.mainApps(installed: InstalledApp.init(bundle:))) { row in
+        MainAppRow(model: model, row: row)
       }
-      .fileDialogDefaultDirectory(URL(filePath: "/Applications"))
+      AddAppMenu(rows: model.addableMainApps, state: state) { model.addMainApp($0) }
+    } header: {
+      VStack(alignment: .leading, spacing: 6) {
+        Text("Main Apps")
+        Text(
+          "On a display with the Main layout, the first window that one of these apps opens becomes main, unless the main window is already from an app in this list. Its other windows join the stack, and Make Main can still choose any window."
+        ).modifier(Explanation())
+      }
+    }
+  }
+}
+
+private struct MainAppRow: View {
+  @ObservedObject var model: Manager
+  let row: RuleRow
+  var body: some View {
+    let percent = model.mainPercent(row.bundle)
+    HStack {
+      AppIcon(row: row)
+      VStack(alignment: .leading) {
+        Text(row.name)
+        switch model.rule(for: row.bundle) {
+        case .tile: EmptyView()
+        case .float: Text("Has no effect while this app floats").modifier(Explanation())
+        case .ignore: Text("Has no effect while this app is ignored").modifier(Explanation())
+        }
+      }
+      Spacer()
+      Text("\(percent)%").monospacedDigit()
+      Stepper(
+        "Share of \(row.name)",
+        value: Binding(
+          get: { percent }, set: { model.setMainPercent($0, for: row.bundle) }),
+        in: SavedSettings.mainPercents, step: 5
+      ).labelsHidden()
+      Button {
+        model.setMainPercent(nil, for: row.bundle)
+      } label: {
+        Image(systemName: "minus.circle")
+      }.buttonStyle(.borderless).help("Remove from the main apps")
+        .accessibilityLabel("Remove \(row.name)")
+    }
+  }
+}
+
+private struct AppIcon: View {
+  let row: RuleRow
+  var body: some View {
+    Image(
+      nsImage: row.url.map { NSWorkspace.shared.icon(forFile: $0.path) }
+        ?? NSWorkspace.shared.icon(for: .application)
+    ).resizable().frame(width: 22, height: 22).accessibilityHidden(true)
   }
 }
 
@@ -264,13 +342,14 @@ private struct Explanation: ViewModifier {
 }
 
 private struct AddAppMenu: View {
-  @ObservedObject var model: Manager
+  let rows: [RuleRow]
   @ObservedObject var state: AppsPaneState
+  let add: (String) -> Void
   var body: some View {
     Menu("Add App") {
       Section("Open now") {
-        ForEach(model.addableApps) { row in
-          Button(row.name) { model.addException(row.bundle) }
+        ForEach(rows) { row in
+          Button(row.name) { add(row.bundle) }
         }
       }
       Button("Choose Another App…") { state.picks = true }
@@ -285,10 +364,7 @@ private struct RuleRowView: View {
   let isRemovable: Bool
   var body: some View {
     HStack {
-      Image(
-        nsImage: row.url.map { NSWorkspace.shared.icon(forFile: $0.path) }
-          ?? NSWorkspace.shared.icon(for: .application)
-      ).resizable().frame(width: 22, height: 22).accessibilityHidden(true)
+      AppIcon(row: row)
       Text(row.name)
       Spacer()
       Picker(

@@ -51,7 +51,7 @@ A window outside every display that was never managed is ignored, because apps k
 
 What is on screen is derived from the requested trees and never written back. Slots that are set aside are left out. Slots whose home display is away follow the tiles of another display. So a window that returns finds its place, and a display that returns finds its tree. A slot's home is the display with the greatest overlap when the slot is new, unless it is a [new window](#new-windows) that follows the focus. macOS can give a reconnected display another ID, so the host maps display UUIDs to the first ID it saw.
 
-On its display, a new window fills an [empty place](#snapping) if there is one. Otherwise it goes beside the tile that had focus last there. If the new window itself has the focus, the one before it counts. Dwindle is the default.
+On its display, a new window fills an [empty place](#snapping) if there is one. Otherwise it goes beside the tile that had focus last there. If the new window itself has the focus, the one before it counts. Dwindle is the default. The [Main layout](#main-layout) differs.
 
 ### New windows
 
@@ -83,6 +83,41 @@ Each display has its own layout, which all its Spaces share, or follows the defa
 | A minimum is capped at the usable area, or it could never fit | `minimums.rs` |
 
 Frames are whole points and neighbors share exact seams. The sum of tiles and gaps equals the usable area. If minimums cannot all fit, windows stay reachable: every tile keeps its top-left corner on its display.
+
+### Main layout
+
+[MainLayout](../Sources/AzulejosCore/MainLayout.swift) decides how tiles come and go when one of them is large. The tree is an ordinary one, so [edits](#edits), [snapping](#snapping), gaps and [refused sizes](#refused-sizes) work as in every layout. `Tiling.main` has the slot of the main tile and its share beside the tree, because a tile docked across the top would otherwise look like the main one, and alone it has no share.
+
+| Situation | Effect |
+| --- | --- |
+| The layout is chosen | The tile that had focus last on each desktop becomes the main one, with 3/4 along the longer side of the display. Tiles that are set aside do not count |
+| A window opens | It joins the stack beside the focused tile there, or at its end. If a tile shares a split with the main one, it halves only its own space |
+| The user resizes the main tile | The tree has the new share. It is noted when tiles come or go, so it survives the main tile being alone. A size changed inside the stack never writes a share that a refused size took |
+| The main tile closes | Another tile in its part keeps that, such as after a snapped quarter. Otherwise the first of the stack gets its place |
+| It is minimized, or waits for its app | The view on screen has the first of the stack in its place. The requested tree keeps it. Sizes changed meanwhile go to the places on screen |
+| A tab changes | The slot is the same, so nothing happens |
+| Two tiles change places | The one that is now in the main place is the main one. **Make Main** is this swap |
+| A window is floated, or sent to another display | It is no longer the main one. It joins the stack when it returns by a command |
+| The outermost split is turned | The main tile keeps its share of that split |
+
+The stack is what shares a split with the main tile: the innermost one along the longer side of the display, or after a turn the innermost of all. `places.json` has the tile as `"main":{"slot":7,"share":0.75}` in `tiles`. A share outside 0 to 1 or a slot that is not in the tree makes the file invalid. See `MainLayoutTests.swift`, where `newWindowsNeverTouchMain` edits 100 random trees.
+
+#### Main apps
+
+[MainApps](../Sources/AzulejosCore/MainApps.swift) puts windows of listed apps in the main place. `LayoutSettings.mainApps` has the list. The command `mainApp` changes it, so a change takes the same way as a layout or a gap, also when a pass is discarded. While another window manager runs, the queue keeps every command for which `Command.isSetting` holds and drops the rest.
+
+| Rule | How |
+| --- | --- |
+| Only a window that opens can take the place | `Arrangement.update` knows which slots had no home before. Moves between displays or Spaces, floats that return and windows that are shown again do not count |
+| Only the first tile of an app on a desktop | Any other tile of that app there rules it out, also a minimized one. Floats do not count |
+| Not if the main window is of a listed app | Unless that one is a place that waits for its app. A saved order survives a login where the apps start in turn |
+| Several at once | The one with focus, then one that is visible, then the first in the tree |
+| What the user chose goes first | `MainTile.over` has the apps that were listed when the user chose the main window. A window of these that returns to its place in the stack stays there. One added later is not in it |
+| The share | `MainTile.rule` is the app and percent that were applied, and `usual` the share before that. Only a difference changes the tree. So a share changed by hand stays while the rule does, and `usual` returns when another app is main |
+
+A window that fills in for a minimized main one keeps the share of that. `places.json` has these three in `main` if they are set. Earlier versions ignore them, and drop `mainApps` from `settings.json` when they save it. See `MainAppsTests.swift`.
+
+Earlier versions refuse `settings.json` and `places.json` with the layout `main`. The first keeps tiling off there, and the second costs the remembered places. The recovery record is the same.
 
 ### Spaces
 
@@ -457,3 +492,5 @@ Four rules hold whatever is interrupted. The tests judge every fake native write
 A case that nothing can decide is added to `truth.limits` under the exact condition, with a link to where the docs describe it. An open bug that breaks a rule is a case of `KnownBug`, recognized by exactly what it does. The stories go on after it, and any other violation still fails. `everyKnownBugIsStillThere` finds each of them again within `withKnownIssue`. Once a bug is fixed that test fails with "Known issue was not recorded". Then remove its `KnownBug` case. The compiler names every place that made an exception for it, and from then on every test checks it.
 
 Not covered: the leases that the host itself makes for a restore, windows of real apps, and `BatchTests.swift`, whose own fake makes a move in one step.
+
+A random session repeats only while it draws from the same lists. A new layout or command gets seeds of its own and does not go into `Choices.recorded`.

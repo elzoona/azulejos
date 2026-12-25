@@ -60,7 +60,7 @@ fieldset {
   border: none;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
 }
 
 legend, input {
@@ -105,6 +105,13 @@ fieldset:has([value="rows"]:checked) .tiles {
 fieldset:has([value="rows"]:checked) .tiles div {
   background-size: 25% 100%;
 }
+
+fieldset:has([value="main"]:checked) .tiles {
+  grid-template: "a b" 1fr "a c" 1fr "a d" 1fr / 3fr 1fr;
+}
+
+fieldset:has([value="main"]:checked) .tiles div { background-size: 100% 100%; }
+fieldset:has([value="main"]:checked) .tiles div:first-child { background-size: 33.333% 25%; }
 
 label {
   cursor: pointer;

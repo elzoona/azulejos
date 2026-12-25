@@ -55,7 +55,7 @@ extension Automatic {
       pass.request.settings.apply(resolved)
       arrange(pass)
       return .done
-    case .displayLayout, .defaultLayout, .gap, .widerGap, .narrowerGap:
+    case _ where command.isSetting:
       pass.request.settings.apply(command)
       arrange(pass)
       return .done
@@ -75,6 +75,7 @@ extension Automatic {
       case .sendPrevious: send(subject, from: display, by: -1, &pass)
       case .turn: done(edit { $0.turn(display) })
       case .fullscreen: done(edit { $0.toggleFullscreen(display) })
+      case .makeMain: makeMain(subject, on: display)
       case .float: float(subject)
       default: size(subject, on: display, command)
       }
@@ -226,6 +227,15 @@ extension Automatic {
     }
     want(slot, &pass)
     return nil
+  }
+
+  private mutating func makeMain(
+    _ slot: Int, on display: UInt32
+  ) -> CommandQueue.Refusal? {
+    guard arrangement.floats[slot] == nil else { return .floating }
+    guard arrangement.layout(on: display) == .main else { return .noMain }
+    guard !arrangement.view(display).isFullscreen else { return .fullscreen }
+    return done(edit { $0.makeMain(slot, on: display) })
   }
 
   private mutating func float(_ slot: Int) -> CommandQueue.Refusal? {

@@ -291,6 +291,7 @@ public struct ShortcutSettings: Equatable, Sendable {
       .sendNext: Chord(more, .special(.right)), .sendPrevious: Chord(more, .special(.left)),
       .larger: Chord(base, .character("=")), .smaller: Chord(base, .character("-")),
       .balance: Chord(base, .special(.delete)), .fullscreen: Chord(base, .special(.return)),
+      .makeMain: Chord(more, .special(.return)),
       .turn: Chord(more, .character("t")), .float: Chord(more, .character("f")),
       .nextLayout: Chord(more, .special(.space)),
       .widerGap: Chord(more, .character("=")), .narrowerGap: Chord(more, .character("-")),

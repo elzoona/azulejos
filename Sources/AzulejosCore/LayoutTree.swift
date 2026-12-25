@@ -6,6 +6,8 @@ public enum TileLayout: CaseIterable, Sendable {
   case dwindle
   /// Join the focused tile's split as an equal sibling. The two differ in how an empty tree starts.
   case columns, rows
+  /// One large tile. The others share the rest, see `MainLayout`.
+  case main
 }
 
 public struct TileFrame: Equatable, Sendable {
@@ -62,6 +64,11 @@ public struct LayoutTree: Equatable, Sendable {
     _ slots: [Int], beside focused: Int?, layout: TileLayout, in room: Room,
     shown: LayoutTree? = nil
   ) -> Bool {
+    if layout == .main {
+      // `Tiling` keeps the main tile. On its own a tree takes the first one.
+      var main: MainTile?
+      return syncMain(slots, main: &main, lead: nil, beside: focused, in: room)
+    }
     let kept = Set(slots)
     let existing = Set(self.slots)
     guard kept != existing else { return false }

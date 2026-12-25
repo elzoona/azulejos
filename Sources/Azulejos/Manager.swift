@@ -31,6 +31,7 @@ final class Manager: ObservableObject {
   @Published private var unnamed: [ProcessIdentity: Bool] = [:]
   /// What the user chose. A running session follows through the command queue.
   @Published private var arranged = LayoutSettings()
+  private var badMainApps: [String: String] = [:]
   /// A preview is read or a restore is due, so the layout cannot change now.
   var fixesLayout: Bool { !automatic && (busy || !pending.isEmpty) }
   /// For displays without a layout of their own.
@@ -248,6 +249,12 @@ final class Manager: ObservableObject {
         arranged = saved.arranged
         choice = saved.choice
         keys = saved.shortcuts
+        badMainApps = saved.badMainApps
+        for app in badMainApps.keys.sorted() {
+          activity.record(
+            "Load settings — the main app “\(app)” needs a whole number from 50 to 90. It is ignored.",
+            isError: true)
+        }
         for word in keys.unknown {
           activity.record("Load settings — no command is called “\(word)”", isError: true)
         }
@@ -266,7 +273,8 @@ final class Manager: ObservableObject {
     guard savesSettings else { return }
     do {
       try settings.save(
-        SavedSettings(arranged, choice: choice, shortcuts: keys))
+        SavedSettings(
+          arranged, choice: choice, shortcuts: keys, badMainApps: badMainApps))
       settingsFailed = false
     } catch {
       settingsFailed = true
@@ -576,6 +584,39 @@ final class Manager: ObservableObject {
       return RuleRow(
         bundle: bundle, name: running[bundle]?.name ?? found?.name ?? bundle, url: found?.url)
     }.sorted { ($0.name.lowercased(), $0.bundle) < ($1.name.lowercased(), $1.bundle) }
+  }
+
+  // MARK: Main apps
+
+  func mainApps(installed: (String) -> InstalledApp?) -> [RuleRow] {
+    rows(Set(arranged.mainApps.keys), installed)
+  }
+
+  func mainPercent(_ bundle: String) -> Int {
+    arranged.mainApps[bundle.lowercased()] ?? Int(MainTile.share * 100)
+  }
+
+  /// Nil takes the app off the list.
+  func setMainPercent(_ percent: Int?, for bundle: String) {
+    let hadBad = badMainApps.contains { $0.key.lowercased() == bundle.lowercased() }
+    badMainApps = badMainApps.filter { $0.key.lowercased() != bundle.lowercased() }
+    let before = arranged
+    perform(.mainApp(bundle, percent))
+    if hadBad, arranged == before { saveSettings() }
+  }
+
+  /// One that is there already keeps its share.
+  func addMainApp(_ bundle: String) {
+    guard arranged.mainApps[bundle.lowercased()] == nil else { return }
+    setMainPercent(mainPercent(bundle), for: bundle)
+  }
+
+  /// Running apps that can be main. Only a tile can.
+  var addableMainApps: [RuleRow] {
+    let bundles = Set(apps.compactMap { $0.bundle?.lowercased() })
+    return rows(bundles.filter { arranged.mainApps[$0] == nil && rule(for: $0) == .tile }) { _ in
+      nil
+    }
   }
 
   /// Turn every app in the list on or off, and those opened later.
@@ -1207,6 +1248,7 @@ extension TileLayout {
     case .dwindle: "Dwindle"
     case .columns: "Columns"
     case .rows: "Rows"
+    case .main: "Main"
     }
   }
 }

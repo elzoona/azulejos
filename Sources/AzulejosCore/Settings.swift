@@ -2,16 +2,22 @@ import Foundation
 
 public struct SavedSettings: Equatable, Sendable {
   public static let gaps: ClosedRange<CGFloat> = 0...48
+  /// Less than half would not be the main window, and more leaves no useful stack.
+  public static let mainPercents = 50...90
   public var arranged: LayoutSettings
   public var choice: AppChoice
   public var shortcuts: ShortcutSettings
+  /// Entries of `mainApps` that mean nothing, as text. They are ignored, and stay in the file until
+  /// the user changes them.
+  public var badMainApps: [String: String]
   public init(
     _ arranged: LayoutSettings = LayoutSettings(), choice: AppChoice = AppChoice(),
-    shortcuts: ShortcutSettings = ShortcutSettings()
+    shortcuts: ShortcutSettings = ShortcutSettings(), badMainApps: [String: String] = [:]
   ) {
     self.arranged = arranged
     self.choice = choice
     self.shortcuts = shortcuts
+    self.badMainApps = badMainApps
   }
 }
 
@@ -86,6 +92,7 @@ extension TileLayout {
     case .dwindle: "dwindle"
     case .columns: "columns"
     case .rows: "rows"
+    case .main: "main"
     }
   }
 
@@ -109,20 +116,27 @@ public struct SettingsFile: Sendable {
     var excluded: [String]?
     var floating: [String]?
     var shortcuts: [String: Entry]?
+    /// Percent by bundle identifier.
+    var mainApps: [String: Entry]?
   }
 
-  /// A shortcut entry. One that is no text is read as its text, so that it is reported like any other
-  /// mistake there and does not cost the user all settings.
+  /// An entry of a list, by its text whatever it is. So a mistake can be reported and does not cost
+  /// the user all settings.
   private struct Entry: Codable {
     let text: String
-    init(_ text: String) { self.text = text }
+    /// Whether to write a number again if it is one.
+    var isNumber = false
+    init(_ text: String, isNumber: Bool = false) {
+      self.text = text
+      self.isNumber = isNumber
+    }
 
     init(from decoder: any Decoder) throws {
       let value = try decoder.singleValueContainer()
       if let text = try? value.decode(String.self) {
         self.text = text
       } else if let number = try? value.decode(Double.self) {
-        text = "\(number)"
+        text = Int(exactly: number).map(String.init) ?? "\(number)"
       } else if let bool = try? value.decode(Bool.self) {
         text = "\(bool)"
       } else if value.decodeNil() {
@@ -134,7 +148,13 @@ public struct SettingsFile: Sendable {
 
     func encode(to encoder: any Encoder) throws {
       var value = encoder.singleValueContainer()
-      try value.encode(text)
+      if isNumber, let number = Int(text) {
+        try value.encode(number)
+      } else if isNumber, let number = Double(text), number.isFinite {
+        try value.encode(number)
+      } else {
+        try value.encode(text)
+      }
     }
   }
 
@@ -153,22 +173,29 @@ public struct SettingsFile: Sendable {
     guard let contents = try? JSONDecoder().decode(Contents.self, from: data),
       contents.version == 1, SavedSettings.gaps.contains(contents.gap)
     else { throw SettingsError.invalid }
+    let entries = (contents.mainApps ?? [:]).mapValues(\.text)
+    let percents = entries.compactMapValues { Int($0) }.filter {
+      !$0.key.isEmpty && SavedSettings.mainPercents.contains($0.value)
+    }
     return SavedSettings(
       LayoutSettings(
         layout: try Self.layout(contents.layout),
-        layouts: try (contents.layouts ?? [:]).mapValues(Self.layout), gap: contents.gap),
+        layouts: try (contents.layouts ?? [:]).mapValues(Self.layout), gap: contents.gap,
+        mainApps: percents),
       choice: AppChoice(
         newApps: contents.newApps ?? true, included: contents.included ?? [],
         excluded: contents.excluded ?? [],
         // The list is complete, so utilities that this copy adds never change a saved choice.
         floating: contents.floating ?? AppChoice.utilities.sorted()),
-      shortcuts: ShortcutSettings(changes: contents.shortcuts?.mapValues(\.text) ?? [:]))
+      shortcuts: ShortcutSettings(changes: contents.shortcuts?.mapValues(\.text) ?? [:]),
+      badMainApps: entries.filter { percents[$0.key] == nil })
   }
 
   public func save(_ settings: SavedSettings) throws {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     let arranged = settings.arranged
+    let mainApps = settings.badMainApps.merging(arranged.mainApps.mapValues(String.init)) { $1 }
     let contents = Contents(
       layout: arranged.layout.word,
       layouts: arranged.layouts.isEmpty ? nil : arranged.layouts.mapValues(\.word),
@@ -176,7 +203,8 @@ public struct SettingsFile: Sendable {
       included: settings.choice.included, excluded: settings.choice.excluded,
       floating: settings.choice.floating.sorted(),
       shortcuts: settings.shortcuts.changes.isEmpty
-        ? nil : settings.shortcuts.changes.mapValues(Entry.init))
+        ? nil : settings.shortcuts.changes.mapValues { Entry($0) },
+      mainApps: mainApps.isEmpty ? nil : mainApps.mapValues { Entry($0, isNumber: true) })
     // An atomic write replaces a link, which would cut the file off from a dotfile manager.
     try encoder.encode(contents).write(to: file.resolvingSymlinksInPath(), options: .atomic)
   }

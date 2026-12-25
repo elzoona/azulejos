@@ -30,11 +30,14 @@ private struct Simulation {
   /// Whether writes and saves fail, arrive late or are the last thing before this process dies, and
   /// time passes between a shortcut and the pass that carries it out.
   private var isInterruptible: Bool
+  private let choices: Choices
 
   init(
     seed: UInt64, spaces: Bool = false, rules: Bool = false, takesOver: Bool = false,
-    interrupted: Bool = false
+    interrupted: Bool = false, choices: Choices = .recorded
   ) {
+    self.choices = choices
+    world.settings.cycle = TileLayout.allCases.filter(choices.layouts.contains)
     hasRules = rules
     self.takesOver = takesOver
     isInterruptible = interrupted
@@ -430,7 +433,7 @@ private struct Simulation {
       world.log.append("drag \(id) to \(frame)")
     case 15:
       // Of all displays that have none of their own, or of one.
-      let next = TileLayout.allCases.randomElement(using: &dice) ?? .dwindle
+      let next = choices.layouts.randomElement(using: &dice) ?? .dwindle
       if chance(50) {
         world.layout = next
       } else if let display = world.displays.randomElement(using: &dice) {
@@ -478,7 +481,7 @@ private struct Simulation {
     let commands: [Command] =
       !isFinal && chance(35)
       ? (0..<Int.random(in: 1...3, using: &dice)).map { _ in
-        Command.assignable.dropLast().randomElement(using: &dice)!
+        choices.commands.randomElement(using: &dice)!
       } : []
     if !commands.isEmpty { world.log.append("commands \(commands.map(\.word))") }
     defer { (world.heldAt, world.interruptions) = (nil, [:]) }
@@ -645,10 +648,31 @@ func mixedRecoverySessions(seed: UInt64) throws {
 /// The same where native writes and saves are interrupted at any point, see `Interruption`.
 @Test(arguments: 0..<(isStress ? 3000 : 60) as Range<UInt64>)
 func interruptedRandomSessionsKeepEveryInvariant(seed: UInt64) throws {
+  try runInterrupted(seed: seed, choices: .recorded)
+}
+
+/// The same with the Main layout too.
+@Test(arguments: 0..<(isStress ? 3000 : 60) as Range<UInt64>)
+func interruptedRandomSessionsWithMainKeepEveryInvariant(seed: UInt64) throws {
+  try runInterrupted(seed: seed, choices: .current)
+}
+
+private func runInterrupted(seed: UInt64, choices: Choices) throws {
   var simulation = Simulation(
     seed: seed, spaces: seed % 2 == 1, rules: seed % 5 == 0, takesOver: seed % 3 == 0,
-    interrupted: true)
+    interrupted: true, choices: choices)
   simulation.world.label = "seed \(seed)"
+  do { try simulation.run(steps: 80) } catch {
+    Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
+  }
+}
+
+/// All of these with the Main layout too.
+@Test(arguments: 0..<300 as Range<UInt64>)
+func longRandomSessionsWithMainKeepEveryInvariant(seed: UInt64) throws {
+  var simulation = Simulation(
+    seed: seed, spaces: seed % 4 > 1, rules: seed % 3 == 0, takesOver: seed % 5 < 2,
+    choices: .current)
   do { try simulation.run(steps: 80) } catch {
     Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
   }

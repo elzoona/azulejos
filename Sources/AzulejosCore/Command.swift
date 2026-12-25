@@ -17,6 +17,8 @@ public enum Command: Hashable, Sendable {
   /// Flip the outermost split of the display.
   case turn
   case fullscreen
+  /// Swap the window with the main one of its display.
+  case makeMain
   /// Take a window out of the layout, or put it back.
   case float
   /// Arrange the display that has focus this way.
@@ -27,6 +29,8 @@ public enum Command: Hashable, Sendable {
   /// For all displays without a layout of their own, also those that are connected later.
   case defaultLayout(TileLayout)
   case gap(CGFloat)
+  /// Make the first window of this app the main one, with this many percent. Nil takes it off the list.
+  case mainApp(String, Int?)
   case widerGap, narrowerGap
   /// Stop tiling and restore the windows. It never waits in the queue.
   case stop
@@ -35,8 +39,9 @@ public enum Command: Hashable, Sendable {
   public static let assignable: [Command] =
     Direction.allCases.map { .focus($0) } + [.focusNext, .focusPrevious]
     + Direction.allCases.map { .move($0) } + [
-      .sendPrevious, .sendNext, .larger, .smaller, .balance, .turn, .fullscreen, .float,
-      .nextLayout, .layout(.dwindle), .layout(.columns), .layout(.rows), .widerGap, .narrowerGap,
+      .sendPrevious, .sendNext, .larger, .smaller, .balance, .turn, .fullscreen, .makeMain, .float,
+      .nextLayout, .layout(.dwindle), .layout(.columns), .layout(.rows), .layout(.main), .widerGap,
+      .narrowerGap,
       .stop,
     ]
 
@@ -55,17 +60,32 @@ public enum Command: Hashable, Sendable {
     case .balance: "balance"
     case .turn: "turn"
     case .fullscreen: "fullscreen-layout"
+    case .makeMain: "make-main"
     case .float: "float"
     case .layout(.dwindle): "layout-dwindle"
     case .layout(.columns): "layout-columns"
     case .layout(.rows): "layout-rows"
+    case .layout(.main): "layout-main"
     case .nextLayout: "layout-next"
     case .displayLayout: "layout-display"
     case .defaultLayout: "layout-default"
     case .gap: "gap"
+    case .mainApp: "main-app"
     case .widerGap: "gap-wider"
     case .narrowerGap: "gap-narrower"
     case .stop: "stop"
+    }
+  }
+
+  /// Whether it changes `LayoutSettings` whatever has focus. The host has saved such a change already,
+  /// so the session must never lose it. Without a default here, a new command has to decide.
+  var isSetting: Bool {
+    switch self {
+    case .displayLayout, .defaultLayout, .gap, .widerGap, .narrowerGap, .mainApp: true
+    // `layout` and `nextLayout` are about the display with focus.
+    case .focus, .focusWindow, .focusNext, .focusPrevious, .move, .sendNext, .sendPrevious, .larger,
+      .smaller, .balance, .turn, .fullscreen, .makeMain, .float, .layout, .nextLayout, .stop:
+      false
     }
   }
 
@@ -98,13 +118,20 @@ public struct LayoutSettings: Equatable, Sendable {
   /// Those that the user chose, by the key of the display. All its Spaces share it.
   public var layouts: [String: TileLayout]
   public var gap: CGFloat
+  /// The order of `nextLayout`. Tests that repeat recorded sessions leave out later layouts.
+  var cycle = TileLayout.allCases
+  /// The apps for the Main layout with their percent. See `MainRule`.
+  public private(set) var mainApps: [String: Int]
 
   public init(
-    layout: TileLayout = .dwindle, layouts: [String: TileLayout] = [:], gap: CGFloat = 8
+    layout: TileLayout = .dwindle, layouts: [String: TileLayout] = [:], gap: CGFloat = 8,
+    mainApps: [String: Int] = [:]
   ) {
     self.layout = layout
     self.layouts = layouts
     self.gap = gap
+    self.mainApps = [:]
+    for app in mainApps.keys.sorted() { apply(.mainApp(app, mainApps[app])) }
   }
 
   public func layout(of display: Display) -> TileLayout { layouts[display.key] ?? layout }
@@ -114,9 +141,8 @@ public struct LayoutSettings: Equatable, Sendable {
     switch command {
     case .layout(let new): return .displayLayout(display.key, new)
     case .nextLayout:
-      let all = TileLayout.allCases
-      let next = ((all.firstIndex(of: layout(of: display)) ?? 0) + 1) % all.count
-      return .displayLayout(display.key, all[next])
+      let next = ((cycle.firstIndex(of: layout(of: display)) ?? 0) + 1) % cycle.count
+      return .displayLayout(display.key, cycle[next])
     default: return command
     }
   }
@@ -131,7 +157,14 @@ public struct LayoutSettings: Equatable, Sendable {
     case .gap(let new): gap = min(max(new, gaps.lowerBound), gaps.upperBound)
     case .widerGap: gap = min(gap + Self.gapStep, gaps.upperBound)
     case .narrowerGap: gap = max(gap - Self.gapStep, gaps.lowerBound)
-    default: return false
+    case .mainApp(let app, let percent):
+      let range = SavedSettings.mainPercents
+      mainApps[app.lowercased()] = percent.map {
+        min(max($0, range.lowerBound), range.upperBound)
+      }
+    default:
+      assert(!command.isSetting, "A setting has to change something here")
+      return false
     }
     return true
   }
@@ -163,6 +196,7 @@ public struct CommandQueue: Sendable {
     case noDisplay = "no other display shows a desktop"
     case floating = "the window floats"
     case fullscreen = "Fullscreen Layout is on"
+    case noMain = "the layout of this display has no main window"
     case unchanged = "there is nothing to change"
   }
 
@@ -189,7 +223,11 @@ public struct CommandQueue: Sendable {
   @discardableResult
   public mutating func add(_ command: Command) -> Bool {
     // Only the last value counts.
-    if case .gap = command, case .gap = entries.last?.command { entries.removeLast() }
+    switch (command, entries.last?.command) {
+    case (.gap, .gap): entries.removeLast()
+    case (.mainApp(let app, _), .mainApp(let last, _)) where app == last: entries.removeLast()
+    default: break
+    }
     let isRepeated =
       entries.count >= Self.repeats
       && entries.suffix(Self.repeats).allSatisfy { $0.command == command }
@@ -203,12 +241,7 @@ public struct CommandQueue: Sendable {
 
   /// Preserve explicit preferences, never a command whose subject may have changed.
   public mutating func discardWindowCommands() {
-    entries.removeAll {
-      switch $0.command {
-      case .defaultLayout, .displayLayout, .gap, .widerGap, .narrowerGap: false
-      default: true
-      }
-    }
+    entries.removeAll { !$0.command.isSetting }
   }
 
   /// Take over what a pass did with the entries it was given. Returns the commands given up on.
