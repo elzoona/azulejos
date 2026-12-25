@@ -2,7 +2,7 @@
 
 **Next task —** P2 and T4 need live qualification across apps, displays and Spaces, including restarts for W4. See the [order of work](design.md#order-of-work). Read [AGENTS.md](../AGENTS.md) and [architecture](architecture.md) first.
 
-**Proposed 1.0 outcome.** A macOS 14+ user can install a signed Swift app, grant Accessibility access, tile multiple apps across displays, navigate workspaces, configure rules and shortcuts, and recover every managed window after interruption. The app remains usable without Screen Recording, SIP changes or telemetry. The Rust app supplies behavior examples and migration cases. Decide feature parity explicitly in P3.
+**Proposed 1.0 outcome.** A macOS 15+ user can install a signed Swift app, grant Accessibility access, tile multiple apps across displays, navigate workspaces, configure rules and shortcuts, and recover every managed window after interruption. The app remains usable without Screen Recording, SIP changes or telemetry. The Rust app supplies behavior examples and migration cases. Decide feature parity explicitly in P3.
 
 The [Swift walkthrough](swift-walkthrough.md) introduces the core through the snapping, tab replacement and rollback tests.
 
@@ -121,8 +121,8 @@ The preview already has settings. P3 still needs to settle the remaining 1.0 cho
 
 ## 6 · Release and support
 
-- [ ] Q1 — Extend CI to cover preview packaging and verify a clean build without the reference tree. Verify minimum and current supported macOS versions. Test missing private AX and window server symbols and document degraded behavior.
-  - Partial. [CI](../.github/workflows/ci.yml) runs one macOS 15 job for pull requests and pushes to `main`. It calls `scripts/check`. A clean local build from `16723a3` with only the Swift package, tests and scripts produced the executable and passed 328 tests. The simplified `scripts/check` passed 342 tests in the working tree. Hosted packaging, the OS matrix and missing-symbol checks remain open.
+- [x] Q1 — Extend CI to cover preview packaging and verify a clean build without the reference tree. Verify minimum and current supported macOS versions. Test missing private AX and window server symbols and document degraded behavior.
+  - Done 2026-12-24. [CI](../.github/workflows/ci.yml) runs `scripts/check` on macOS 15, 26 and 27 from a checkout that has only this repository, then packages the preview and starts it. macOS 15 is the [minimum](compatibility.md#decisions). `PrivateCallTests.swift` takes each private call away and looks for all of them on the Mac it runs on. What the app does without them is in [macOS behavior](macos-behavior.md#displays-spaces-and-sleep). In the [first run](https://github.com/elzoona/azulejos/actions/runs/51682370313) all 418 tests passed on the three versions, all five private calls were there and the packaged app started. Hosted Macs give no Accessibility permission, so moving windows on macOS 15 and 26 is not tested.
 - [ ] Q2 — Establish measured budgets for idle CPU, memory, new-window latency and switching on named test hardware. Run a sustained churn and recovery test. Record baselines, thresholds and regressions without private window data.
 - [ ] Q3 — Build a release bundle with stable identity, signing, notarization and verification. Rehearse clean install, upgrade, failed upgrade and rollback on an isolated Mac. Document a manual update path and test signature rejection if adding automatic updates.
 - [ ] Q4 — Run a release candidate through P2, T4, W3, W4 and U4. Publish the qualification record in the repo with known limitations. Block release on data exposure, lost recovery, stranded windows or unexplained writes. Resolve every required P3 row and run `scripts/check`.

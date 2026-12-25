@@ -1,6 +1,6 @@
 # Working on Azulejos
 
-Build the macOS window manager in Swift 6 at the repository root. Target macOS 14 or later. The Swift preview and the installed Rust/Rune app have separate builds, identities and recovery state. Keep the Swift package independent of Cargo, Rune and the Rust app.
+Build the macOS window manager in Swift 6 at the repository root. Target macOS 15 or later. The Swift preview and the installed Rust/Rune app have separate builds, identities and recovery state. Keep the Swift package independent of Cargo, Rune and the Rust app.
 
 ## Start here
 
@@ -44,4 +44,4 @@ Run from the root on macOS with Swift 6 Command Line Tools.
 | `scripts/check` | Before merge. Strict formatting, build, Swift tests and staged/unstaged whitespace checks |
 | `scripts/build-preview` | Builds locally signed bundles in `.build/preview` without installing them |
 
-Report local checks in the PR. A passing unit suite does not establish live AX behavior. For [live testing](README.md#test-real-windows), use isolated state and disposable windows only. First confirm other managers are disabled and parked windows restored. Restore and verify originals before closing test windows. Never run the gauntlet or disable Dock shortcuts on an active desk Mac.
+CI runs `scripts/check` on macOS 15, 26 and 27, then packages the preview and starts it once without Accessibility access. Report local checks in the PR. A passing unit suite does not establish live AX behavior. For [live testing](README.md#test-real-windows), use isolated state and disposable windows only. First confirm other managers are disabled and parked windows restored. Restore and verify originals before closing test windows. Never run the gauntlet or disable Dock shortcuts on an active desk Mac.
