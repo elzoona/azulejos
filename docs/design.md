@@ -10,7 +10,7 @@ The Rust app is the source for macOS behavior. It is kept outside this repositor
 
 ## Order of work
 
-1. Qualify automatic tiling and the W3 Spaces behavior and the remembered places of W4 with P2 and T4. Investigate the extra write on return to a Space in T9.
+1. Qualify automatic tiling and the W3 Spaces behavior and the remembered places of W4 with P2 and T4.
 
 Every write to a window goes through a [move batch](architecture.md#move-batches).
 
