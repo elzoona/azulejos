@@ -411,8 +411,8 @@ func aTabLeftBehindGetsTheOriginalAlsoIfTheOtherGoesToAnotherSpace(delay: Int) t
   #expect(world.record[two].first { $0.id == 22 }?.frame == place(20))
 }
 
-/// Window 22 is a tab in the background of 21, which is tiled.
-private func tabs() throws -> World {
+/// Window 22 is a tab in the background of 21, which is tiled. Most of these are on no Space.
+private func tabs(on space: UInt64?) throws -> World {
   let world = World()
   world.displays = [
     Display(
@@ -422,16 +422,22 @@ private func tabs() throws -> World {
   world.open(12, in: one, at: place(300))
   try world.settle()
   world.open(22, in: two, at: try #require(world.frame(21)), home: place(20)) {
-    ($0.listed, $0.onScreen, $0.space) = (false, false, nil)
+    ($0.listed, $0.onScreen, $0.space) = (false, false, space)
   }
   for _ in 0..<3 { try world.pass() }
   return world
 }
 
 /// The tab that comes to the front stands in our tile from then on, also while it cannot be tiled yet.
-@Test(arguments: [0, 1, 3], [false, true])
-func aTabLeftBehindWaitsWithTheOriginal(delay: Int, isRetiled: Bool) throws {
-  let world = try tabs()
+@Test(arguments: [0, 1, 3], [nil, 10] as [UInt64?])
+func aTabLeftBehindWaitsWithTheOriginal(delay: Int, space: UInt64?) throws {
+  for isRetiled in [false, true] {
+    try leaveTabBehind(delay, space, isRetiled: isRetiled)
+  }
+}
+
+private func leaveTabBehind(_ delay: Int, _ space: UInt64?, isRetiled: Bool) throws {
+  let world = try tabs(on: space)
   if isRetiled {
     // The last thing that happened to the tile is a write that no read has seen.
     world.gap = 20
@@ -458,15 +464,19 @@ func aTabLeftBehindWaitsWithTheOriginal(delay: Int, isRetiled: Bool) throws {
 }
 
 /// The same where the front tab closes or goes to the background, as when the user picks another one.
-@Test(arguments: [0, 1, 6], [false, true])
-func theNextTabInFrontGetsTheOriginal(delay: Int, closes: Bool) throws {
-  let world = try tabs()
+@Test(arguments: [0, 1, 6], [nil, 10] as [UInt64?])
+func theNextTabInFrontGetsTheOriginal(delay: Int, space: UInt64?) throws {
+  for closes in [false, true] { try showNextTab(delay, space, closes: closes) }
+}
+
+private func showNextTab(_ delay: Int, _ space: UInt64?, closes: Bool) throws {
+  let world = try tabs(on: space)
   if closes {
     world.close(21, in: two)
   } else {
     world.apps[two]?.windows[21]?.listed = false
     world.apps[two]?.windows[21]?.onScreen = false
-    world.apps[two]?.windows[21]?.space = nil
+    world.apps[two]?.windows[21]?.space = space
   }
   world.apps[two]?.windows[22]?.listed = true
   world.apps[two]?.windows[22]?.onScreen = true
@@ -483,6 +493,24 @@ func theNextTabInFrontGetsTheOriginal(delay: Int, closes: Bool) throws {
   if closes { #expect(world.record[two].count == 1) }
   try world.stop()
   #expect(world.frame(22) == place(20))
+}
+
+/// Nothing on a desktop that is not shown tells a tab from a window at the same frame there.
+@Test func aTabOnAHiddenDesktopIsNotTakenForAWindow() throws {
+  let world = try tabs(on: 10)
+  world.show(11)
+  world.open(23, in: two, at: try #require(world.frame(21)), home: place(20)) {
+    ($0.listed, $0.onScreen, $0.space) = (false, false, 10)
+  }
+  for _ in 0..<3 { try world.pass() }
+  // The front one is dragged away, which shows this one, before the next read.
+  world.apps[two]?.windows[21]?.frame = place(400)
+  world.apps[two]?.windows[23]?.listed = true
+  world.apps[two]?.windows[23]?.onScreen = true
+  world.show(10)
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.record[two].first { $0.id == 23 }?.frame == place(20))
 }
 
 // MARK: A new session
