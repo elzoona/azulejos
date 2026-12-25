@@ -1,4 +1,4 @@
-# <img src="Sources/Azulejos/Gaucho.svg" width="38" height="38" alt=""> Azulejos
+# <img src="site/tile.svg" width="38" height="38" alt=""> Azulejos
 
 Azulejos is a Swift 6 window manager for macOS 15 and later, now in beta. It lives in the menu bar and tiles the windows of all apps on every display as soon as it is open. Each app can also float or be left alone. When you stop or quit, it attempts to restore the original frames. Each display keeps a separate arrangement for each macOS Space. Azulejos never parks windows offscreen.
 
@@ -83,7 +83,7 @@ Use an isolated desktop with disposable windows. For the sample app, run `open "
 1. Pause or quit every other window manager, including the installed Rust app, Spacegaucho. Confirm parked windows have been restored. Quit Rectangle in particular. The default shortcuts use the same keys, and macOS can give both apps a key without telling either.
 2. Open Azulejos and turn off **Tile windows** in **Settings → General** right away. Allow it under Accessibility if needed. For repeated builds, see [signing](#keep-accessibility-permission-across-rebuilds).
 3. In **Settings → Developer**, click **Include none**, then turn on two or three apps. The list shows how many windows of each will be tiled. Excluded apps are not read. **Include none** also turns off **Also tile apps that are opened later**.
-4. Click **Preview** if windows changed since. The diagram shows where they will go. Open the gaucho menu, choose a window and verify it comes forward without moving or resizing.
+4. Click **Preview** if windows changed since. The diagram shows where they will go. Open the Azulejos menu, choose a window and verify it comes forward without moving or resizing.
 5. Confirm **Other window managers are off** and click **Start with these apps**. The windows of the listed apps are moved and resized now. If the set of included processes changed meanwhile, the list is shown again and needs another confirmation.
 6. Float a window. Choose it in the menu and check that it comes forward. Click a tile outside the menu, on another display if available, then reopen the menu. Only that tile should have a checkmark. Focus an excluded app and verify that the checkmark disappears.
 7. Try several Spaces. Switch between them, drag a window to another one in Mission Control and play a video in fullscreen on one display. Each Space should keep its tiles, and nothing should move during a change.
@@ -103,7 +103,7 @@ If you turn off Accessibility access, tiling stops and the original frames stay 
 
 ### Menu bar
 
-Click the [gaucho in a beret](Sources/Azulejos/Gaucho.svg) to see each display’s layout and managed windows, including floats. Click a window to bring it forward. A checkmark shows which listed window has focus. If none has focus, no row is checked.
+Click the [monochrome tile](Sources/Azulejos/MenuTile.svg) in the menu bar to see each display’s layout and managed windows, including floats. Click a window to bring it forward. A checkmark shows which listed window has focus. If none has focus, no row is checked.
 
 Rows show app icons and window titles shortened to 36 characters. A missing, blank or path-like title falls back to the app name and a number when needed. If the selected window closes or changes tabs, the click is ignored. Open the menu again and choose the new window.
 

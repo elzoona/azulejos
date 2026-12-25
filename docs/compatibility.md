@@ -129,7 +129,7 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| Menu-bar item | Shows layouts, workspaces and errors. `menu_bar_icon` is `full`, `compact` or `off`. | Partial | U2 | Gaucho icon, layouts by display, checked focus, clickable windows, commands, start, stop and a link to recovery. No numbered workspaces or selectable icon styles |
+| Menu-bar item | Shows layouts, workspaces and errors. `menu_bar_icon` is `full`, `compact` or `off`. | Partial | U2 | Monochrome tile icon, layouts by display, checked focus, clickable windows, commands, pause, resume and a link to recovery. No numbered workspaces or selectable icon styles |
 | Settings window | General, Layout, Rules, Workspaces, Shortcuts, Activity and Labs panes | Partial | U2 | [Settings](../Sources/Azulejos/SettingsView.swift) has panes for the layout and gap, the rule of each app and the shortcuts |
 | Setup tour | Guides permission, suggests an arrangement and offers practice | Planned | U2 | U2 covers onboarding, not the suggested arrangement |
 | Launch at login | Off or on, with approval status | Planned | U2 | |

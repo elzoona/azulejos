@@ -32,8 +32,8 @@ struct MenuBarIcon: View {
   // The signed app carries the vector in Contents/Resources. SwiftPM uses a resource bundle.
   static let mark: NSImage = {
     let url =
-      Bundle.main.url(forResource: "Gaucho", withExtension: "svg")
-      ?? Bundle.module.url(forResource: "Gaucho", withExtension: "svg")
+      Bundle.main.url(forResource: "MenuTile", withExtension: "svg")
+      ?? Bundle.module.url(forResource: "MenuTile", withExtension: "svg")
     let image = url.flatMap(NSImage.init(contentsOf:)) ?? NSImage()
     image.size = NSSize(width: 18, height: 18)
     image.isTemplate = true

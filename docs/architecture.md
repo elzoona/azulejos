@@ -4,7 +4,7 @@ New to the code? [Follow a window through the Swift implementation](swift-walkth
 
 The root Swift package has two products. AzulejosCore provides the deterministic tracker, layouts, the automatic session and move batches with an injectable recovery journal. Azulejos hosts the AppKit lifecycle and SwiftUI controls. The disposable Test Windows app is built separately by `scripts/build`. Neither app depends on the Rust reference.
 
-The [Boina silhouette](../Sources/Azulejos/Gaucho.svg) supplies the 18-point menu template and the app icon. The beret, face and scarf form one solid, left-facing shape. Only the exterior is transparent. SwiftPM copies the vector as a package resource. The signed app carries it in `Contents/Resources` alongside the icon rendered by [BuildIcon.swift](../Tools/BuildIcon.swift). The build also exports a 1024-pixel PNG in `.build/app`.
+The app icon and website share [one ceramic tile](../site/tile.svg). [BuildIcon.swift](../Tools/BuildIcon.swift) renders ten PNGs for the bundle’s Azulejos.icns and the build exports the largest as `.build/app/Azulejos.png`. The 18-point menu template uses the [four open petals and corner dots](../Sources/Azulejos/MenuTile.svg) on a transparent background, copied as a SwiftPM resource and into the signed app’s `Contents/Resources`.
 
 ## Snapshot and layout
 

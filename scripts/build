@@ -68,8 +68,8 @@ bundle() {
   if [[ "$id" == ar.elzoona.azulejos ]]; then
     local resources="$path/Contents/Resources" icons="$stage/Azulejos.iconset"
     mkdir -p "$resources" "$icons"
-    cp Sources/Azulejos/Gaucho.svg "$resources/"
-    swift -swift-version 6 Tools/BuildIcon.swift "$resources/Gaucho.svg" "$icons"
+    cp Sources/Azulejos/MenuTile.svg "$resources/"
+    swift -swift-version 6 Tools/BuildIcon.swift site/tile.svg "$icons"
     iconutil -c icns -o "$resources/Azulejos.icns" "$icons"
     cp "$icons/icon_512x512@2x.png" "$out/Azulejos.png"
     # It lives in the menu bar, without a Dock icon.
