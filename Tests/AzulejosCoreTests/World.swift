@@ -172,6 +172,7 @@ final class World: Journal, @unchecked Sendable {
     do {
       try run(managed, due, resting, exited, released, &report)
       if isDiscarded { throw Superseded() }
+      try report.commitRetirements(to: self)
     } catch is Superseded {
       _ = queue.settle(report, isDiscarded: true, at: now)
       let stale = engine

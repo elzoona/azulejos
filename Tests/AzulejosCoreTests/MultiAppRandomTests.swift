@@ -60,7 +60,7 @@ private struct Simulation {
     let origin = CGPoint(
       x: area.minX + CGFloat(nextWindow) * 7 + 1, y: area.minY + CGFloat(nextWindow) * 3 + 1)
     let usual = CGRect(origin: origin, size: CGSize(width: 405, height: 304))
-    let isUsable = world.displays.contains { $0.showsDesktop && $0.area.intersects(frame ?? usual) }
+    let isUsable = world.displays.display(holding: frame ?? usual)?.showsDesktop == true
     let kind = frame == nil ? Int.random(in: 0..<6, using: &dice) : 6
     world.open(nextWindow, in: process, at: isUsable ? frame ?? usual : usual) { window in
       if kind == 0 { window.grid = CGSize(width: 9, height: 19) }
@@ -261,6 +261,9 @@ private struct Simulation {
           where gone.area.intersects(window.frame) {
             var frame = window.frame.offsetBy(dx: shift, dy: 0)
             frame.origin.x = min(frame.minX, world.displays[0].area.maxX - 100)
+            // Keep the title bar reachable when the remaining display starts lower.
+            // This scenario expects every original to be restorable at the end.
+            frame.origin.y = max(frame.minY, world.displays[0].area.minY)
             moved(id, in: process, to: frame)
           }
         }
@@ -294,7 +297,7 @@ private struct Simulation {
         frame.origin = CGPoint(x: area.midX - frame.width / 2 + x, y: area.midY - 200 + y)
       }
       frame = world.window(id)!.answer(to: frame)
-      guard world.displays.contains(where: { $0.area.intersects(frame) }),
+      guard world.displays.display(holding: frame) != nil,
         world.space(at: frame).map({ space in
           world.displays.contains { $0.space == space && $0.showsDesktop }
         }) ?? true

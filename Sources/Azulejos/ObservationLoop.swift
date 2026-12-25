@@ -74,7 +74,10 @@ final class ObservationLoop {
     let expired: [Command]
   }
 
-  enum End: Sendable { case stopped, denied, failed }
+  enum End: Sendable {
+    case stopped(RecoveryRecord)
+    case denied, failed
+  }
 
   enum Report {
     case update(Update)
@@ -181,7 +184,7 @@ final class ObservationLoop {
     if let running {
       running.lease.revoke()
     } else {
-      Task { end(.stopped) }
+      Task { end(.stopped(engine.expectedRecord)) }
     }
   }
 
@@ -250,7 +253,7 @@ final class ObservationLoop {
   }
 
   private func advance() {
-    guard !stopping, !ended else { return }
+    guard !stopping, !ended, running == nil else { return }
     if !subscribed {
       // Subscribe before the first read so that no change falls between them.
       subscribed = true
@@ -305,7 +308,7 @@ final class ObservationLoop {
     let worker = worker
     Task {
       let result = await worker.run(work)
-      finish(pass, result, displays: displays)
+      await finish(pass, result, displays: displays)
     }
   }
 
@@ -333,13 +336,13 @@ final class ObservationLoop {
 
   private func finish(
     _ pass: ObservationSchedule.Pass, _ result: Result, displays: [Display]
-  ) {
-    running = nil
+  ) async {
     if let error = result.error, !(error is Superseded) {
       report(.failure(error))
+      if case MoveError.pending = error { return end(.stopped(result.engine.durable)) }
       return end((error as? any SessionError)?.endsSession == true ? .denied : .failed)
     }
-    if stopping { return end(.stopped) }
+    if stopping { return end(.stopped(result.engine.durable)) }
     // The change may be visible here before its event arrives.
     let after = screens()
     if !after.isPlaced(like: displays) {
@@ -364,6 +367,17 @@ final class ObservationLoop {
     case .commit:
       engine = result.engine
       overview = false
+      if done.hasRetirements {
+        let journal = journal
+        do {
+          try await worker.run { try done.commitRetirements(to: journal) }
+        } catch {
+          report(.failure(error))
+          if case MoveError.pending = error { return end(.stopped(engine.durable)) }
+          return end(.failed)
+        }
+        if stopping { return end(.stopped(engine.expectedRecord)) }
+      }
       for entry in commands.entries {
         guard let outcome = done.outcomes[entry.id], outcome != .waiting else { continue }
         settings.apply(done.resolved[entry.id] ?? entry.command)
@@ -371,6 +385,7 @@ final class ObservationLoop {
       }
     case .discard: engine.carry(result.engine, at: time.now)
     }
+    running = nil
     let expired = commands.settle(done, isDiscarded: decision == .discard, at: time.now)
     var wanted = settings
     for entry in commands.entries { wanted.apply(entry.command) }
