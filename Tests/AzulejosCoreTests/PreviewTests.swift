@@ -241,12 +241,15 @@ final class ManualTime: LoopTime, @unchecked Sendable {
     timers.remove(at: index).action()
   }
 
+  @MainActor var isWaiting: Bool { waiter != nil }
+
   /// Wait for the loop to finish its work and report when it will wake next.
   @MainActor func idle() async -> Duration {
     if let due = timers.first?.due, due > now { return due }
     let (stream, continuation) = AsyncStream<Duration>.makeStream()
     waiter = continuation
     for await due in stream { return due }
+    waiter = nil
     return .zero
   }
 
@@ -353,7 +356,7 @@ struct AutomaticSession {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func stopDuringTickReleasesShortcutsThenRestoresAfterTheWorkerFinishes() async throws {
   let worker = Worker(visible: [1, 2, 3])
   worker.holdMove = 2
@@ -392,7 +395,7 @@ func stopDuringTickReleasesShortcutsThenRestoresAfterTheWorkerFinishes() async t
 enum QuitCase: CaseIterable, Sendable { case clean, stoppedFirst, failedTick, failedRestore }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)), arguments: QuitCase.allCases)
+@Test(hostTestLimit, arguments: QuitCase.allCases)
 func quitDuringTickRepliesOnceAfterRestoration(_ scenario: QuitCase) async throws {
   let worker = Worker(visible: [1, 2, 3])
   worker.holdMove = 2

@@ -92,7 +92,7 @@ final class Manager: ObservableObject {
   private let journal: FileJournal
   private let settings: SettingsFile
   /// Off until loading succeeds, so an invalid file or a second copy never overwrites settings.
-  private var savesSettings = false
+  private(set) var savesSettings = false
   private let placesFile: PlacesFile
   /// The same for the places of windows.
   private var savesPlaces = false
@@ -637,11 +637,18 @@ final class Manager: ObservableObject {
 
   func restore(reason: String = "") {
     guard !pending.isEmpty, !busy, !blocked, restoreOnQuit || confirmed else { return }
+    let displays = screens()
+    guard !locked(), !displays.isEmpty, transition(displays) == nil else {
+      message =
+        "Originals are saved. Unlock the Mac and wait for the desktop to settle before restoring."
+      // A quit must still reply to AppKit when no restore task can be started.
+      if quitting != nil { finish() }
+      return
+    }
     let record = pending
     let journal = journal
     let connect = connect
     restoreOnQuit = true
-    let screens = screens()
     activity.record("Restore requested · " + Self.count(record, names))
     busy = true
     Task {
@@ -650,7 +657,7 @@ final class Manager: ObservableObject {
         let (unrestored, shortened) = try await worker.run {
           var shortened: [Shortened] = []
           let left = try Moves.restore(
-            record, displays: screens, connect: { try connect($0, true) }, journal: journal,
+            record, displays: displays, connect: { try connect($0, true) }, journal: journal,
             shortened: &shortened)
           return (left, shortened)
         }
@@ -665,6 +672,7 @@ final class Manager: ObservableObject {
         if unrestored.isEmpty { activity.record("Original frames restored") }
         message = Self.outcome(unrestored.flatMap(\.errors), reason: reason)
       } catch {
+        if case MoveError.stale = error { blocked = true }
         activity.failure("Restore", error)
         message = Self.incomplete
       }
@@ -743,7 +751,7 @@ final class Manager: ObservableObject {
     var remaining = pending
     for (process, state) in states where state == .exited { remaining[process] = [] }
     do {
-      try journal.save(remaining)
+      try journal.replace(pending, with: remaining)
       pending = remaining
       activity.record("Cleared recovery for an exited process")
       if remaining.isEmpty { reset() }
@@ -753,6 +761,7 @@ final class Manager: ObservableObject {
         ? "The original app exited. Its session was cleared."
         : "Cleared the apps that exited. \(remaining.count) window(s) of other apps still need restoration."
     } catch {
+      if case MoveError.stale = error { blocked = true }
       activity.failure("Clear recovery", error)
       message = "Could not clear the session."
     }
@@ -763,7 +772,7 @@ final class Manager: ObservableObject {
 
 extension Manager {
   var canStart: Bool {
-    !busy && !blocked && !automatic && pending.isEmpty && hasPreview && confirmed
+    savesSettings && !busy && !blocked && !automatic && pending.isEmpty && hasPreview && confirmed
       && !included.isEmpty && previewed == Set(included)
   }
 

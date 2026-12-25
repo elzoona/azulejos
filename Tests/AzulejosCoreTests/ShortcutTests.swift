@@ -141,7 +141,7 @@ private func press(_ text: String, _ keyboard: Keyboard) -> Press? {
 // MARK: Host
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func aRefusedShortcutIsNamedAndTilingStillStartsAndStops() async throws {
   let worker = Worker(visible: [1, 2, 3])
   let session = try await AutomaticSession(worker, refused: [.stop, .float])
@@ -166,7 +166,7 @@ func aRefusedShortcutIsNamedAndTilingStillStartsAndStops() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func shortcutsFollowTheKeyboardAndTheSettings() async throws {
   let worker = Worker(visible: [1, 2, 3])
   let session = try await AutomaticSession(worker)
@@ -206,7 +206,7 @@ func shortcutsFollowTheKeyboardAndTheSettings() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(hostTestLimit)
 func secureInputIsShownAndEnds() async throws {
   let worker = Worker(visible: [1, 2, 3])
   let session = try await AutomaticSession(worker)

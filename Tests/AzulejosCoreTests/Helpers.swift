@@ -4,6 +4,14 @@ import Testing
 @testable import Azulejos
 @testable import AzulejosCore
 
+/// Includes time spent waiting for the main actor on shared CI runners.
+let hostTestLimit: TimeLimitTrait = .timeLimit(.minutes(5))
+
+@MainActor
+func waitWhile(_ condition: () -> Bool) async {
+  while !Task.isCancelled && condition() { await Task.yield() }
+}
+
 /// The app of `Fake`, `Worker` and `AutomaticSession`.
 let fakeApp = ProcessIdentity(pid: 73, launchedAt: 99)
 
