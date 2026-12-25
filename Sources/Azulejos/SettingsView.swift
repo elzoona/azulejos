@@ -6,12 +6,21 @@ import UniformTypeIdentifiers
 
 /// What happens to the windows of an app.
 enum AppRule: CaseIterable {
-  case tile, float, leave
+  case tile, float, ignore
   var name: String {
     switch self {
     case .tile: "Tile"
     case .float: "Float"
-    case .leave: "Leave alone"
+    case .ignore: "Ignore"
+    }
+  }
+  var detail: String {
+    switch self {
+    case .tile: "Arranges its windows automatically."
+    case .float:
+      "Keeps the size and place you give its windows. Shortcuts still work, except for resizing."
+    case .ignore:
+      "Never touches its windows. Shortcuts can’t move, resize or float them either."
     }
   }
 }
@@ -187,40 +196,51 @@ private struct FileRow: View {
 /// `@State` is a macro that the Command Line Tools cannot expand.
 @MainActor
 final class AppsPaneState: ObservableObject {
-  @Published var selection: String?
   @Published var picks = false
 }
 
-/// The rule of every running app and of those that have one of their own.
+/// The apps that are not treated like all others.
 struct AppsPane: View {
   @ObservedObject var model: Manager
   @StateObject private var state = AppsPaneState()
 
   var body: some View {
+    let exceptions = model.exceptions(installed: InstalledApp.init(bundle:))
+    let floats = model.defaultFloats(installed: InstalledApp.init(bundle:))
     Form {
       Section {
-        Picker(
-          "Apps opened later",
-          selection: Binding(get: { model.choice.newApps }, set: { model.includeNewApps($0) })
-        ) {
-          Text(AppRule.tile.name).tag(true)
-          Text(AppRule.leave.name).tag(false)
+        ForEach(exceptions) { RuleRowView(model: model, row: $0, isRemovable: true) }
+        if exceptions.isEmpty {
+          Text(model.choice.newApps ? "No exceptions" : "No apps").foregroundStyle(.secondary)
         }
-      } footer: {
-        Text("Apps that float keep the size and place you give them, outside the layout.")
-      }
-      Section("Apps") {
-        List(selection: $state.selection) {
-          ForEach(model.ruleRows(installed: InstalledApp.init(bundle:))) { row in
-            RuleRowView(model: model, row: row).tag(row.bundle)
+        AddAppMenu(model: model, state: state)
+      } header: {
+        VStack(alignment: .leading, spacing: 6) {
+          if model.choice.newApps {
+            Text("Azulejos tiles every app except these")
+          } else {
+            Text("Azulejos ignores every app except those set to Tile or Float here")
+            Text("This is because “newApps” is off in settings.json.")
+              .modifier(Explanation())
+            Button("Tile All Other Apps") { model.tileByDefault() }
+              .font(.body)
           }
-        }.frame(height: 290)
-        HStack {
-          Button("Add App…") { state.picks = true }
-          Spacer()
-          Button("Use Default") { state.selection.map(model.resetRule(for:)) }
-            .disabled(state.selection.map(model.choice.isChanged) != true)
-            .help("Forget your rule for the selected app")
+          VStack(alignment: .leading, spacing: 3) {
+            ForEach(AppRule.allCases, id: \.self) { rule in
+              Text("\(Text(rule.name).bold()): \(rule.detail)")
+            }
+          }.modifier(Explanation())
+        }
+      }
+      if !floats.isEmpty {
+        Section {
+          ForEach(floats) { RuleRowView(model: model, row: $0, isRemovable: false) }
+        } header: {
+          VStack(alignment: .leading, spacing: 6) {
+            Text("Float by default")
+            Text("Small Apple apps float unless you choose something else.")
+              .modifier(Explanation())
+          }
         }
       }
     }.formStyle(.grouped)
@@ -228,17 +248,39 @@ struct AppsPane: View {
       .fileImporter(isPresented: $state.picks, allowedContentTypes: [.application]) { result in
         guard case .success(let url) = result, let bundle = Bundle(url: url)?.bundleIdentifier
         else { return }
-        // Whoever looks for an app that is not running wants it out of the layout.
-        model.setRule(.float, for: bundle)
-        state.selection = bundle.lowercased()
+        model.addException(bundle)
       }
       .fileDialogDefaultDirectory(URL(filePath: "/Applications"))
+  }
+}
+
+private struct Explanation: ViewModifier {
+  func body(content: Content) -> some View {
+    content.font(.callout).fontWeight(.regular).foregroundStyle(.secondary)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+}
+
+private struct AddAppMenu: View {
+  @ObservedObject var model: Manager
+  @ObservedObject var state: AppsPaneState
+  var body: some View {
+    Menu("Add App") {
+      Section("Open now") {
+        ForEach(model.addableApps) { row in
+          Button(row.name) { model.addException(row.bundle) }
+        }
+      }
+      Button("Choose Another App…") { state.picks = true }
+    }.fixedSize()
   }
 }
 
 private struct RuleRowView: View {
   @ObservedObject var model: Manager
   let row: RuleRow
+  /// Whether it can go back to being like all others.
+  let isRemovable: Bool
   var body: some View {
     HStack {
       Image(
@@ -253,7 +295,16 @@ private struct RuleRowView: View {
           get: { model.rule(for: row.bundle) }, set: { model.setRule($0, for: row.bundle) })
       ) {
         ForEach(AppRule.allCases, id: \.self) { Text($0.name) }
-      }.labelsHidden().fixedSize()
+      }.labelsHidden().fixedSize().help(model.rule(for: row.bundle).detail)
+      if isRemovable {
+        Button {
+          model.resetRule(for: row.bundle)
+        } label: {
+          Image(systemName: "minus.circle")
+        }.buttonStyle(.borderless)
+          .help(model.choice.newApps ? "Remove, so it is tiled again" : "Remove, so it is ignored")
+          .accessibilityLabel("Remove \(row.name)")
+      }
     }
   }
 }

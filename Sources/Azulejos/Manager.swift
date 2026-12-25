@@ -508,14 +508,14 @@ final class Manager: ObservableObject {
   // MARK: Rules, also for apps that are not running
 
   func rule(for bundle: String) -> AppRule {
-    !choice[bundle] ? .leave : choice.floats(bundle) ? .float : .tile
+    !choice[bundle] ? .ignore : choice.floats(bundle) ? .float : .tile
   }
 
-  /// An app that is left alone keeps its float for when it is included again.
+  /// An ignored app keeps its float for when it is included again.
   func setRule(_ rule: AppRule, for bundle: String) {
     change(bundle) { choice in
-      choice[bundle] = rule != .leave
-      if rule != .leave { choice.float(bundle, rule == .float) }
+      choice[bundle] = rule != .ignore
+      if rule != .ignore { choice.float(bundle, rule == .float) }
     }
   }
 
@@ -529,32 +529,80 @@ final class Manager: ObservableObject {
     if choice[bundle] != before[bundle] { choiceChanged() } else { floatsChanged() }
   }
 
-  /// The running apps and those with a rule, by name. A default for an app that is not installed is
-  /// left out.
-  func ruleRows(installed: (String) -> InstalledApp?) -> [RuleRow] {
+  /// The apps that are not treated like all others, by name. The utilities have their own list.
+  ///
+  /// While other apps are not tiled, nothing floats without a decision, so all decisions are here.
+  func exceptions(installed: (String) -> InstalledApp?) -> [RuleRow] {
+    guard choice.newApps else { return rows(Set(choice.decided.keys), installed) }
+    let bundles = choice.floating.union(choice.decided.keys).subtracting(AppChoice.utilities)
+    return rows(bundles.filter { rule(for: $0) != .tile }, installed)
+  }
+
+  /// The apps that float by default, whatever the user chose for them. Those that this Mac does not
+  /// have are left out.
+  func defaultFloats(installed: (String) -> InstalledApp?) -> [RuleRow] {
+    guard choice.newApps else { return [] }
+    return rows(AppChoice.utilities, installed).filter { row in
+      row.url != nil || choice.isChanged(row.bundle)
+        || apps.contains { $0.bundle?.lowercased() == row.bundle }
+    }
+  }
+
+  /// Running apps that can be added to the exceptions.
+  var addableApps: [RuleRow] {
+    let listed = choice.newApps ? AppChoice.utilities : Set(choice.decided.keys)
+    let bundles = Set(apps.compactMap { $0.bundle?.lowercased() }).subtracting(listed)
+    return rows(choice.newApps ? bundles.filter { rule(for: $0) == .tile } : bundles) { _ in nil }
+  }
+
+  /// Make an app an exception. One that is already keeps its rule.
+  func addException(_ bundle: String) {
+    if choice.newApps {
+      // Whoever looks for an app wants it out of the layout.
+      if rule(for: bundle) == .tile { setRule(.float, for: bundle) }
+    } else if choice.decided[bundle.lowercased()] == nil {
+      setRule(.tile, for: bundle)
+    }
+  }
+
+  private func rows(
+    _ bundles: Set<String>, _ installed: (String) -> InstalledApp?
+  ) -> [RuleRow] {
     let running = Dictionary(apps.compactMap { app in app.bundle.map { ($0.lowercased(), app) } }) {
       first, _ in first
     }
-    let bundles = choice.floating.union(choice.decided.keys).union(running.keys)
-    return bundles.compactMap { bundle in
+    return bundles.map { bundle in
       let found = installed(bundle)
-      guard found != nil || running[bundle] != nil || choice.isChanged(bundle) else { return nil }
       return RuleRow(
         bundle: bundle, name: running[bundle]?.name ?? found?.name ?? bundle, url: found?.url)
     }.sorted { ($0.name.lowercased(), $0.bundle) < ($1.name.lowercased(), $1.bundle) }
   }
 
-  /// Decide about every app in the list, and about those opened later.
+  /// Turn every app in the list on or off, and those opened later.
   func includeAll(_ isIncluded: Bool) {
-    for app in apps { decide(app, isIncluded) }
-    choice.newApps = isIncluded
-    choiceChanged()
+    setDefault(isIncluded) { _ in isIncluded }
   }
 
   /// Decide about apps opened later. Those in the list stay as they are.
   func includeNewApps(_ isIncluded: Bool) {
-    for app in apps { decide(app, self.isIncluded(app)) }
-    choice.newApps = isIncluded
+    setDefault(isIncluded, self.isIncluded)
+  }
+
+  /// Tile every app without a decision, also those that run now.
+  func tileByDefault() {
+    choice.newApps = true
+    unnamed = [:]
+    choiceChanged()
+  }
+
+  private func setDefault(_ newApps: Bool, _ state: (AppEntry) -> Bool) {
+    let states = apps.map { ($0, state($0)) }
+    choice.setDefault(
+      newApps,
+      keeping: Dictionary(states.compactMap { app, on in app.bundle.map { ($0, on) } }) { $1 })
+    for (app, isIncluded) in states where app.bundle == nil {
+      unnamed[app.process] = isIncluded == newApps ? nil : isIncluded
+    }
     choiceChanged()
   }
 

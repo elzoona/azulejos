@@ -333,6 +333,40 @@ func anAppWithoutABundleIsExcludedOnlyUntilItExits() async throws {
   #expect(manager.isIncluded(again))
 }
 
+/// Focus shortcuts lead back to a tile. The others have no window to act on.
+@MainActor
+@Test(hostTestLimit)
+func shortcutsNeverReachAnIgnoredAppInFront() async throws {
+  let session = try Session()
+  session.manager.setRule(.ignore, for: "test.notes")
+  // `World` fails on any read or write of the ignored app.
+  session.world.allowed = [mailApp.process, toolApp.process]
+  try await session.start()
+  await session.advance(.seconds(3))
+  session.frontmost = notesApp.process
+  session.world.frontmost = notesApp.process
+  session.world.apps[notesApp.process]?.focused = 21
+  session.sources.receive?(.apps)
+  await session.advance(.seconds(3))
+  let plan = session.manager.plan
+  let writes = session.world.writes.count
+  let commands: [Command] = [
+    .move(.left), .move(.right), .sendNext, .sendPrevious, .larger, .smaller, .float,
+  ]
+  for command in commands {
+    session.keys.action?(command)
+    await session.advance(.seconds(1))
+    #expect(session.manager.plan == plan && session.world.writes.count == writes)
+  }
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+  #expect(session.world.raised.isEmpty)
+  session.keys.action?(.focusNext)
+  await session.advance(.seconds(1))
+  #expect(session.world.raised.count == 1 && session.world.raised != [21])
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+  await session.stop()
+}
+
 /// The note from R1 in T3.
 @MainActor
 @Test(hostTestLimit)
@@ -464,7 +498,7 @@ func anInterruptionBetweenTheWritesOfTwoAppsKeepsBothRecoverable(
 @Test func appChoicesNameBundlesInAnyCase() {
   var choice = AppChoice(included: ["a.b", "Both"], excluded: ["C.D", "both"], floating: [])
   #expect(choice["A.B"] && !choice["c.d"] && choice["other"])
-  #expect(!choice["both"], "An app in both lists is left alone")
+  #expect(!choice["both"], "An app in both lists is ignored")
   choice.newApps = false
   #expect(choice["a.b"] && !choice["other"])
   choice["C.D"] = true

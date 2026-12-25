@@ -1,6 +1,6 @@
 # <img src="site/tile.svg" width="38" height="38" alt=""> Azulejos
 
-Azulejos is a Swift 6 window manager for macOS 15 and later, now in beta. It lives in the menu bar and tiles the windows of all apps on every display as soon as it is open. Each app can also float or be left alone. When you stop or quit, it attempts to restore the original frames. Each display keeps a separate arrangement for each macOS Space. Azulejos never parks windows offscreen.
+Azulejos is a Swift 6 window manager for macOS 15 and later, now in beta. It lives in the menu bar and tiles the windows of all apps on every display as soon as it is open. You can set an app to float or be ignored. When you stop or quit, it attempts to restore the original frames. Each display keeps a separate arrangement for each macOS Space. Azulejos never parks windows offscreen.
 
 It is written from scratch and inspired by some features of [Spaceman](https://github.com/anomalyco/spaceman). See the [history](#history).
 
@@ -25,7 +25,7 @@ There is no Dock icon and no window. Everything is in the [menu bar](#menu-bar).
 
 ## Settings
 
-Open **Settings…** from the menu bar. **General** turns tiling on and off, restores windows and opens the log. **Layout** has the layout of each display and the gap. **Apps** sets each app to **Tile**, **Float** or **Leave alone**, also one that is not running. **Shortcuts** changes the keys. **Developer** shows where windows would go without moving them, and can start with a few apps only.
+Open **Settings…** from the menu bar. **General** turns tiling on and off, restores windows and opens the log. **Layout** has the layout of each display and the gap. **Apps** lists the [exceptions](#apps). **Shortcuts** changes the keys. **Developer** shows where windows would go without moving them, and can start with a few apps only.
 
 Everything is saved in `~/.config/azulejos/settings.json`, created on first launch. Earlier previews kept their files in Application Support, in `Azulejos Swift Preview` or `Spacegaucho Swift Preview`. They are moved on the first launch of this one. The file holds:
 
@@ -35,12 +35,26 @@ Everything is saved in `~/.config/azulejos/settings.json`, created on first laun
 | `layout` | The default layout: `dwindle`, `columns` or `rows`. Displays without one of their own use it, also those you connect later |
 | `layouts` | The layout of each display you chose one for, by the UUID that macOS gives the display. Choose them in the window, the menu bar or Settings. It is kept while a display is disconnected |
 | `gap` | 0 to 48 points between tiles and around the edges, default 8 |
-| `newApps` | Whether apps you did not decide about are tiled. True by default |
-| `included`, `excluded` | Bundle identifiers of the apps you turned on or off |
+| `newApps` | Whether apps you did not decide about are tiled. True by default. If false, they are [ignored](#apps) |
+| `included`, `excluded` | Bundle identifiers of the apps you decided to manage or to ignore |
 | `floating` | Bundle identifiers of all apps that [float](#floats). If the key is missing, those are Calculator, Digital Color Meter and Stickies |
 | `shortcuts` | The shortcuts you changed, such as `"float": "control+option+k"`. Empty text turns one off |
 
 Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. To edit it, quit Azulejos first. If the file is invalid or unreadable, Azulejos leaves it unchanged and keeps tiling off, so excluded apps stay safe. It can still restore saved windows. Repair the file and reopen Azulejos. The Rust app's configuration is never read.
+
+### Apps
+
+Azulejos tiles every app except those in **Settings → Apps**. **Add App** adds one, running or not, and it floats until you choose something else. The button beside an app removes it, so it is tiled again. Calculator, Digital Color Meter and Stickies float by default. They have their own list, where you can tile them too.
+
+| Choice | What Azulejos does |
+| --- | --- |
+| **Tile** | Arranges its windows automatically |
+| **Float** | Keeps the size and place you give its windows. Shortcuts still work, except for resizing. See [floats](#floats) |
+| **Ignore** | Never touches its windows. Shortcuts can’t move, resize or float them either |
+
+While an ignored app is in front, the focus shortcuts lead back to a tile. The layout and gap shortcuts still change the tiles. An app that you set to **Ignore** while it is tiled gets its original frames back first.
+
+If `newApps` is `false`, it is the other way around: only apps set to **Tile** or **Float** are managed. The pane says so and offers **Tile All Other Apps**, which keeps the apps you set to **Ignore**. **Include none** in **Developer** also sets it to `false`.
 
 ### Back up the settings
 
@@ -152,7 +166,7 @@ Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so
 
 A float leaves the layout and stays where you put it, at any size. It belongs to the display its center is on. If that display is disconnected, the float moves to another one and returns later. macOS has no public way to keep another app's window above all others, so a float can be covered.
 
-Calculator, Digital Color Meter and Stickies float by default. For any other app, turn on **Float** beside it in the list or choose it in **Settings → Apps**. This changes its open windows once and applies to those it opens later. You can still tile or float a single one with ⌃⌥⌘F. Apps without a bundle identifier cannot be set to float.
+Calculator, Digital Color Meter and Stickies float by default. Set any other app to float in **Settings → Apps**. This changes its open windows once and applies to those it opens later. You can still tile or float a single one with ⌃⌥⌘F. Apps without a bundle identifier cannot be set to float.
 
 Drag a float to an edge of any display to snap it there. It uses the same edge and corner targets as a tile. It stays a float and the tiles do not change. Drag it away and it gets its previous size back unless you resized it meanwhile. An outline shows the result while you drag, and there is none where the float stays as you drop it.
 

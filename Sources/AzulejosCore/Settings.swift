@@ -36,13 +36,22 @@ public struct AppChoice: Equatable, Sendable {
     self.floating = Set(floating.map { $0.lowercased() })
     decided = [:]
     for id in included { self[id] = true }
-    // An app in both lists is left alone.
+    // An app in both lists is ignored.
     for id in excluded { self[id] = false }
   }
 
   public subscript(bundle: String) -> Bool {
     get { decided[bundle.lowercased()] ?? newApps }
     set { decided[bundle.lowercased()] = newValue }
+  }
+
+  /// Change the default. `states` is what apps have to be afterwards. A decision is added for one only
+  /// if nothing else gives it that state, so that the file has no choices the user never made.
+  public mutating func setDefault(_ newApps: Bool, keeping states: [String: Bool]) {
+    self.newApps = newApps
+    for (bundle, isIncluded) in states where self[bundle] != isIncluded {
+      decided[bundle.lowercased()] = isIncluded == newApps ? nil : isIncluded
+    }
   }
 
   public func floats(_ bundle: String) -> Bool { floating.contains(bundle.lowercased()) }
