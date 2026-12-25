@@ -197,6 +197,11 @@ struct Panel: View {
           ).buttonStyle(.borderedProminent)
         }.disabled(model.busy || model.blocked)
       } else {
+        if !model.savesSettings && !model.blocked {
+          Text(
+            "Tiling is off because settings.json could not be loaded. Repair the file and reopen Azulejos."
+          )
+        }
         AppList(model: model).disabled(model.busy || model.blocked)
         Text(
           "Windows of the apps that are turned on will be moved and resized. Their original frames are saved first and restored when you stop or quit."

@@ -31,7 +31,7 @@ The layouts and the gap are saved in `~/Library/Application Support/Azulejos Swi
 | `included`, `excluded` | Bundle identifiers of the apps you turned on or off |
 | `shortcuts` | The shortcuts you changed, such as `"float": "control+option+k"`. Empty text turns one off |
 
-Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. To edit it, quit the preview first. If the file is invalid, the preview logs an error, uses defaults and leaves the file unchanged. The Rust app's configuration is never read.
+Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. To edit it, quit the preview first. If the file is invalid or unreadable, the preview leaves it unchanged and disables tiling so excluded apps stay safe. Repair the file and reopen Azulejos. You can still restore saved windows. The Rust app's configuration is never read.
 
 Beside it, `places.json` remembers where windows belong, see [after a restart](#after-a-restart). It holds bundle identifiers, display and desktop UUIDs, sizes and positions, and no window titles or document paths. To forget all places, quit the preview and delete the file. If it is damaged or from a newer version, the preview logs an error, starts without it and leaves it unchanged.
 
@@ -155,7 +155,7 @@ The other tiles share the rest. If there are not enough of them, the rest stays 
 
 A window that is alone on its display fills it, unless you take it to an edge or a corner.
 
-Azulejos leaves new windows alone if their top edge is off every display. If the recovery file disappears while tiling, Azulejos uses its in-memory copy to rebuild the file and stops for restoration. A conflicting record blocks recovery.
+Azulejos leaves new windows alone if their top edge is off every display. If the recovery file disappears while tiling, Azulejos uses its in-memory copy to rebuild the file and stops for restoration. A conflicting record blocks recovery. If the screen is locked or the desktop is changing, originals stay saved. Unlock the Mac and let the desktop settle before retrying restoration.
 
 Minimized, hidden and fullscreen windows are not moved when you stop. Their original frames stay saved. Show them and click **Restore originals**. Some apps keep a window after you close it. Its frame stays saved too, so show it again, or quit the app and use **Clear exited apps**. Automatic tiling does not resume at launch.
 

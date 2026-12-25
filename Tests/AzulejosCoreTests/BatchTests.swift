@@ -461,8 +461,8 @@ func everyFailurePointOfABatchIsRecoverable(_ start: Start) throws {
   clean.restart()
   try clean.restore()
   let points = clean.point
-  // One load, two connections, four windows of five steps, one save.
-  #expect(points == 1 + 2 + 20 + 1)
+  // Check the record again immediately before retirement.
+  #expect(points == 1 + 2 + 20 + 2)
   for fault in Desk.Fault.allCases where fault != .revoke {
     for point in 1...points {
       for after in [false, true] {
@@ -483,7 +483,7 @@ func everyFailurePointOfABatchIsRecoverable(_ start: Start) throws {
           }
           #expect(desk.record.sessions.map(\.process) == unrestored.map(\.process), label)
         } else {
-          #expect([1, points].contains(point) || fault == .crash, label)
+          #expect([1, points - 1, points].contains(point) || fault == .crash, label)
         }
         try desk.expectRestartRecovers(label)
       }

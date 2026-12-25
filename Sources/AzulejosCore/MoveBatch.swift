@@ -70,7 +70,8 @@ public struct MoveBatch: Sendable {
         return MoveResult(move: move, frame: try write(move, backend))
       }
     } catch {
-      undo(started, saved, continuing: record, backends, journal)
+      let uncertain = (error as? any WindowWriteError)?.mayApplyLater == true ? started.last : nil
+      undo(started, saved, continuing: record, backends, journal, uncertain: uncertain)
       throw error
     }
   }
@@ -127,7 +128,7 @@ public struct MoveBatch: Sendable {
   /// answers keeps its own entries and does not stop the others.
   private func undo(
     _ started: [Move], _ saved: RecoveryRecord, continuing record: RecoveryRecord,
-    _ backends: [ProcessIdentity: any WindowBackend], _ journal: Journal
+    _ backends: [ProcessIdentity: any WindowBackend], _ journal: Journal, uncertain: Move?
   ) {
     var remaining = saved
     for move in moves {
@@ -136,11 +137,14 @@ public struct MoveBatch: Sendable {
           (try? Moves.putBack(move.window, backend, displays)) != nil
         else { continue }
       }
+      // A readback during rollback can precede the effect of a timed-out write.
+      // Keep the first original until a later restore or confirmed closure.
+      if move == uncertain { continue }
       // An older entry holds the first original, which is not where this batch found the window.
       guard !record[move.process].contains(where: { $0.id == move.window.id }) else { continue }
       remaining[move.process].removeAll { $0.id == move.window.id }
     }
     // If this fails, extra entries stay. They describe windows that are already back.
-    if remaining != saved { try? journal.save(remaining) }
+    if remaining != saved { try? journal.replace(saved, with: remaining) }
   }
 }
