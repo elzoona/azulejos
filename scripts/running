@@ -1,0 +1,16 @@
+# Replacing a running bundle leaves a process macOS can no longer identify, and Accessibility
+# requests involving it can fail with kAXErrorAPIDisabled.
+#
+# Stops the script if a program runs whose path starts with $1. awk reads its whole input. grep -q
+# would leave at the first match, and with pipefail the broken pipe of ps then hides that match.
+require_stopped() {
+  local running
+  running=$(ps -axo pid=,comm= | awk -v prefix="$1" '
+    { pid = $1; sub(/^ *[0-9]+ +/, "") }
+    index($0, prefix) == 1 { name = $0; sub(/.*\//, "", name); print "  " name " (pid " pid ")" }
+  ')
+  [[ -z "$running" ]] && return
+  echo "Quit these apps first. Restore any tiled windows before that." >&2
+  echo "$running" >&2
+  exit 1
+}

@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 scripts/test-signing
+scripts/test-running
 swift format lint --strict -r Sources Tests
 scripts/test
 git diff --check
