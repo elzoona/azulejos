@@ -16,8 +16,11 @@ extension Arrangement {
   mutating func reshape(_ display: UInt32, _ change: (inout Tiling) -> Bool) -> Bool {
     let home = self.home(on: display)
     var tiling = isTemporary(display) ? view(display) : tilings[home] ?? Tiling()
+    let main = tiling.main?.slot
     guard !tiling.tree.isEmpty, change(&tiling) else { return false }
+    noteChoice(in: &tiling, before: main)
     if isTemporary(display) { edited[home] = tiling } else { tilings[home] = tiling }
+    shareMain()
     return true
   }
 
@@ -29,7 +32,9 @@ extension Arrangement {
   ) -> Bool {
     guard let room = rooms[display] else { return false }
     var seen = view(display)
+    let main = seen.main?.slot
     guard change(&seen) else { return false }
+    noteChoice(in: &seen, before: main)
     let isDone = reshape(display, change)
     guard !seen.tree.vacancies.isEmpty else { return isDone }
     func frame(in tiling: Tiling) -> CGRect? {
@@ -40,6 +45,7 @@ extension Arrangement {
     let visible = Set(seen.tree.slots)
     unplaced.formUnion(tilings[home]?.tree.slots.filter { !visible.contains($0) } ?? [])
     tilings[home] = seen
+    shareMain()
     return true
   }
 
@@ -117,6 +123,7 @@ extension Arrangement {
     edited = removed(edited)
     homes[slot] = nil
     hosts[slot] = nil
+    shareMain()
   }
 
   /// Give a slot a tile on a connected display, beside a tile there or the one that had focus last.
@@ -132,6 +139,7 @@ extension Arrangement {
     homes[slot] = home
     var own = tilings[home] ?? Tiling()
     own.sync(own.tree.slots + [slot], beside: anchor, layout: layout, in: room, seen: seen.tree)
+    defer { shareMain() }
     tilings[home] = own
     guard isTemporary else { return }
     seen.sync(visible + [slot], beside: anchor, layout: layout, in: room)

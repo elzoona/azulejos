@@ -3,11 +3,30 @@ import CoreGraphics
 /// The large tile of the Main layout. It is kept beside the tree, because after an edit its place
 /// there no longer tells which one it is, and alone it no longer tells its share.
 public struct MainTile: Equatable, Sendable {
-  static let share = 0.75
+  public static let share = 0.75
   public internal(set) var slot: Int
   /// Its part of the split it shares with the stack, as of the last time tiles came or went. The
   /// tree has the current one while both are there.
   public internal(set) var share: Double
+  /// What the list of main apps gave it, and the share to return to when that ends. See `MainRule`.
+  var rule: MainRule?
+  var usual: Double?
+  /// The listed apps when the user chose this window. None of their windows takes its place when it
+  /// returns to one in the stack.
+  var over: Set<String> = []
+
+  init(slot: Int, share: Double = MainTile.share) {
+    self.slot = slot
+    self.share = share
+  }
+
+  /// Another tile in the same place.
+  func with(_ slot: Int) -> MainTile {
+    var tile = self
+    if slot != self.slot { tile.over = [] }
+    tile.slot = slot
+    return tile
+  }
 }
 
 /// How tiles come and go in the Main layout. New ones never take space from the main tile or replace
@@ -23,7 +42,7 @@ extension LayoutTree {
     var tile = main
     if let known = tile, !root.contains(known.slot) { tile = nil }
     if tile == nil, let first = existing.first {
-      tile = MainTile(slot: first, share: main?.share ?? MainTile.share)
+      tile = main?.with(first) ?? MainTile(slot: first)
     }
 
     // Those that left.
@@ -31,7 +50,7 @@ extension LayoutTree {
     if var known = tile {
       known.share = mainShare(of: known.slot, in: room) ?? known.share
       let next = kept.contains(known.slot) ? known.slot : succeed(known.slot, kept, along: axis)
-      tile = next.map { MainTile(slot: $0, share: known.share) }
+      tile = next.map(known.with)
     }
     root = root.retaining(
       kept.isDisjoint(with: existing) ? kept : kept.union(vacancies),
@@ -57,7 +76,7 @@ extension LayoutTree {
       } else {
         root = Split(axis: axis, isAutomatic: false, slots: [slot])
       }
-      if tile == nil { tile = MainTile(slot: slot, share: main?.share ?? MainTile.share) }
+      if tile == nil { tile = main?.with(slot) ?? MainTile(slot: slot) }
       anchor = slot
     }
     main = tile
@@ -70,6 +89,11 @@ extension LayoutTree {
       let total = split.weights.reduce(0, +)
       return Double(split.weights[split.index]) / Double(total)
     }
+  }
+
+  mutating func share(_ share: Double, toMain slot: Int, in room: Room) {
+    guard let split = root.mainSplit(of: slot, along: room.canvas.longerAxis) else { return }
+    root.share(share, to: split.index, at: split.path[...])
   }
 
   /// Give every split the weights it had, if only its insides changed. `self` was made from `tree`,
@@ -199,7 +223,7 @@ extension Arrangement {
 }
 
 extension MainTile: Codable {
-  private enum CodingKeys: CodingKey { case slot, share }
+  private enum CodingKeys: CodingKey { case slot, share, rule, usual, over }
 
   public init(from decoder: any Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -209,5 +233,21 @@ extension MainTile: Codable {
       throw DecodingError.dataCorruptedError(
         forKey: .share, in: values, debugDescription: "Share out of range")
     }
+    rule = try values.decodeIfPresent(MainRule.self, forKey: .rule)
+    usual = try values.decodeIfPresent(Double.self, forKey: .usual)
+    if let usual, usual <= 0 || usual >= 1 {
+      throw DecodingError.dataCorruptedError(
+        forKey: .usual, in: values, debugDescription: "Share out of range")
+    }
+    over = Set(try values.decodeIfPresent([String].self, forKey: .over) ?? [])
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var values = encoder.container(keyedBy: CodingKeys.self)
+    try values.encode(slot, forKey: .slot)
+    try values.encode(share, forKey: .share)
+    try values.encodeIfPresent(rule, forKey: .rule)
+    try values.encodeIfPresent(usual, forKey: .usual)
+    if !over.isEmpty { try values.encode(over.sorted(), forKey: .over) }
   }
 }

@@ -368,3 +368,35 @@ func aCommandDuringARivalSessionCannotActOnLaterFocus(_ issue: Bool) async throw
   manager.perform(.stop)
   await waitWhile { manager.busy }
 }
+
+/// The settings show the change at once, so the session has to have it too when it goes on.
+@MainActor @Test(hostTestLimit, arguments: [true, false])
+func aMainAppChangedDuringARivalSessionCounts(_ isThere: Bool) async throws {
+  let launch = try Launch()
+  let manager = launch.manager
+  manager.layout = .main
+  manager.gap = 0
+  manager.begin()
+  await launch.settle()
+  _ = await launch.time.idle()
+  func share() -> CGFloat? {
+    let widths = manager.plan.map(\.target.width).sorted()
+    return widths.count == 2 ? widths[1] / (widths[0] + widths[1]) : nil
+  }
+  #expect(share() == 0.75)
+  // It starts before the change, or before the session could use that.
+  if isThere {
+    launch.rival = "Amethyst"
+    await launch.wait()
+  }
+  manager.setMainPercent(80, for: "test.safari")
+  launch.rival = "Amethyst"
+  for _ in 0..<3 { await launch.wait() }
+  #expect(share() == 0.75)
+  launch.rival = nil
+  await launch.wait()
+  _ = await launch.time.idle()
+  #expect(share() == 0.8)
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+}

@@ -108,6 +108,9 @@ These milestones record earlier versions. T1 replaced the single-app workflow, T
 - [x] T13 — Add the Main layout: one large tile with 3/4 of the display, and a stack beside it, or below it on a portrait display. New windows join the stack, also those of the same app. Add **Make Main**. Requested on 2026-12-25.
   - Evidence: [Main layout](architecture.md#main-layout) and `MainLayoutTests.swift`, among others `cyclingToMainMakesTheFocusedWindowMain`, `anotherWindowOfTheSameAppJoinsTheStack`, `aShareChangedByHandStaysWhileWindowsComeAndGo`, `mainGivesWayOnlyForAWindowThatCannotBeSmaller`, `mainReturnsAfterItWasMinimized`, `aTabOfTheMainWindowIsMain` and `mainAndItsShareReturnAfterARestart`. `longRandomSessionsWithMainKeepEveryInvariant` has seeds of its own for the layout and the command. Older seeds draw from `Choices.recorded`, so they repeat the sessions they were recorded for. On 2026-12-25 the logs of 172 such sessions, with 873, 1421 and those of B17, were the same as before the layout.
   - Not tried with real windows. This is part of P2.
+- [x] T14 — Let the user list apps whose first window becomes the main one, each with its share. Depends on T13. Requested on 2026-12-25.
+  - Evidence: [Main apps](architecture.md#main-apps) and `MainAppsTests.swift`, among others `theFirstWindowOfAListedAppBecomesMain`, `theFirstListedAppKeepsThePlace`, `makeMainGoesBeforeTheList`, `aShareChangedByHandLastsWhileThatAppIsMain`, `afterALoginTheMainAppCanStartLast`, `aMainAppChangedDuringARivalSessionCounts` and `aBadMainAppCostsOnlyItself`. The random sessions passed once with four apps on the list.
+  - Not tried with real windows. This is part of P2.
 - [ ] T4 — Repeat P2 with two disposable processes and two displays. Verify manual changes settle without oscillation, inactive apps do not steal focus and disconnect/reconnect preserves placement. Record results in the compatibility matrix.
 
 ## 4 · Workspaces

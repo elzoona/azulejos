@@ -102,6 +102,21 @@ Frames are whole points and neighbors share exact seams. The sum of tiles and ga
 
 The stack is what shares a split with the main tile: the innermost one along the longer side of the display, or after a turn the innermost of all. `places.json` has the tile as `"main":{"slot":7,"share":0.75}` in `tiles`. A share outside 0 to 1 or a slot that is not in the tree makes the file invalid. See `MainLayoutTests.swift`, where `newWindowsNeverTouchMain` edits 100 random trees.
 
+#### Main apps
+
+[MainApps](../Sources/AzulejosCore/MainApps.swift) puts windows of listed apps in the main place. `LayoutSettings.mainApps` has the list. The command `mainApp` changes it, so a change takes the same way as a layout or a gap, also when a pass is discarded. While another window manager runs, the queue keeps every command for which `Command.isSetting` holds and drops the rest.
+
+| Rule | How |
+| --- | --- |
+| Only a window that opens can take the place | `Arrangement.update` knows which slots had no home before. Moves between displays or Spaces, floats that return and windows that are shown again do not count |
+| Only the first tile of an app on a desktop | Any other tile of that app there rules it out, also a minimized one. Floats do not count |
+| Not if the main window is of a listed app | Unless that one is a place that waits for its app. A saved order survives a login where the apps start in turn |
+| Several at once | The one with focus, then one that is visible, then the first in the tree |
+| What the user chose goes first | `MainTile.over` has the apps that were listed when the user chose the main window. A window of these that returns to its place in the stack stays there. One added later is not in it |
+| The share | `MainTile.rule` is the app and percent that were applied, and `usual` the share before that. Only a difference changes the tree. So a share changed by hand stays while the rule does, and `usual` returns when another app is main |
+
+A window that fills in for a minimized main one keeps the share of that. `places.json` has these three in `main` if they are set. Earlier versions ignore them, and drop `mainApps` from `settings.json` when they save it. See `MainAppsTests.swift`.
+
 Earlier versions refuse `settings.json` and `places.json` with the layout `main`. The first keeps tiling off there, and the second costs the remembered places. The recovery record is the same.
 
 ### Spaces
