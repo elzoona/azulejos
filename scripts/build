@@ -8,10 +8,7 @@ source scripts/signing
 source scripts/running
 
 require_stopped "$out/"
-previous=""
-if codesign -dv "$out/Azulejos.app" 2>&1 | grep -q '^Authority='; then
-  previous=signed
-fi
+previous=$(previous_signature "$out/Azulejos.app")
 # The last two are from earlier previews.
 for folder in azulejos azulejos-preview spacegaucho-preview; do
   pin_file="$HOME/.config/$folder/signing-identity"

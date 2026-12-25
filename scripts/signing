@@ -1,3 +1,11 @@
+# Says "signed" if the bundle $1 has a signature made with a certificate, and nothing otherwise.
+# codesign lists the certificates only from the second -v on.
+previous_signature() {
+  local details
+  details=$(codesign -dvv "$1" 2>&1) || return 0
+  if [[ $'\n'"$details" == *$'\n'Authority=* ]]; then echo signed; fi
+}
+
 # Read security find-identity -v -p codesigning output on stdin.
 choose_identity() {
   local requested="$1" previous="$2" hashes
