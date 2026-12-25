@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" viewBox="0 0 149 149">
+<g fill="#133b93">
+<rect width="149" height="149"/>
+<g transform="translate(74.5 74.5)" fill="#faf6e8">
+<g id="q">
+<path d="M0 -6 Q-48 -45 0 -69 Q48 -45 0 -6 M0 -19 Q22 -45 0 -58 Q-22 -45 0 -19" fill-rule="evenodd"/>
+<path d="M0 -28 Q-10 -42 0 -51 Q10 -42 0 -28M12 -12 Q41 -17 29 -43 Q56 -28 12 -12M12 -12 Q17 -41 43 -29 Q28 -56 12 -12"/>
+<circle cx="40" cy="-40" r="5"/>
+<path d="M74 -74 L28 -74 Q62 -63 48 -48 Q63 -62 74 -28Z"/>
+<circle cx="61" cy="-61" r="6" fill="#133b93"/>
+</g>
+<use href="#q" transform="rotate(90)"/>
+<use href="#q" transform="rotate(180)"/>
+<use href="#q" transform="rotate(270)"/>
+<circle r="7"/>
+</g>
+</g>
+</svg>
