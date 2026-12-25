@@ -1207,6 +1207,7 @@ extension TileLayout {
     case .dwindle: "Dwindle"
     case .columns: "Columns"
     case .rows: "Rows"
+    case .main: "Main"
     }
   }
 }

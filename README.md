@@ -32,7 +32,7 @@ Everything is saved in `~/.config/azulejos/settings.json`, created on first laun
 | Key | Value |
 | --- | --- |
 | `version` | 1 |
-| `layout` | The default layout: `dwindle`, `columns` or `rows`. Displays without one of their own use it, also those you connect later |
+| `layout` | The default layout: `dwindle`, `columns`, `rows` or [`main`](#main). Displays without one of their own use it, also those you connect later |
 | `layouts` | The layout of each display you chose one for, by the UUID that macOS gives the display. Choose them in the window, the menu bar or Settings. It is kept while a display is disconnected |
 | `gap` | 0 to 48 points between tiles and around the edges, default 8 |
 | `newApps` | Whether apps you did not decide about are tiled. True by default. If false, they are [ignored](#apps) |
@@ -40,7 +40,17 @@ Everything is saved in `~/.config/azulejos/settings.json`, created on first laun
 | `floating` | Bundle identifiers of all apps that [float](#floats). If the key is missing, those are Calculator, Digital Color Meter and Stickies |
 | `shortcuts` | The shortcuts you changed, such as `"float": "control+option+k"`. Empty text turns one off |
 
-Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. To edit it, quit Azulejos first. If the file is invalid or unreadable, Azulejos leaves it unchanged and keeps tiling off, so excluded apps stay safe. It can still restore saved windows. Repair the file and reopen Azulejos. The Rust app's configuration is never read.
+Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. To edit it, quit Azulejos first. Versions before the Main layout do not know `main` and treat a file that has it as invalid. Before you go back to one, choose another layout for every display and as the default. If the file is invalid or unreadable, Azulejos leaves it unchanged and keeps tiling off, so excluded apps stay safe. It can still restore saved windows. Repair the file and reopen Azulejos. The Rust app's configuration is never read.
+
+### Main
+
+The **Main** layout gives one window three quarters of the display and stacks the others in the rest. On a portrait display the main window is on top and the others are in a row below. For example, a browser keeps its width while terminals come and go beside it.
+
+- When you choose Main, the window with focus becomes the main one. It stays that when you focus another.
+- New windows always join the stack, also another window of the same app.
+- To change which window is main, focus one and press ⌃⌥⌘↩, or choose **Make Main** in the menu under **Window Commands → Move Window**. The two change places.
+- Resize the main window with the pointer or with ⌃⌥= and ⌃⌥-. It keeps that share, also when it was alone for a while. Only a window that cannot be narrow enough for the stack takes more, for as long as it is there.
+- When you close the main window, the first of the stack gets its place. While it is minimized, that one fills in.
 
 ### Apps
 
@@ -149,13 +159,14 @@ Shortcuts work only during automatic tiling. Change, clear or reset each one in 
 | ⌃⌥= / ⌃⌥- | Make the tile 50 points larger or smaller |
 | ⌃⌥⌫ | Balance the split |
 | ⌃⌥↩ | Fullscreen Layout on and off. Every tile of the display covers it |
+| ⌃⌥⌘↩ | Make the window the [main](#main) one of its display |
 | ⌃⌥⌘T | Turn the outermost split of the display |
 | ⌃⌥⌘F | Float the window, which takes it out of the layout, or put it back |
-| ⌃⌥⌘Space | Switch the display with focus between dwindle, columns and rows. This arranges its windows again, on all its Spaces |
+| ⌃⌥⌘Space | Switch the display with focus between dwindle, columns, rows and main. This arranges its windows again, on all its Spaces |
 | ⌃⌥⌘= / ⌃⌥⌘- | Widen or narrow the gap by 2 points, from 0 to 48 |
 | ⌃⌥⌘⎋ | Stop and restore original frames |
 
-Dwindle, columns and rows can also have a shortcut each, and so can focusing the previous or next window. They have none by default.
+Dwindle, columns, rows and main can also have a shortcut each, and so can focusing the previous or next window. They have none by default.
 
 Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so press ⌃⌥⇧0. A shortcut that you need for typing on the current layout, such as ⌥L for @, is not taken. The Shortcuts pane says why a shortcut does not work. The others keep working. You can still pause from the menu bar or stop from the window.
 

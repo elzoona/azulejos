@@ -36,7 +36,7 @@ After the drag       After opening 2      After opening 3
 +-------+-------+    +-------+-------+    +-------+-------+
 ```
 
-- `@Test(arguments:)` runs the function once per layout. `TileLayout` conforms to `CaseIterable`, so Swift supplies `allCases` for Dwindle, Columns and Rows.
+- `@Test(arguments:)` runs the function once per layout. `TileLayout` conforms to `CaseIterable`, so Swift supplies `allCases` for Dwindle, Columns, Rows and Main.
 - `let` fixes the reference to [World](../Tests/AzulejosCoreTests/World.swift). It's a class, so methods can still change the simulated desktop.
 - `throws` lets the test pass an error to the test runner. `try` marks each call that can throw. `#expect` checks a result.
 

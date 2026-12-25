@@ -19,7 +19,8 @@ private func press(_ text: String, _ keyboard: Keyboard) -> Press? {
   let expected: [Command: String] = [
     .move(.left): "⌃⌥←", .focus(.left): "⌃⌥⌘H", .focus(.down): "⌃⌥⌘J",
     .focus(.up): "⌃⌥⌘K", .focus(.right): "⌃⌥⌘L", .sendPrevious: "⌃⌥⌘←", .sendNext: "⌃⌥⌘→",
-    .fullscreen: "⌃⌥↩", .larger: "⌃⌥=", .smaller: "⌃⌥-", .balance: "⌃⌥⌫", .stop: "⌃⌥⌘⎋",
+    .fullscreen: "⌃⌥↩", .larger: "⌃⌥=", .smaller: "⌃⌥-", .balance: "⌃⌥⌫", .makeMain: "⌃⌥⌘↩",
+    .stop: "⌃⌥⌘⎋",
   ]
   for (command, symbols) in expected {
     #expect(ShortcutSettings.defaults[command]?.symbols == symbols)

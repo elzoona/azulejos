@@ -188,7 +188,7 @@ public struct Arrangement: Sendable {
       let visible = tiling.tree.slots.filter { !aside.contains($0) && present.contains($0) }
       tiling.sync(
         members, beside: recency.first(where: visible.contains) ?? visible.last,
-        layout: layout(on: id.display), in: room, seen: seen[id])
+        layout: layout(on: id.display), in: room, seen: seen[id], lead: focused)
       tilings[id] = members.isEmpty ? nil : tiling
     }
     if let focused, present.contains(focused) { focus(on: focused) }
@@ -242,7 +242,11 @@ public struct Arrangement: Sendable {
         guard let room = rooms[id.display] else { continue }
         // This leaves Fullscreen Layout, where the choice could not be seen.
         var tiling = Tiling()
-        tiling.sync(old.tree.slots, beside: nil, layout: layout(on: display), in: room)
+        // The Main layout is chosen for the window with focus.
+        let shown = old.tree.slots.filter { !aside.contains($0) }
+        tiling.sync(
+          old.tree.slots, beside: nil, layout: layout(on: display), in: room,
+          lead: recency.first(where: shown.contains) ?? shown.first)
         tiling.minimums = old.minimums
         all[id] = tiling
       }

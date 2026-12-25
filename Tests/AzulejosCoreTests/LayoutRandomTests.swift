@@ -138,7 +138,7 @@ func longRandomEditsKeepEveryInvariant(seed: UInt64) throws {
   do {
     for _ in 0..<100 {
       let slots = tiling.tree.slots
-      let layout = dice.pick([TileLayout.dwindle, .dwindle, .columns, .rows])
+      let layout = dice.pick([TileLayout.dwindle, .dwindle, .columns, .rows, .main])
       let slot = slots.isEmpty ? 0 : dice.pick(slots)
       let other = slots.isEmpty ? 0 : dice.pick(slots)
       let direction = dice.pick(Direction.allCases)

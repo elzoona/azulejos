@@ -60,6 +60,8 @@ The top edge gives the upper half, like every other edge gives its half. The mid
 
 Each display has its own layout, decided on 2026-12-23. Its Spaces share it, so there is one choice per display and nothing to set up for a new Space. A display without a choice follows the default. The layout shortcut targets the display with focus. The gap applies to every display.
 
+**Main**, decided on 2026-12-25, keeps one window large, such as a browser beside a few terminals. The main window has 3/4 rather than half, because that was the wish. Its place belongs to the user: focus, new windows and other windows of the same app never change it. It is a rule for the split tree like the other layouts, not a second way to compute frames, so edits and recovery stay the same. Copying the layouts of AwesomeWM was considered and dropped. **Make Main** uses ⌃⌥⌘↩, which Rectangle leaves free and which is close to the ⌃⌥↩ for Fullscreen Layout.
+
 ## Workspaces
 
 Each display has one fixed workspace. A window never changes display on its own. It moves only when the user moves it, or while its display is disconnected, and then it returns. Opening or closing a window rearranges only the display it is on.

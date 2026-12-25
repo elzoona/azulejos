@@ -160,7 +160,7 @@ struct MenuContent: Equatable {
     ("Focus", Direction.allCases.map { .focus($0) } + [.focusNext, .focusPrevious]),
     (
       "Move Window",
-      Direction.allCases.map { .move($0) } + [.sendPrevious, .sendNext, .float]
+      Direction.allCases.map { .move($0) } + [.sendPrevious, .sendNext, .makeMain, .float]
     ),
     ("Size", [.larger, .smaller, .balance, .turn, .fullscreen]),
   ]

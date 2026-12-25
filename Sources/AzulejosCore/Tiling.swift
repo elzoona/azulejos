@@ -4,6 +4,8 @@ import CoreGraphics
 /// refused. The tree stays as the user requested it, so turning these off returns to it.
 public struct Tiling: Equatable, Sendable {
   public private(set) var tree: LayoutTree
+  /// The large tile, only in the Main layout.
+  public private(set) var main: MainTile?
   /// Every tile covers the whole area.
   public var isFullscreen = false
   /// The smallest size each window has accepted so far. Clear it when the displays change: a size
@@ -19,7 +21,10 @@ public struct Tiling: Equatable, Sendable {
     var shown: LayoutTree
   }
 
-  public init(_ tree: LayoutTree = LayoutTree()) { self.tree = tree }
+  public init(_ tree: LayoutTree = LayoutTree(), main: MainTile? = nil) {
+    self.tree = tree
+    self.main = main
+  }
 
   /// The tree on screen when Fullscreen Layout is off. It differs from the requested one while
   /// minimum sizes do not fit that.
@@ -47,15 +52,20 @@ public struct Tiling: Equatable, Sendable {
   /// See `LayoutTree.sync`. New tiles keep Fullscreen Layout on. It ends when no tile is left.
   ///
   /// `seen` is the tree the user looks at, if it is not this one, because tiles are set aside or
-  /// belong to another display.
+  /// belong to another display. `lead` becomes the main tile if there is none yet.
   @discardableResult
   public mutating func sync(
     _ slots: [Int], beside focused: Int?, layout: TileLayout, in room: Room,
-    seen: LayoutTree? = nil
+    seen: LayoutTree? = nil, lead: Int? = nil
   ) -> Bool {
-    guard
-      tree.sync(slots, beside: focused, layout: layout, in: room, shown: seen ?? shown(in: room))
-    else { return false }
+    let changed =
+      if layout == .main {
+        tree.syncMain(slots, main: &main, lead: lead, beside: focused, in: room)
+      } else {
+        tree.sync(slots, beside: focused, layout: layout, in: room, shown: seen ?? shown(in: room))
+      }
+    guard changed else { return false }
+    if layout != .main { main = nil }
     let kept = Set(slots)
     minimums = minimums.filter { kept.contains($0.key) }
     if tree.isEmpty { isFullscreen = false }
@@ -108,7 +118,7 @@ public struct Tiling: Equatable, Sendable {
     if case .tile(let neighbor, _) = Navigation(displays: [], tiles: tiles)
       .destination(from: slot, toward: direction)
     {
-      tree.swap(slot, neighbor)
+      swap(slot, neighbor)
       return .swapped(with: neighbor)
     }
     guard direction.axis != shown.axis else { return .edge }
@@ -127,7 +137,16 @@ public struct Tiling: Equatable, Sendable {
 
   @discardableResult
   public mutating func swap(_ first: Int, _ second: Int) -> Bool {
-    !isFullscreen && tree.swap(first, second)
+    guard !isFullscreen, tree.swap(first, second) else { return false }
+    // Main is a place, unless the other one is empty.
+    if min(first, second) >= 0 {
+      if main?.slot == first {
+        main?.slot = second
+      } else if main?.slot == second {
+        main?.slot = first
+      }
+    }
+    return true
   }
 
   @discardableResult
@@ -149,10 +168,21 @@ public struct Tiling: Equatable, Sendable {
     return true
   }
 
+  /// Swap a tile with the main one, which this makes it. The sizes belong to the places.
+  @discardableResult
+  public mutating func makeMain(_ slot: Int) -> Bool {
+    guard !isFullscreen, let old = main?.slot ?? tree.slots.first, tree.swap(slot, old) else {
+      return false
+    }
+    main = MainTile(slot: slot, share: main?.share ?? MainTile.share)
+    return true
+  }
+
   /// Give a slot's place to another one, whose window may accept other sizes.
   @discardableResult
   public mutating func replace(_ slot: Int, with new: Int) -> Bool {
     guard tree.replace(slot, with: new) else { return false }
+    if main?.slot == slot { main?.slot = new }
     minimums[slot] = nil
     return true
   }
@@ -188,7 +218,15 @@ public struct Tiling: Equatable, Sendable {
   }
 
   /// Take over the sizes of a view without the tiles that are set aside.
-  mutating func weigh(like view: Tiling, in room: Room) { tree.weigh(like: view.tree, in: room) }
+  mutating func weigh(like view: Tiling, in room: Room) {
+    // If the main window is set aside, the view has another one in its place.
+    guard let own = main?.slot, let other = view.main?.slot, own != other,
+      tree.slots.contains(other)
+    else { return tree.weigh(like: view.tree, in: room) }
+    tree.trade(own, other)
+    tree.weigh(like: view.tree, in: room)
+    tree.trade(own, other)
+  }
 
   /// Sizes are changed on the tree the user sees. While that has a temporary stack the change is
   /// kept beside the tree, or the stack would become permanent (#197).
@@ -197,8 +235,10 @@ public struct Tiling: Equatable, Sendable {
   ) -> Bool {
     guard !isFullscreen else { return false }
     var shown = shown(in: room)
+    let before = shown
     guard change(&shown, minimums) else { return false }
     if shown.hasSameShape(as: tree) {
+      if let main { shown.keepShare(of: main.slot, from: tree, before: before, in: room) }
       tree = shown
     } else {
       adjusted = Adjusted(requested: tree, minimums: minimums, room: room, shown: shown)
@@ -210,19 +250,25 @@ public struct Tiling: Equatable, Sendable {
 /// Minimum sizes belong to running windows and are learned again.
 extension Tiling: Codable {
   private enum CodingKeys: String, CodingKey {
-    case tree
+    case tree, main
     case isFullscreen = "fullscreen"
   }
 
   public init(from decoder: any Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     tree = try values.decode(LayoutTree.self, forKey: .tree)
+    main = try values.decodeIfPresent(MainTile.self, forKey: .main)
+    if let main, main.slot < 0 || !tree.slots.contains(main.slot) {
+      throw DecodingError.dataCorruptedError(
+        forKey: .main, in: values, debugDescription: "The main tile is not in the tree")
+    }
     isFullscreen = try values.decodeIfPresent(Bool.self, forKey: .isFullscreen) ?? false
   }
 
   public func encode(to encoder: any Encoder) throws {
     var values = encoder.container(keyedBy: CodingKeys.self)
     try values.encode(tree, forKey: .tree)
+    try values.encodeIfPresent(main, forKey: .main)
     if isFullscreen { try values.encode(true, forKey: .isFullscreen) }
   }
 }
