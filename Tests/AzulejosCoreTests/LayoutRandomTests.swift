@@ -99,7 +99,8 @@ private func inspect(_ tree: LayoutTree, in room: Room, holding expected: Set<In
   try demand(try JSONDecoder().decode(LayoutTree.self, from: saved) == tree, "lost in saving")
 }
 
-@Test(arguments: 0..<100 as Range<UInt64>)
+/// The first 100 seeds are older than the Main layout and repeat what they were recorded for.
+@Test(arguments: 0..<200 as Range<UInt64>)
 func longRandomEditsKeepEveryInvariant(seed: UInt64) throws {
   var dice = Dice(state: seed)
   let rooms = try rooms()
@@ -108,6 +109,7 @@ func longRandomEditsKeepEveryInvariant(seed: UInt64) throws {
   var expected: Set<Int> = []
   var next = 1
   var log: [String] = []
+  let layouts: [TileLayout] = [.dwindle, .dwindle, .columns, .rows] + (seed < 100 ? [] : [.main])
 
   func inspectAll() throws {
     try inspect(tiling.tree, in: room, holding: expected)
@@ -138,7 +140,7 @@ func longRandomEditsKeepEveryInvariant(seed: UInt64) throws {
   do {
     for _ in 0..<100 {
       let slots = tiling.tree.slots
-      let layout = dice.pick([TileLayout.dwindle, .dwindle, .columns, .rows, .main])
+      let layout = dice.pick(layouts)
       let slot = slots.isEmpty ? 0 : dice.pick(slots)
       let other = slots.isEmpty ? 0 : dice.pick(slots)
       let direction = dice.pick(Direction.allCases)

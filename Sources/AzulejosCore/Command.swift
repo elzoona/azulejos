@@ -103,6 +103,8 @@ public struct LayoutSettings: Equatable, Sendable {
   /// Those that the user chose, by the key of the display. All its Spaces share it.
   public var layouts: [String: TileLayout]
   public var gap: CGFloat
+  /// The order of `nextLayout`. Tests that repeat recorded sessions leave out later layouts.
+  var cycle = TileLayout.allCases
 
   public init(
     layout: TileLayout = .dwindle, layouts: [String: TileLayout] = [:], gap: CGFloat = 8
@@ -119,9 +121,8 @@ public struct LayoutSettings: Equatable, Sendable {
     switch command {
     case .layout(let new): return .displayLayout(display.key, new)
     case .nextLayout:
-      let all = TileLayout.allCases
-      let next = ((all.firstIndex(of: layout(of: display)) ?? 0) + 1) % all.count
-      return .displayLayout(display.key, all[next])
+      let next = ((cycle.firstIndex(of: layout(of: display)) ?? 0) + 1) % cycle.count
+      return .displayLayout(display.key, cycle[next])
     default: return command
     }
   }
