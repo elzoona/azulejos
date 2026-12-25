@@ -830,7 +830,19 @@ final class Manager: ObservableObject {
         if unrestored.isEmpty { activity.record("Original frames restored") }
         message = Self.outcome(unrestored.flatMap(\.errors), reason: reason)
       } catch {
-        if case MoveError.stale = error { blocked = true }
+        if case MoveError.stale = error {
+          blocked = true
+          // Keep the in-memory originals. Repair only an absent journal, never
+          // overwrite a replacement supplied by another writer.
+          do {
+            if try journal.load().isEmpty {
+              try journal.replace(RecoveryRecord(), with: record)
+            }
+          } catch { activity.failure("Rebuild missing recovery record", error) }
+          activity.failure("Restore", error)
+          message = Self.incomplete
+          return
+        }
         activity.failure("Restore", error)
         message = Self.incomplete
       }

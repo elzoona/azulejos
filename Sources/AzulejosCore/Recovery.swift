@@ -35,12 +35,19 @@ public struct RecoveryRecord: Equatable, Sendable {
     }
   }
 
+  func waiting(for process: ProcessIdentity, window: WindowSample) -> Bool {
+    self[process].first { $0.id == window.id }?.stillWaiting(at: window.frame) == true
+  }
+
   public var isValid: Bool {
     Set(sessions.map(\.process)).count == sessions.count
       && sessions.allSatisfy { session in
         session.process.pid > 0 && !session.originals.isEmpty
           && Set(session.originals.map(\.id)).count == session.originals.count
-          && session.originals.allSatisfy { $0.id != 0 && $0.frame.isUsable }
+          && session.originals.allSatisfy {
+            $0.id != 0 && $0.frame.isUsable && $0.pendingTarget?.isUsable != false
+              && $0.pendingSource?.isUsable != false
+          }
       }
   }
 }
@@ -89,7 +96,7 @@ public enum MoveError: Error, Equatable, CustomStringConvertible {
     switch self {
     case .awaitingWrite:
       return
-        "A timed-out move may still arrive. If the window stays in place, move it slightly and retry restoration"
+        "A move may still arrive. The original is saved. Retry after the window settles or close the window"
     case .pending: return "Windows of an earlier session have not been restored yet"
     case .stale:
       return "A window or the recovery file changed between reading and writing. Nothing was moved"
@@ -147,6 +154,8 @@ public protocol WindowWriteError: Error {
 }
 
 public protocol WindowBackend {
+  /// Only synchronous backends can opt out of durable write intent.
+  var canQueueWrites: Bool { get }
   /// Read again just before a write. A window with an exclusion must not be moved.
   func exclusion(_ id: UInt32) throws -> Exclusion?
   func frame(_ id: UInt32) throws -> CGRect
@@ -158,6 +167,7 @@ public protocol WindowBackend {
 }
 
 extension WindowBackend {
+  public var canQueueWrites: Bool { true }
   public var steps: [String] { [] }
 }
 
@@ -272,7 +282,11 @@ public enum Moves {
         unrestored.append(Unrestored(process: session.process, errors: errors))
       }
     }
-    if remaining != record { try journal.replace(record, with: remaining) }
+    if remaining != record {
+      try journal.replace(record, with: remaining)
+    } else if try journal.load() != record {
+      throw MoveError.stale
+    }
     return unrestored
   }
 
@@ -281,8 +295,10 @@ public enum Moves {
     _ window: WindowSample, _ backend: any WindowBackend, _ displays: [Display]
   ) throws {
     if let reason = try backend.exclusion(window.id) { throw MoveError.excluded(reason) }
-    guard try backend.frame(window.id) != window.frame else {
-      if window.awaitingWrite == true { throw MoveError.awaitingWrite }
+    let current = try backend.frame(window.id)
+    let uncertain = window.stillWaiting(at: current)
+    guard current != window.frame else {
+      if uncertain { throw MoveError.awaitingWrite }
       return
     }
     // Reading the frame takes time, and nothing may come between this check and the write.
@@ -290,6 +306,9 @@ public enum Moves {
     let area = displays.area(holding: window.frame)
     try backend.move(window.id, to: window.frame, within: area)
     let frame = try backend.frame(window.id)
+    // Put an earlier tile back even if the queued write never arrives.
+    // Keep recovery until we see evidence that the outstanding move landed.
+    if uncertain { throw MoveError.awaitingWrite }
     guard isBack(frame, window.frame) else {
       throw MoveError.misplaced(wanted: window.frame, got: frame, area: area, steps: backend.steps)
     }

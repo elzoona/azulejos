@@ -346,3 +346,25 @@ func tilingComesBackAfterAccessIsLostWhileTheMacIsLocked() async throws {
   manager.perform(.stop)
   await waitWhile { manager.busy }
 }
+
+@MainActor @Test(hostTestLimit, arguments: [true, false])
+func aCommandDuringARivalSessionCannotActOnLaterFocus(_ issue: Bool) async throws {
+  let launch = try Launch()
+  launch.world.apps[safari]?.focused = 1
+  let manager = launch.manager
+  manager.begin()
+  await launch.settle()
+  _ = await launch.time.idle()
+  launch.rival = "Amethyst"
+  if issue { manager.perform(.float) }
+  await launch.wait()
+  launch.world.apps[safari]?.focused = 2
+  for _ in 0..<20 { await launch.wait() }
+  launch.rival = nil
+  await launch.wait()
+  _ = await launch.time.idle()
+  #expect(manager.plan.contains { $0.window.id == 2 })
+  #expect(manager.session.arrangement.floats.isEmpty)
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+}

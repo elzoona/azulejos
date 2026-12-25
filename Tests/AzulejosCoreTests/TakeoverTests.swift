@@ -254,3 +254,31 @@ func aTabThatChangedWhileNothingWasTiledGetsTheOriginal(_ closed: Bool) throws {
   world.check()
   #expect(world.original(13, of: one) == at(20) && world.original(21, of: two) == at(300))
 }
+
+@Test func aSameSizeWindowDoesNotInheritAClosedWindowsOriginal() throws {
+  let w = try world()
+  let tile = try #require(w.frame(12))
+  let fresh = tile.offsetBy(dx: 65, dy: 0)
+  try w.restart {
+    w.close(12, in: one)
+    w.open(90, in: one, at: fresh) { $0.space = 11 }
+  }
+  try w.pass()
+  #expect(w.original(90, of: one) == nil || w.original(90, of: one) == fresh)
+  w.show(11)
+  try w.stop()
+  #expect(w.frame(90) == fresh)
+}
+
+@Test func twoCandidatesCannotBothInheritATile() throws {
+  let w = try world()
+  let tile = try #require(w.frame(12))
+  try w.restart {
+    w.switchTab(of: 12, to: 13, in: one, closing: true)
+    w.open(90, in: one, at: tile) { $0.space = 10 }
+  }
+  try w.pass()
+  #expect(w.original(90, of: one) != at(20))
+  try w.stop()
+  #expect(w.frame(90) == tile)
+}

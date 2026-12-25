@@ -68,7 +68,7 @@ Beside the settings, `places.json` remembers where windows belong, see [after a 
 
 ## Inspect a failure
 
-If a move times out, it can still arrive after you stop tiling. Azulejos keeps the original frame saved. If the log reports a pending timed-out move and the window stays at its original frame, move it slightly and retry restoration in General.
+A move that times out can arrive after Stop. Retry restoration in General once the window moves, even if the app rounded its size. Azulejos can put the previous tile back while keeping the original saved. If the window stays at its original frame or the previous tile, recovery can remain pending until the window closes or the app exits. Save your work before closing it.
 
 Choose **Settings → General → Show Log**, or press **⇧⌘L** while a window of Azulejos is in front. Choose **Copy latest error**. Errors name the app when it is known. If a window did not end up where it should, the error gives the wanted and the actual size and position. A failed Accessibility call includes its operation, attribute where applicable, symbolic error and numeric code. The window number is its position in that observation.
 

@@ -16,6 +16,25 @@ public struct WindowSample: Codable, Equatable, Sendable {
 
   /// Only recovery samples carry this. Older journals omit it.
   var awaitingWrite: Bool?
+  var pendingTarget: CGRect?
+  var pendingSource: CGRect?
+
+  /// AX can round or constrain a requested size. The old tile and the
+  /// original are the two positions that cannot establish delivery.
+  func stillWaiting(at current: CGRect) -> Bool {
+    guard let target = pendingTarget else { return awaitingWrite == true && current == frame }
+    if current == target { return false }
+    guard let source = pendingSource else { return true }
+    return current == source || current == frame
+  }
+
+  func rebound(to id: UInt32) -> Self {
+    var copy = WindowSample(id: id, frame: frame)
+    copy.awaitingWrite = awaitingWrite
+    copy.pendingTarget = pendingTarget
+    copy.pendingSource = pendingSource
+    return copy
+  }
 
   public init(id: UInt32, frame: CGRect) {
     self.id = id

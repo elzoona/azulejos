@@ -198,6 +198,7 @@ final class ObservationLoop {
     // The session is about to end, and then nothing is left to do.
     guard !stopping, !ended else { return true }
     guard commands.add(command) else { return false }
+    if rival() != nil { commands.discardWindowCommands() }
     receive(.command)
     return true
   }
@@ -211,7 +212,10 @@ final class ObservationLoop {
   func receive(_ event: ObservationEvent) {
     guard !stopping, !ended else { return }
     let now = time.now
-    if event == .apps, running != nil, rival() != nil { running?.lease.revoke() }
+    if event == .apps, rival() != nil {
+      commands.discardWindowCommands()
+      running?.lease.revoke()
+    }
     schedule.receive(event, at: now)
     // A window that is dragged sends events all the time, also while a pass runs.
     _ = isHeld(at: now)
@@ -276,6 +280,7 @@ final class ObservationLoop {
     let now = time.now
     guard due <= now else { return wait(until: due) }
     guard rival() == nil else {
+      commands.discardWindowCommands()
       return wait(until: now + ObservationSchedule.fallback)
     }
     // A session can start, or the Mac can wake, while already locked, and then no event arrives.

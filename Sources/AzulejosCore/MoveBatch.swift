@@ -18,13 +18,17 @@ public struct MoveResult: Equatable, Sendable {
   /// Read back after the move.
   public let frame: CGRect
 
-  public init(move: Move, frame: CGRect) {
+  /// A previous write is unresolved. No new move was attempted.
+  public let deferred: Bool
+
+  public init(move: Move, frame: CGRect, deferred: Bool = false) {
+    self.deferred = deferred
     self.move = move
     self.frame = frame
   }
 
   /// The app kept another size. The window's top-left corner is where it was asked to be.
-  public var refused: Bool { frame != move.target }
+  public var refused: Bool { !deferred && frame != move.target }
 }
 
 /// Moves across processes that all happen or are undone. They share one lease and the displays
@@ -48,20 +52,45 @@ public struct MoveBatch: Sendable {
     lease: PassLease
   ) throws -> [MoveResult] {
     guard try journal.load() == record else { throw MoveError.pending }
-    let backends = try check(connect, lease, record)
+    let waiting = Set(
+      moves.filter { record.waiting(for: $0.process, window: $0.window) }.map { $0.window.id })
+    let backends = try check(connect, lease, record, waiting)
     var saved = record
     for move in moves where move.window.frame != move.target {
       if !saved[move.process].contains(where: { $0.id == move.window.id }) {
         saved[move.process].append(move.window)
       }
     }
+    // Save all originals before the first move, but mark only the call that
+    // is about to start. A crash cannot leave later windows falsely armed.
+    var armed = record
     try lease.check()
-    if saved != record { try journal.replace(record, with: saved) }
     var started: [Move] = []
+    let results: [MoveResult]
     do {
-      return try moves.map { move in
+      results = try moves.map { move in
+        if waiting.contains(move.window.id) {
+          return MoveResult(move: move, frame: move.window.frame, deferred: true)
+        }
         guard move.window.frame != move.target, let backend = backends[move.process] else {
           return MoveResult(move: move, frame: move.window.frame)
+        }
+        guard let index = saved[move.process].firstIndex(where: { $0.id == move.window.id }) else {
+          throw MoveError.invalid
+        }
+        saved[move.process][index].pendingTarget = nil
+        saved[move.process][index].pendingSource = nil
+        saved[move.process][index].awaitingWrite = nil
+        var next = saved
+        if backend.canQueueWrites {
+          next[move.process][index].pendingSource = move.window.frame
+          next[move.process][index].pendingTarget = move.target
+          next[move.process][index].awaitingWrite = true
+        }
+        if next != armed {
+          try lease.check()
+          try journal.replace(armed, with: next)
+          armed = next
         }
         // Earlier writes and the journal sync may have taken long enough for a drag.
         guard try backend.frame(move.window.id) == move.window.frame else { throw MoveError.stale }
@@ -71,14 +100,18 @@ public struct MoveBatch: Sendable {
       }
     } catch {
       let uncertain = (error as? any WindowWriteError)?.mayApplyLater == true ? started.last : nil
-      undo(started, saved, continuing: record, backends, journal, uncertain: uncertain)
+      if !started.isEmpty || armed != record {
+        undo(started, armed, continuing: record, backends, journal, uncertain: uncertain)
+      }
       throw error
     }
+    if saved != armed { try journal.replace(armed, with: saved) }
+    return results
   }
 
   /// Everything that can be known before the first write.
   private func check(
-    _ connect: Connect, _ lease: PassLease, _ record: RecoveryRecord
+    _ connect: Connect, _ lease: PassLease, _ record: RecoveryRecord, _ waiting: Set<UInt32>
   ) throws -> [ProcessIdentity: any WindowBackend] {
     guard !moves.isEmpty, Set(moves.map(\.window.id)).count == moves.count,
       moves.allSatisfy({ move in
@@ -90,7 +123,7 @@ public struct MoveBatch: Sendable {
       })
     else { throw MoveError.invalid }
     var backends: [ProcessIdentity: any WindowBackend] = [:]
-    for move in moves {
+    for move in moves where !waiting.contains(move.window.id) {
       try lease.check()
       let backend =
         try backends[move.process] ?? LeasedBackend(connect(move.process), lease: lease)
@@ -137,19 +170,24 @@ public struct MoveBatch: Sendable {
       remaining[uncertain.process][index].awaitingWrite = true
     }
     for move in moves {
+      if move == uncertain || record.waiting(for: move.process, window: move.window) { continue }
+      if let index = remaining[move.process].firstIndex(where: { $0.id == move.window.id }),
+        move.window.frame != move.target
+      {
+        remaining[move.process][index].pendingTarget = nil
+        remaining[move.process][index].pendingSource = nil
+        remaining[move.process][index].awaitingWrite = nil
+      }
       if started.contains(move) {
         guard let backend = backends[move.process],
           (try? Moves.putBack(move.window, backend, displays)) != nil
         else { continue }
       }
-      // A readback during rollback can precede the effect of a timed-out write.
-      // Keep the first original until a later restore or confirmed closure.
-      if move == uncertain { continue }
       // An older entry holds the first original, which is not where this batch found the window.
       guard !record[move.process].contains(where: { $0.id == move.window.id }) else { continue }
       remaining[move.process].removeAll { $0.id == move.window.id }
     }
-    // If this fails, extra entries stay. They describe windows that are already back.
+    // If cleanup fails, the durable intent remains conservative.
     if remaining != saved { try? journal.replace(saved, with: remaining) }
   }
 }

@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 
 @testable import Azulejos
@@ -543,4 +544,44 @@ func longRandomSessionsWithTakeoversKeepEveryInvariant(seed: UInt64) throws {
   do { try simulation.run(steps: 80) } catch {
     Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
   }
+}
+
+/// Combine takeover, float rules and changing Spaces within the same session.
+private let mixedSeeds: [UInt64] =
+  ProcessInfo.processInfo.environment["AZULEJOS_STRESS"] == "1"
+  ? Array(0..<1500) : Array(0..<200) + [898, 948, 977, 1153, 1303, 1344]
+
+@Test(arguments: mixedSeeds)
+func mixedRecoverySessions(seed: UInt64) throws {
+  var simulation = Simulation(seed: seed, spaces: true, rules: true, takesOver: true)
+  do { try simulation.run(steps: 100) } catch {
+    Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
+  }
+}
+
+@Test(arguments: UInt64(0)..<64)
+func delayedGridWritesRestoreAcrossSessions(seed: UInt64) throws {
+  var dice = Dice(state: seed)
+  let world = World()
+  let process = app(1)
+  let step = CGFloat(dice.roll(7...21))
+  let home = CGRect(x: 45, y: 60, width: step * 20, height: step * 15)
+  world.open(1, in: process, at: home) { $0.grid = CGSize(width: step, height: step) }
+  world.apps[process]?.queuesMoves = true
+  if seed.isMultiple(of: 2) {
+    try world.pass()
+    world.gap += CGFloat(dice.roll(20...35))
+  }
+  world.apps[process]?.stuck = [1]
+  try world.pass()
+  let target = try #require(world.record[process].first?.pendingTarget)
+  world.apps[process]?.stuck = []
+  if !seed.isMultiple(of: 3) {
+    try world.stop()
+    #expect(!world.record.isEmpty)
+  }
+  let answer = try #require(world.window(1)).answer(to: target)
+  world.apps[process]?.windows[1]?.frame = answer
+  try world.stop()
+  #expect(world.frame(1) == home && world.record.isEmpty)
 }
