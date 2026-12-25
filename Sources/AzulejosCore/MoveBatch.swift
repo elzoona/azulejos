@@ -56,7 +56,7 @@ public struct MoveBatch: Sendable {
       }
     }
     try lease.check()
-    if saved != record { try journal.save(saved) }
+    if saved != record { try journal.replace(record, with: saved) }
     var started: [Move] = []
     do {
       return try moves.map { move in
@@ -131,6 +131,11 @@ public struct MoveBatch: Sendable {
     _ backends: [ProcessIdentity: any WindowBackend], _ journal: Journal, uncertain: Move?
   ) {
     var remaining = saved
+    if let uncertain,
+      let index = remaining[uncertain.process].firstIndex(where: { $0.id == uncertain.window.id })
+    {
+      remaining[uncertain.process][index].awaitingWrite = true
+    }
     for move in moves {
       if started.contains(move) {
         guard let backend = backends[move.process],

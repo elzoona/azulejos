@@ -274,3 +274,23 @@ func tilingComesBackAfterAccessIsLostWhileTheMacIsLocked() async throws {
   await waitWhile { manager.busy }
   #expect(launch.world.frame(1) == home && launch.world.record.isEmpty)
 }
+
+@MainActor @Test(hostTestLimit) func aRivalStartingLaterSuspendsWritesUntilItExits() async throws {
+  let launch = try Launch()
+  let manager = launch.manager
+  manager.begin()
+  await launch.settle()
+  _ = await launch.time.idle()
+  launch.rival = "Amethyst"
+  let prior = launch.world.writes.count
+  launch.world.apps[safari]?.windows[1]?.frame.origin.x += 80
+  await launch.wait()
+  _ = await launch.time.idle()
+  #expect(launch.world.writes.count == prior)
+  launch.rival = nil
+  await launch.wait()
+  _ = await launch.time.idle()
+  #expect(launch.world.writes.count > prior)
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+}

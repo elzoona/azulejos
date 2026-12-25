@@ -110,6 +110,7 @@ final class ObservationLoop {
   private let pointer: @MainActor () -> CGPoint
   /// The windows on screen, front to back.
   private let windows: @MainActor () -> [WindowSample]
+  private let rival: @MainActor () -> String?
   /// Whether windows can be read reliably now. Events only make the answer arrive sooner.
   private let locked: @MainActor () -> Bool
   /// Whether a Space slides or Mission Control is open. Windows are neither read nor written then.
@@ -151,6 +152,7 @@ final class ObservationLoop {
     screens: @escaping @MainActor () -> [Display], held: @escaping @MainActor () -> Bool,
     pointer: @escaping @MainActor () -> CGPoint,
     windows: @escaping @MainActor () -> [WindowSample],
+    rival: @escaping @MainActor () -> String? = { nil },
     locked: @escaping @MainActor () -> Bool,
     transition: @escaping @MainActor ([Display]) -> Spaces.Transition?,
     presence: @escaping @MainActor (ProcessIdentity) -> Presence,
@@ -167,6 +169,7 @@ final class ObservationLoop {
     self.held = held
     self.pointer = pointer
     self.windows = windows
+    self.rival = rival
     self.locked = locked
     self.transition = transition
     self.presence = presence
@@ -199,9 +202,16 @@ final class ObservationLoop {
     return true
   }
 
+  /// A user exclusion takes effect before any further move in this pass.
+  func membershipChanged() {
+    running?.lease.revoke()
+    receive(.apps)
+  }
+
   func receive(_ event: ObservationEvent) {
     guard !stopping, !ended else { return }
     let now = time.now
+    if event == .apps, running != nil, rival() != nil { running?.lease.revoke() }
     schedule.receive(event, at: now)
     // A window that is dragged sends events all the time, also while a pass runs.
     _ = isHeld(at: now)
@@ -265,6 +275,9 @@ final class ObservationLoop {
     guard let due = schedule.deadline else { return }
     let now = time.now
     guard due <= now else { return wait(until: due) }
+    guard rival() == nil else {
+      return wait(until: now + ObservationSchedule.fallback)
+    }
     // A session can start, or the Mac can wake, while already locked, and then no event arrives.
     let locked = locked()
     if locked != schedule.locked { return receive(locked ? .locked : .unlocked) }

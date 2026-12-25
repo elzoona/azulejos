@@ -307,10 +307,15 @@ public struct ObservationSchedule: Sendable {
 /// Permission for one pass to write. The main actor revokes it and the worker checks it.
 public final class PassLease: Sendable {
   private let valid = OSAllocatedUnfairLock(initialState: true)
-  public init() {}
+  private let current: @Sendable () -> Bool
+  public init(current: @escaping @Sendable () -> Bool = { true }) { self.current = current }
   public func revoke() { valid.withLock { $0 = false } }
   public func check() throws {
     guard valid.withLock({ $0 }) else { throw Superseded() }
+    guard current() else {
+      revoke()
+      throw Superseded()
+    }
   }
 }
 

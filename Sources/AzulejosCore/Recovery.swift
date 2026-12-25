@@ -70,7 +70,7 @@ public enum RecoveryError: Error, Equatable {
 
 /// The descriptions are for the Activity Log. They give frames, but nothing that names a window.
 public enum MoveError: Error, Equatable, CustomStringConvertible {
-  case pending, stale, invalid
+  case pending, stale, invalid, awaitingWrite
   /// Minimized, hidden, fullscreen or otherwise excluded. It has to be shown before it can move.
   case excluded(Exclusion)
   /// The original frame is on a display that is not connected.
@@ -84,6 +84,9 @@ public enum MoveError: Error, Equatable, CustomStringConvertible {
 
   public var description: String {
     switch self {
+    case .awaitingWrite:
+      return
+        "A timed-out move may still arrive. If the window stays in place, move it slightly and retry restoration"
     case .pending: return "Windows of an earlier session have not been restored yet"
     case .stale:
       return "A window or the recovery file changed between reading and writing. Nothing was moved"
@@ -157,6 +160,7 @@ public protocol Journal {
   func load() throws -> RecoveryRecord
   /// Replace the whole record. If this throws, the old or the new one is saved.
   func save(_ record: RecoveryRecord) throws
+  func replace(_ expected: RecoveryRecord, with remaining: RecoveryRecord) throws
 }
 
 extension Journal {
@@ -271,7 +275,10 @@ public enum Moves {
     _ window: WindowSample, _ backend: any WindowBackend, _ displays: [Display]
   ) throws {
     if let reason = try backend.exclusion(window.id) { throw MoveError.excluded(reason) }
-    guard try backend.frame(window.id) != window.frame else { return }
+    guard try backend.frame(window.id) != window.frame else {
+      if window.awaitingWrite == true { throw MoveError.awaitingWrite }
+      return
+    }
     // Reading the frame takes time, and nothing may come between this check and the write.
     if let reason = try backend.exclusion(window.id) { throw MoveError.excluded(reason) }
     let area = displays.area(holding: window.frame)

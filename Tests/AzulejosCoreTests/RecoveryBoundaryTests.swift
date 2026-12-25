@@ -1,12 +1,14 @@
 import AppKit
 import Testing
+import os
 
 @testable import Azulejos
 @testable import AzulejosCore
 
 private let area = CGRect(x: 0, y: 0, width: 1000, height: 600)
 
-@Test func timedOutWriteThatLandsAfterRollbackStillHasAnOriginal() throws {
+@Test(arguments: [true, false])
+func timedOutWriteThatLandsAfterRollbackStillHasAnOriginal(stopBeforeDelivery: Bool) throws {
   final class Delayed: WindowBackend {
     var frameNow = area
     var pending: CGRect?
@@ -22,20 +24,34 @@ private let area = CGRect(x: 0, y: 0, width: 1000, height: 600)
     }
   }
   let backend = Delayed()
-  let w = World()
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  let journal = FileJournal(directory: folder)
+  let displays = World().displays
   let p = app(1)
   let move = Move(
     process: p, window: WindowSample(id: 1, frame: area), target: area.insetBy(dx: 30, dy: 30))
   #expect(throws: AccessError.self) {
-    try MoveBatch([move], displays: w.displays).apply(
-      connect: { _ in backend }, journal: w, lease: PassLease())
+    try MoveBatch([move], displays: displays).apply(
+      connect: { _ in backend }, journal: journal, lease: PassLease())
+  }
+  let reopened = FileJournal(directory: folder)
+  let record = try reopened.load()
+  #expect(record[p].first?.frame == area)
+  var shortened: [Shortened] = []
+  if stopBeforeDelivery {
+    let left = try Moves.restore(
+      record, displays: displays, connect: { _ in backend }, journal: reopened,
+      shortened: &shortened)
+    #expect(left.count == 1)
+    #expect(try reopened.load() == record)
   }
   backend.frameNow = try #require(backend.pending)
-  #expect(w.record[p].first?.frame == area)
-  var shortened: [Shortened] = []
   _ = try Moves.restore(
-    w.record, displays: w.displays, connect: { _ in backend }, journal: w, shortened: &shortened)
-  #expect(backend.frameNow == area && w.record.isEmpty)
+    record, displays: displays, connect: { _ in backend }, journal: reopened, shortened: &shortened)
+  #expect(backend.frameNow == area)
+  #expect(try reopened.load().isEmpty)
 }
 
 @Test func restoreCannotRetireAConcurrentRecord() throws {
@@ -123,4 +139,55 @@ private let area = CGRect(x: 0, y: 0, width: 1000, height: 600)
 @MainActor private final class DesktopStateForRecovery {
   var locked = true
   var transition: Spaces.Transition?
+}
+
+@MainActor @Test(hostTestLimit) func lockingDuringRestoreStopsTheNextWrite() async throws {
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  let j = FileJournal(directory: folder)
+  let saved = RecoveryRecord([
+    Session(
+      process: app(1),
+      originals: [WindowSample(id: 1, frame: area), WindowSample(id: 2, frame: area)])
+  ])
+  try j.save(saved)
+  let w = World()
+  w.allowed = [app(1)]
+  w.file = j
+  w.open(1, in: app(1), at: area.insetBy(dx: 20, dy: 20), home: area)
+  w.open(2, in: app(1), at: area.insetBy(dx: 20, dy: 20), home: area)
+  let lock = OSAllocatedUnfairLock(initialState: false)
+  w.beforeMove = { _, _ in lock.withLock { $0 = true } }
+  let m = Manager(
+    folder: folder, shortcuts: FakeKeys(), keyboard: FakeKeyboard(),
+    connect: { p, _ in try w.connect(p) }, running: { [] }, screens: { w.displays },
+    locked: { lock.withLock { $0 } }, transition: { _ in nil })
+  m.confirmed = true
+  m.restore()
+  await waitWhile { m.busy }
+  #expect(w.writes == [1])
+  #expect(w.record[app(1)].map(\.id) == [2])
+  w.beforeMove = nil
+  lock.withLock { $0 = false }
+  m.restoreNow()
+  await waitWhile { m.busy }
+  #expect(w.writes == [1, 2])
+  #expect(w.record.isEmpty)
+}
+
+@Test(arguments: [FileJournal.Step.remove, .replace])
+func concurrentReplacementPreventsStaleJournalMutation(_ mutation: FileJournal.Step) throws {
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  let j = FileJournal(directory: folder)
+  let x = WindowSample(id: 1, frame: area)
+  let old = RecoveryRecord([Session(process: app(1), originals: [x])])
+  let newer = RecoveryRecord([Session(process: app(2), originals: [x])])
+  try j.save(old)
+  let race = FileJournal(directory: folder) { step in if step == mutation { try j.save(newer) } }
+  let next = mutation == .remove ? RecoveryRecord() : old
+  #expect(throws: MoveError.stale) { try race.replace(old, with: next) }
+  #expect(try j.load() == newer)
 }

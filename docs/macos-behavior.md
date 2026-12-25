@@ -18,6 +18,9 @@ The reference app handles more cases than are listed here. Add them when their b
 
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
+| A timed-out write can arrive after Stop has read the original frame | Simulated both delivery orders, including reopening the file | Keep the original marked until a verified move back or closure | `timedOutWriteThatLandsAfterRollbackStillHasAnOriginal` |
+| An app can be ignored after a pass has read it but before it moves | Injected the rule change during another app’s move | Revoke the pass immediately | `ignoringAnAppStopsItsMovesInTheCurrentPass` |
+| A second manager can start after login and rearrange a tiled window | Simulated a rival and a changed frame after startup | Suspend tiling passes until the rival exits | `aRivalStartingLaterSuspendsWritesUntilItExits` |
 | A resize is cut off one point above the Dock, or above the bottom of a display without the Dock, measured from the window's position at that moment. The call still reports success | Measured, 27.2.1. With a 58 point Dock on a 982 point display every resize ended at 923 | Sizes, moves, then sizes again | `tallTargetSurvivesResizeClippingAtOldPosition` |
 | Moving a window down past the Dock or the bottom does not shrink it. Only setting its size there does. So a window that reaches below that line loses height when its frame is set in the usual order. It gets there by dragging, or when the Dock appears on its display | Measured, 27.2.1. An iTerm2 window came back 517 points tall instead of 888. On a display with the Dock it came back 881 points tall. That was reproduced exactly with its frames | Gives it its size at the top of the usable area and moves it down last | `aWindowBelowTheUsableAreaIsRestoredWhole` |
 | Accessibility cannot give a window the full height of the usable area, though zooming can. With 890 points usable, 889 was the most | Measured, 27.2.1 | Accepts a restored window that is one point short | `aWindowThatFilledItsDisplayIsRestoredOnePointShort` |
@@ -95,6 +98,7 @@ Some apps, such as Arc, accept a focus request and still stay behind. The Rust a
 
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
+| The session can lock between two restore writes | Simulated a lock during the first move and retried after unlock | Recheck the desktop before each move and keep untried originals | `lockingDuringRestoreStopsTheNextWrite` |
 | A display can get another ID when it is connected again. Its UUID stays | Rust app | Uses the first ID seen for a UUID | `DisplayIdentities` |
 | `CGSCopyManagedDisplaySpaces` gives each desktop a UUID. That of the first desktop ever made is an empty string. macOS also has them on disk, in `com.apple.spaces.plist` | Measured, 27.2.1, reading only | Names desktops by them in `places.json`, the empty one too. If they are missing or not unique it uses the order of the desktops | `desktopsAreNamedByTheUUIDsOfTheWindowServer` |
 | The UUIDs of desktops stay the same when the Mac restarts, but the IDs of Spaces and displays can change | Assumed, because the UUIDs are on disk | Finds saved places by UUID only | `everythingReturnsAfterTheMacRestarts`. P2 tests it |
@@ -139,6 +143,7 @@ The SDK of the Command Line Tools declares `@State` of SwiftUI as a macro but ha
 
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
+| Atomic rename alone can replace a newer record, and unlink can delete it | Injected another save just before each operation on temporary files | Compare under a directory lock held through mutation and sync | `concurrentReplacementPreventsStaleJournalMutation` |
 | `Data.write` with `.atomic` replaces a symbolic link by a file and leaves its target as it was | Measured, 27.2, with a temporary folder | Resolves the link before it saves the settings or places, so a file linked by a dotfile manager stays linked | `savingKeepsALinkToTheSettings` |
 
 ## Threads

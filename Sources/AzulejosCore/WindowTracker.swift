@@ -14,6 +14,9 @@ public struct WindowSample: Codable, Equatable, Sendable {
   public let id: UInt32
   public let frame: CGRect
 
+  /// Only recovery samples carry this. Older journals omit it.
+  var awaitingWrite: Bool?
+
   public init(id: UInt32, frame: CGRect) {
     self.id = id
     self.frame = frame

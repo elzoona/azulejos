@@ -615,10 +615,11 @@ final class Manager: ObservableObject {
   }
 
   private func choiceChanged() {
+    // Revoke before saving settings, which can take time.
+    if automatic { loop?.membershipChanged() }
     saveSettings()
     confirmed = false
-    if automatic { return loop?.receive(.apps) ?? () }
-    guard hasPreview else { return }
+    guard !automatic, hasPreview else { return }
     // An app that was excluded so far has not been read yet.
     if Set(included).isSubset(of: previewed) { replan() } else { preview() }
   }
@@ -797,10 +798,20 @@ final class Manager: ObservableObject {
     Task {
       defer { finish() }
       do {
+        // The serial AX queue checks with the main actor before each window.
+        // The caller awaits the worker without blocking the main queue.
+        let lease = PassLease { [self] in
+          DispatchQueue.main.sync {
+            MainActor.assumeIsolated {
+              !locked() && screens() == displays && transition(displays) == nil
+            }
+          }
+        }
         let (unrestored, shortened) = try await worker.run {
           var shortened: [Shortened] = []
           let left = try Moves.restore(
-            record, displays: displays, connect: { try connect($0, true) }, journal: journal,
+            record, displays: displays,
+            connect: { LeasedBackend(try connect($0, true), lease: lease) }, journal: journal,
             shortened: &shortened)
           return (left, shortened)
         }
@@ -811,6 +822,9 @@ final class Manager: ObservableObject {
           case MoveError.excluded(.elsewhere), MoveError.displayCovered: true
           default: false
           }
+        }
+        if unrestored.contains(where: { $0.errors.contains { $0 is Superseded } }) {
+          triedRestore = false
         }
         if unrestored.isEmpty { activity.record("Original frames restored") }
         message = Self.outcome(unrestored.flatMap(\.errors), reason: reason)
@@ -868,6 +882,9 @@ final class Manager: ObservableObject {
     if errors.contains(where: { ($0 as? AccessError)?.isPermissionLoss == true }) {
       return
         "Accessibility access is off. Original frames are saved. Allow access in System Settings, then restore."
+    }
+    if errors.contains(where: { if case MoveError.awaitingWrite = $0 { true } else { false } }) {
+      return MoveError.awaitingWrite.description
     }
     let excluded = errors.allSatisfy { if case MoveError.excluded = $0 { true } else { false } }
     if excluded {
@@ -1007,7 +1024,7 @@ extension Manager {
       engine: session, settings: arranged, journal: journal, connect: connect, worker: worker,
       time: time,
       sources: sources, screens: screens, held: held, pointer: pointer, windows: windows,
-      locked: locked,
+      rival: rival, locked: locked,
       transition: transition,
       presence: presence,
       request: { [weak self] in
@@ -1148,7 +1165,7 @@ extension Manager {
         return finish()
       }
       do {
-        try journal.save(expected)
+        try journal.replace(pending, with: expected)
         pending = expected
       } catch {
         blocked = true
