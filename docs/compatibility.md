@@ -177,9 +177,9 @@ All eight are off by default in Rust.
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| macOS version | 14 or later, not checked on clean machines | Supported | Q1 | [Package](../Package.swift) sets the minimum. Q1 tests the versions. |
+| macOS version | 14 or later, not checked on clean machines | Supported | Q1 | macOS 15 or later. [Package](../Package.swift) sets the minimum, and [CI](../.github/workflows/ci.yml) builds, tests and starts the app on macOS 15, 26 and 27. |
 | Processor | Release downloads are Apple silicon only | Planned | Q3 | Azulejos builds for the Mac it runs on. See [decisions](#decisions). |
-| Private window ID symbol | Needed to match windows. No SIP change. | Supported | Q1 | [Accessibility](../Sources/Azulejos/Accessibility.swift) fails the connection if it is missing. This does not itself end the session. Q1 adds a test. |
+| Private window ID symbol | Needed to match windows. No SIP change. | Supported | Q1 | [Accessibility](../Sources/Azulejos/Accessibility.swift) fails the connection if it is missing. This does not itself end the session. See `withoutTheWindowCallAnAppCannotBeRead`. |
 | Mac App Store | Not possible with private symbols | Proposed drop | None | Swift has the same limit |
 | Self-moving windows | Windows that keep leaving the parking spot become `parking_exempt` | Deferred | None | See [decisions](#decisions) |
 
@@ -200,7 +200,7 @@ Settled on 2026-12-22.
 
 - **Settings:** Swift has its own settings file, written from scratch, and does not import the Rust configuration. See [settings](../README.md#settings).
 - **CLI:** none for now. U3 is a placeholder, so no command, socket or format is promised.
-- **Hardware:** Apple silicon Macs on macOS 14 or later. Test with a built-in display and one external display.
+- **Hardware:** Apple silicon Macs on macOS 15 or later. Support for macOS 14 was dropped on 2026-12-24. It was never tested, and GitHub no longer offers a machine with it. Test with a built-in display and one external display.
 
 On 2026-12-23:
 

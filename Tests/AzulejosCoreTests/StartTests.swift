@@ -165,3 +165,24 @@ func anIncompleteRestoreKeepsTilingOffUntilItSucceeds() async throws {
   manager.perform(.stop)
   while manager.busy { await Task.yield() }
 }
+
+/// Something else deletes our files, so starting again would only repeat it.
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aRecoveryRecordThatDisappearsTurnsTilingOff() async throws {
+  let launch = try Launch()
+  let manager = launch.manager
+  let home = try #require(launch.world.frame(1))
+  manager.begin()
+  await launch.settle()
+  _ = await launch.time.idle()
+  #expect(launch.world.frame(1) != home)
+  try FileManager.default.removeItem(at: launch.folder.appendingPathComponent("restore.json"))
+  manager.perform(.gap(20))
+  for _ in 0..<2000 where manager.wantsTiling || manager.busy {
+    launch.time.advance(by: .milliseconds(100))
+    await Task.yield()
+  }
+  #expect(!manager.automatic && !manager.wantsTiling && manager.pending.isEmpty)
+  #expect(launch.world.frame(1) == home)
+}

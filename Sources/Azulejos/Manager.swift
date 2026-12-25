@@ -1056,6 +1056,8 @@ extension Manager {
     let reason: String
     switch end {
     case .stopped:
+      // Also without the user, when the recovery record disappeared. Do not start over then.
+      wantsTiling = false
       reason = "Automatic tiling stopped."
     case .denied:
       reason = "Automatic tiling stopped because Accessibility access was lost."
@@ -1069,6 +1071,22 @@ extension Manager {
     updateShortcuts()
     reset()
     reload()
+    if case .stopped(let expected) = end, !blocked, pending != expected {
+      guard pending.isEmpty else {
+        blocked = true
+        message = "The recovery record changed unexpectedly. No windows were moved during recovery."
+        return finish()
+      }
+      do {
+        try journal.save(expected)
+        pending = expected
+      } catch {
+        blocked = true
+        activity.failure("Rebuild missing recovery record", error)
+        message = Self.explain(error)
+        return finish()
+      }
+    }
     activity.record(reason)
     message = reason
     restoreOrFinish(reason)

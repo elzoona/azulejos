@@ -1,6 +1,6 @@
 # <img src="Sources/Azulejos/Gaucho.svg" width="38" height="38" alt=""> Azulejos
 
-Azulejos is a Swift 6 window manager for macOS 14 and later, now in beta. It lives in the menu bar and tiles the windows of all apps on every display as soon as it is open. Each app can also float or be left alone. When you stop or quit, it attempts to restore the original frames. Each display keeps a separate arrangement for each macOS Space. Azulejos never parks windows offscreen.
+Azulejos is a Swift 6 window manager for macOS 15 and later, now in beta. It lives in the menu bar and tiles the windows of all apps on every display as soon as it is open. Each app can also float or be left alone. When you stop or quit, it attempts to restore the original frames. Each display keeps a separate arrangement for each macOS Space. Azulejos never parks windows offscreen.
 
 It is written from scratch and inspired by some features of [Spaceman](https://github.com/anomalyco/spaceman). See the [history](#history).
 
@@ -173,6 +173,8 @@ At a display edge, the last pointer position sampled with the button down decide
 The other tiles share the rest. If there are not enough of them, the rest stays empty and the next window goes there. You can also drop a tile on an empty place or move it there with ⌃⌥ and an arrow. When all tiles beside an empty place close, it closes too. To let a lone tile fill the display again, take it to the middle of the top. Choosing another layout also removes empty places.
 
 A window that is alone on its display fills it, unless you take it to an edge or a corner.
+
+Azulejos leaves new windows alone if their top edge is off every display. If the recovery file disappears while tiling, Azulejos uses its in-memory copy to rebuild the file and stops for restoration. A conflicting record blocks recovery.
 
 Minimized, hidden and fullscreen windows are not moved when you stop. Their original frames stay saved. Show them and click **Restore originals**. Some apps keep a window after you close it. Its frame stays saved too, so show it again, or quit the app and use **Clear exited apps**. Automatic tiling does not resume at launch.
 

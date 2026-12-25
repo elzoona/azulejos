@@ -76,7 +76,10 @@ final class ObservationLoop {
     let expired: [Command]
   }
 
-  enum End: Sendable { case stopped, denied, failed }
+  enum End: Sendable {
+    case stopped(RecoveryRecord)
+    case denied, failed
+  }
 
   enum Report {
     case update(Update)
@@ -183,7 +186,7 @@ final class ObservationLoop {
     if let running {
       running.lease.revoke()
     } else {
-      Task { end(.stopped) }
+      Task { end(.stopped(engine.expectedRecord)) }
     }
   }
 
@@ -338,9 +341,10 @@ final class ObservationLoop {
   ) async {
     if let error = result.error, !(error is Superseded) {
       report(.failure(error))
+      if case MoveError.pending = error { return end(.stopped(result.engine.durable)) }
       return end((error as? any SessionError)?.endsSession == true ? .denied : .failed)
     }
-    if stopping { return end(.stopped) }
+    if stopping { return end(.stopped(result.engine.durable)) }
     // The change may be visible here before its event arrives.
     let after = screens()
     if !after.isPlaced(like: displays) {
@@ -371,9 +375,10 @@ final class ObservationLoop {
           try await worker.run { try done.commitRetirements(to: journal) }
         } catch {
           report(.failure(error))
+          if case MoveError.pending = error { return end(.stopped(engine.durable)) }
           return end(.failed)
         }
-        if stopping { return end(.stopped) }
+        if stopping { return end(.stopped(engine.expectedRecord)) }
       }
       for entry in commands.entries {
         guard let outcome = done.outcomes[entry.id], outcome != .waiting else { continue }

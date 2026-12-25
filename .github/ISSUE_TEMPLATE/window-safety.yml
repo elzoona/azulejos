@@ -43,7 +43,7 @@ body:
     id: system
     attributes:
       label: macOS version, architecture, and display/space count
-      placeholder: macOS 14.x, Apple silicon, 2 displays, 3 spaces
+      placeholder: macOS 15.x, Apple silicon, 2 displays, 3 spaces
     validations:
       required: true
   - type: textarea

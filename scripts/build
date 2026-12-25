@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="$PWD/.build/app"
+# Package.swift has the same.
+minimum=15.0
 source scripts/signing
 
 # Replacing a running bundle leaves a process macOS can no longer identify, and Accessibility
@@ -47,12 +49,16 @@ swift build -c release --product Azulejos
 bin=$(swift build -c release --show-bin-path)
 version=$(cat VERSION)
 number=$(git rev-list --count HEAD)
+if ! vtool -show-build "$bin/Azulejos" | grep -q "minos $minimum$"; then
+  echo "The build is for another macOS than $minimum." >&2
+  exit 1
+fi
 mkdir -p "$out"
 stage=$(mktemp -d "$out/.signing.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 # Keep the bare executable out of the output. Without its bundle, macOS runs it as a background
 # process that Azulejos cannot select.
-swiftc -swift-version 6 -target "$(uname -m)-apple-macos14.0" Tools/TestWindows.swift -o "$stage/TestWindows"
+swiftc -swift-version 6 -target "$(uname -m)-apple-macos$minimum" Tools/TestWindows.swift -o "$stage/TestWindows"
 
 bundle() {
   local name="$1" id="$2" binary="$3" path="$stage/$1.app"
@@ -79,7 +85,7 @@ bundle() {
 $extra
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>$number</string>
-<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSMinimumSystemVersion</key><string>$minimum</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST

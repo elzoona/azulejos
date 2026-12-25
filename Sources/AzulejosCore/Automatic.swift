@@ -84,8 +84,7 @@ public struct Automatic: Sendable {
 
     public func commitRetirements(to journal: any Journal) throws {
       guard let retirement else { return }
-      guard try journal.load() == retirement.expected else { throw MoveError.stale }
-      try journal.save(retirement.remaining)
+      try CheckedJournal(base: journal, expected: retirement.expected).save(retirement.remaining)
     }
 
     /// Processes that were read completely.
@@ -130,8 +129,11 @@ public struct Automatic: Sendable {
   public private(set) var setAside: Set<ProcessIdentity> = []
   /// Released processes with windows that could not be put back. Their exit still matters.
   public private(set) var unrestored: Set<ProcessIdentity> = []
-  /// Every process this session may have saved originals of.
-  private var owned: Set<ProcessIdentity> = []
+  /// Unrestored slots stay out of the layout until the app rejoins.
+  private var releasedSlots: [ProcessIdentity: [Slot]] = [:]
+  /// Includes writes from a pass that may still be discarded, before closure retirement.
+  public private(set) var durable = RecoveryRecord()
+  public var expectedRecord: RecoveryRecord { originals }
   private var displays: [Display] = []
   private var answers = Answers()
   private var failedMoves: [ProcessIdentity: (count: Int, error: any Error)] = [:]
@@ -223,7 +225,9 @@ public struct Automatic: Sendable {
     members = stale.members
     setAside = stale.setAside
     unrestored = stale.unrestored
-    owned = stale.owned
+    releasedSlots = stale.releasedSlots
+    originals = stale.durable
+    durable = stale.durable
     answers = stale.answers
     failedMoves = stale.failedMoves
     vacated = stale.vacated
@@ -268,6 +272,7 @@ public struct Automatic: Sendable {
   private mutating func forget(_ process: ProcessIdentity) {
     tracker.forget(process)
     absent[process] = nil
+    releasedSlots[process] = nil
     members.remove(process)
     vacated[process] = nil
     failedMoves[process] = nil
@@ -286,7 +291,7 @@ public struct Automatic: Sendable {
     else { return evidence }
     return .complete(
       windows: windows.filter { window in
-        isManaged(window) || displays.contains { $0.area.intersects(window.frame) }
+        isManaged(window) || displays.restorationDisplay(for: window.frame) != nil
       }, excluded: excluded, existing: existing, spaces: spaces, focused: focused,
       allowsTabReplacement: allowsTabs, surfaces: surfaces)
   }
@@ -324,13 +329,31 @@ struct Pass {
 }
 
 /// Tells a failure of the journal from one of an app.
-struct CheckedJournal: Journal {
+final class CheckedJournal: Journal {
   let base: any Journal
+  private(set) var expected: RecoveryRecord
+  init(base: any Journal, expected: RecoveryRecord) {
+    self.base = base
+    self.expected = expected
+  }
   func load() throws -> RecoveryRecord {
-    do { return try base.load() } catch { throw JournalError(underlying: error) }
+    let actual: RecoveryRecord
+    do { actual = try base.load() } catch { throw JournalError(underlying: error) }
+    guard actual == expected else {
+      // Rebuild a missing record from the last successful save, then stop for restoration.
+      if actual.isEmpty { try persist(expected) }
+      throw MoveError.pending
+    }
+    return actual
   }
   func save(_ record: RecoveryRecord) throws {
+    _ = try load()
+    try persist(record)
+  }
+
+  private func persist(_ record: RecoveryRecord) throws {
     do { try base.save(record) } catch { throw JournalError(underlying: error) }
+    expected = record
   }
 }
 
@@ -343,9 +366,11 @@ extension Automatic {
     _ request: Request, journal: any Journal, lease: PassLease, time: () -> Duration,
     report: inout Report, open: Open
   ) throws {
+    let checked = CheckedJournal(base: journal, expected: originals)
+    defer { durable = checked.expected }
     try withoutActuallyEscaping(open) { open in
       try withoutActuallyEscaping(time) { time in
-        try run(request, CheckedJournal(base: journal), lease, time, &report, open)
+        try run(request, checked, lease, time, &report, open)
       }
     }
   }
@@ -359,9 +384,6 @@ extension Automatic {
     var pass = Pass(
       request: request, open: open, journal: journal, lease: lease, time: time,
       record: try journal.load())
-    guard pass.record.sessions.allSatisfy({ owned.contains($0.process) }) else {
-      throw MoveError.pending
-    }
     pointer = Pointer()
     // Those of a pass that was discarded still have no place.
     openings = openings.filter {
@@ -387,7 +409,6 @@ extension Automatic {
     }
     let apps = request.apps.filter { !setAside.contains($0) }
     members.formUnion(apps)
-    owned.formUnion(apps)
     unrestored.subtract(apps)
     for process in apps where request.reads.contains(process) {
       try read(process, &pass, &report)
@@ -549,6 +570,9 @@ extension Automatic {
     case .complete, .hidden: break
     case .incomplete, .terminated: throw MoveError.invalid
     }
+    if case .complete = evidence, let slots = releasedSlots.removeValue(forKey: process) {
+      tracker.resume(slots)
+    }
     let before = tracker.slots.filter { $0.process == process }
     let saved = pass.record[process]
     let evidence = Self.reachable(evidence, displays) { window in
@@ -566,7 +590,8 @@ extension Automatic {
       if let place = place(of: slot) { arrangement.close(place, of: process, at: read.upperBound) }
     }
     var record = pass.record
-    record[process] = originals(record[process], after: changes, from: before, now: after)
+    record[process] = originals(
+      record[process], after: changes, from: before, now: after, evidence: evidence)
     if case .complete(let windows, let excluded, let existing, _, _, _, _) = evidence,
       !tracker.isSettling(process)
     {
@@ -657,11 +682,20 @@ extension Automatic {
   /// such as the tab left behind when another is dragged out, takes the original of that tile. Its
   /// own frame is one of ours and must not be saved as an original.
   private func originals(
-    _ saved: [WindowSample], after changes: [Change], from before: [Slot], now after: [Slot]
+    _ saved: [WindowSample], after changes: [Change], from before: [Slot], now after: [Slot],
+    evidence: Evidence
   ) -> [WindowSample] {
     var result = saved
     var tiles = before.first.flatMap { vacated[$0.process] } ?? [:]
     for slot in before { tiles[slot.lastSeen.id] = slot.lastSeen.frame }
+    // Even after the AX settle period, a still-visible surface cannot donate its
+    // original to a neighbor. A detached tab, in contrast, moved away from the tile.
+    if case .complete(_, _, _, _, _, _, let surfaces?) = evidence {
+      tiles = tiles.filter { id, frame in
+        guard let surface = surfaces[id], surface.isOnScreen else { return true }
+        return !tracker.matches(surface.frame, frame)
+      }
+    }
     for change in changes {
       switch change {
       case .replaced(_, let old, let current):
@@ -693,7 +727,7 @@ extension Automatic {
   }
 
   private func isVisible(_ frame: CGRect) -> Bool {
-    displays.contains { $0.area.intersects(frame) }
+    displays.restorationDisplay(for: frame) != nil
   }
 
   // MARK: Writing
@@ -805,8 +839,13 @@ extension Automatic {
       report.unrestored.append(left)
     }
     pass.connections[process] = nil
+    let pending = Set(pass.record[process].map(\.id))
+    let slots = releasedSlots[process] ?? tracker.slots.filter { $0.process == process }
     forget(process)
-    if !left.isEmpty { unrestored.insert(process) }
+    if !left.isEmpty {
+      unrestored.insert(process)
+      releasedSlots[process] = slots.filter { pending.contains($0.lastSeen.id) }
+    }
   }
 
   // MARK: Focus

@@ -39,6 +39,7 @@ extension Automatic {
         frontmost: process),
       journal: journal, lease: PassLease(), time: { now }, report: &report,
       open: { _, _ in Listed(backend: backend, evidence: evidence) })
+    try report.commitRetirements(to: journal)
     if let error = report.failures[process] { throw error }
     return report
   }

@@ -724,3 +724,15 @@ func failedRegistrationReportsPollingAndIsRepeated() async throws {
   #expect(await received.next() == .notifications(first, true))
   thread.stop()
 }
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func stopRestoresFromMemoryWhenTheJournalDisappearedBetweenPasses() async throws {
+  let worker = Worker(visible: all)
+  let session = try await AutomaticSession(worker)
+  defer { session.remove() }
+  try await session.tileOnce(worker)
+  try session.journal.save(RecoveryRecord())
+  session.manager.stopAutomatic()
+  try await session.expectRestored(worker)
+}
