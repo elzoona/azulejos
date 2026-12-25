@@ -181,6 +181,7 @@ extension Command {
     case .balance: "Balance the split"
     case .turn: "Turn the outermost split"
     case .fullscreen: "Fullscreen Layout on or off"
+    case .makeMain: "Make Main"
     case .float: "Float or return to the layout"
     case .layout(let layout): "\(layout.name) layout on this display"
     case .nextLayout: "Next layout on this display"

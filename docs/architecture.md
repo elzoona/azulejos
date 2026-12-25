@@ -51,7 +51,7 @@ A window outside every display that was never managed is ignored, because apps k
 
 What is on screen is derived from the requested trees and never written back. Slots that are set aside are left out. Slots whose home display is away follow the tiles of another display. So a window that returns finds its place, and a display that returns finds its tree. A slot's home is the display with the greatest overlap when the slot is new, unless it is a [new window](#new-windows) that follows the focus. macOS can give a reconnected display another ID, so the host maps display UUIDs to the first ID it saw.
 
-On its display, a new window fills an [empty place](#snapping) if there is one. Otherwise it goes beside the tile that had focus last there. If the new window itself has the focus, the one before it counts. Dwindle is the default.
+On its display, a new window fills an [empty place](#snapping) if there is one. Otherwise it goes beside the tile that had focus last there. If the new window itself has the focus, the one before it counts. Dwindle is the default. The [Main layout](#main-layout) differs.
 
 ### New windows
 
@@ -83,6 +83,26 @@ Each display has its own layout, which all its Spaces share, or follows the defa
 | A minimum is capped at the usable area, or it could never fit | `minimums.rs` |
 
 Frames are whole points and neighbors share exact seams. The sum of tiles and gaps equals the usable area. If minimums cannot all fit, windows stay reachable: every tile keeps its top-left corner on its display.
+
+### Main layout
+
+[MainLayout](../Sources/AzulejosCore/MainLayout.swift) decides how tiles come and go when one of them is large. The tree is an ordinary one, so [edits](#edits), [snapping](#snapping), gaps and [refused sizes](#refused-sizes) work as in every layout. `Tiling.main` has the slot of the main tile and its share beside the tree, because a tile docked across the top would otherwise look like the main one, and alone it has no share.
+
+| Situation | Effect |
+| --- | --- |
+| The layout is chosen | The tile that had focus last on each desktop becomes the main one, with 3/4 along the longer side of the display. Tiles that are set aside do not count |
+| A window opens | It joins the stack beside the focused tile there, or at its end. If a tile shares a split with the main one, it halves only its own space |
+| The user resizes the main tile | The tree has the new share. It is noted when tiles come or go, so it survives the main tile being alone. A size changed inside the stack never writes a share that a refused size took |
+| The main tile closes | Another tile in its part keeps that, such as after a snapped quarter. Otherwise the first of the stack gets its place |
+| It is minimized, or waits for its app | The view on screen has the first of the stack in its place. The requested tree keeps it. Sizes changed meanwhile go to the places on screen |
+| A tab changes | The slot is the same, so nothing happens |
+| Two tiles change places | The one that is now in the main place is the main one. **Make Main** is this swap |
+| A window is floated, or sent to another display | It is no longer the main one. It joins the stack when it returns by a command |
+| The outermost split is turned | The main tile keeps its share of that split |
+
+The stack is what shares a split with the main tile: the innermost one along the longer side of the display, or after a turn the innermost of all. `places.json` has the tile as `"main":{"slot":7,"share":0.75}` in `tiles`. A share outside 0 to 1 or a slot that is not in the tree makes the file invalid. See `MainLayoutTests.swift`, where `newWindowsNeverTouchMain` edits 100 random trees.
+
+Earlier versions refuse `settings.json` and `places.json` with the layout `main`. The first keeps tiling off there, and the second costs the remembered places. The recovery record is the same.
 
 ### Spaces
 
@@ -436,3 +456,5 @@ A normal quit attempts restoration of moves initiated in this run. After an inte
 ## Verification and next steps
 
 Run `scripts/test` for deterministic scenarios including display reconnects, tab replacement, stale frames, partial rollback, failed saves and private journal replay. `BatchTests.swift` numbers every connection, read, save and move of a batch and a restore, then fails each one before and after its effect, and in pairs. `everyFailurePointOfATwoAppPassIsRecoverable` does the same for a whole pass. `longRandomSessionsKeepEveryInvariant` runs 300 seeded sessions with apps and displays that come and go. In both random tests apps are relaunched, and with Spaces the session itself restarts from its saved places. A failure names its seed. Follow the [manual test](../README.md#test-real-windows) for isolated live qualification. The tests use fake windows and shortcut registration. Validate native key delivery, app focus and frame changes on an isolated test desktop.
+
+A random session repeats only while it draws from the same lists. A new layout or command gets seeds of its own and does not go into `Choices.recorded`.

@@ -86,6 +86,7 @@ extension TileLayout {
     case .dwindle: "dwindle"
     case .columns: "columns"
     case .rows: "rows"
+    case .main: "main"
     }
   }
 

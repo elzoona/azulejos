@@ -17,6 +17,8 @@ public enum Command: Hashable, Sendable {
   /// Flip the outermost split of the display.
   case turn
   case fullscreen
+  /// Swap the window with the main one of its display.
+  case makeMain
   /// Take a window out of the layout, or put it back.
   case float
   /// Arrange the display that has focus this way.
@@ -35,8 +37,9 @@ public enum Command: Hashable, Sendable {
   public static let assignable: [Command] =
     Direction.allCases.map { .focus($0) } + [.focusNext, .focusPrevious]
     + Direction.allCases.map { .move($0) } + [
-      .sendPrevious, .sendNext, .larger, .smaller, .balance, .turn, .fullscreen, .float,
-      .nextLayout, .layout(.dwindle), .layout(.columns), .layout(.rows), .widerGap, .narrowerGap,
+      .sendPrevious, .sendNext, .larger, .smaller, .balance, .turn, .fullscreen, .makeMain, .float,
+      .nextLayout, .layout(.dwindle), .layout(.columns), .layout(.rows), .layout(.main), .widerGap,
+      .narrowerGap,
       .stop,
     ]
 
@@ -55,10 +58,12 @@ public enum Command: Hashable, Sendable {
     case .balance: "balance"
     case .turn: "turn"
     case .fullscreen: "fullscreen-layout"
+    case .makeMain: "make-main"
     case .float: "float"
     case .layout(.dwindle): "layout-dwindle"
     case .layout(.columns): "layout-columns"
     case .layout(.rows): "layout-rows"
+    case .layout(.main): "layout-main"
     case .nextLayout: "layout-next"
     case .displayLayout: "layout-display"
     case .defaultLayout: "layout-default"
@@ -98,6 +103,8 @@ public struct LayoutSettings: Equatable, Sendable {
   /// Those that the user chose, by the key of the display. All its Spaces share it.
   public var layouts: [String: TileLayout]
   public var gap: CGFloat
+  /// The order of `nextLayout`. Tests that repeat recorded sessions leave out later layouts.
+  var cycle = TileLayout.allCases
 
   public init(
     layout: TileLayout = .dwindle, layouts: [String: TileLayout] = [:], gap: CGFloat = 8
@@ -114,9 +121,8 @@ public struct LayoutSettings: Equatable, Sendable {
     switch command {
     case .layout(let new): return .displayLayout(display.key, new)
     case .nextLayout:
-      let all = TileLayout.allCases
-      let next = ((all.firstIndex(of: layout(of: display)) ?? 0) + 1) % all.count
-      return .displayLayout(display.key, all[next])
+      let next = ((cycle.firstIndex(of: layout(of: display)) ?? 0) + 1) % cycle.count
+      return .displayLayout(display.key, cycle[next])
     default: return command
     }
   }
@@ -163,6 +169,7 @@ public struct CommandQueue: Sendable {
     case noDisplay = "no other display shows a desktop"
     case floating = "the window floats"
     case fullscreen = "Fullscreen Layout is on"
+    case noMain = "the layout of this display has no main window"
     case unchanged = "there is nothing to change"
   }
 

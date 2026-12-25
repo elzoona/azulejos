@@ -130,7 +130,7 @@ extension Arrangement {
   /// identifier to be known by later.
   private func tiles(of home: Home, with places: [Int]) -> Tiling? {
     guard let tiling = tilings[home], let room = rooms[home.display] else { return nil }
-    var tiles = Tiling(tiling.tree)
+    var tiles = Tiling(tiling.tree, main: tiling.main)
     tiles.isFullscreen = tiling.isFullscreen
     tiles.sync(places, beside: nil, layout: layout(on: home.display), in: room)
     return tiles.tree.isEmpty ? nil : tiles

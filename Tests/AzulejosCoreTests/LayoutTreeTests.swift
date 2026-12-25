@@ -113,7 +113,8 @@ extension LayoutTree {
   for layout in TileLayout.allCases {
     var tree = opened(2, layout, in: area)
     tree.sync([1, 2, 3, 4], beside: 1, layout: layout, in: area)
-    #expect(tree.slots == [1, 3, 4, 2])
+    // The first one is the main tile there, and the others follow the stack.
+    #expect(tree.slots == (layout == .main ? [1, 2, 3, 4] : [1, 3, 4, 2]))
   }
 }
 
