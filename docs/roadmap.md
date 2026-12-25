@@ -149,7 +149,7 @@ The preview already has settings. P3 still needs to settle the remaining 1.0 cho
   - [x] [Technical guide](../site/index.html) — Open locally without a build. Select Columns, Rows and Dwindle in turn. Expect four vertical strips, four horizontal strips and a nested split. Verify at phone and desktop widths.
   - [x] Q5 preview publication — [GitHub Pages](https://elzoona.github.io/azulejos/) deployed via [Publish website](https://github.com/elzoona/azulejos/actions/runs/51703719199). The live HTML, CSS and SVG matched `eb8c8eb` byte for byte over HTTPS.
   - [x] Q5 technical guide — [Publish website](https://github.com/elzoona/azulejos/actions/runs/51712360505) serves the split sequence, recovery diagram and offscreen Apps and Shortcuts screenshots from `6c090ed`. Check each tile control at mobile and desktop widths. Open both screenshots at full size and compare them with that revision.
-  - [x] Q5 project guide — Check the GitHub icon and links from Project and design to the history, design, architecture, macOS behavior, roadmap and window tracker from the [site](../site/index.html).
+  - [x] Q5 project guide — The [site](../site/index.html) introduces automatic tiling per display. Check the GitHub icon and the links in Project and design to the history, design, architecture, macOS behavior, roadmap and window tracker.
   - [ ] Q5 release — Check that the screenshots and default keys match the release candidate. Refresh the screenshots if the controls change.
 - [ ] Q6 — After release approval, publish verified artifacts and checksums, smoke-test the downloaded build and verify rollback instructions. Track incoming regressions with synthetic reproductions and rerun affected release checks for patches.
 
