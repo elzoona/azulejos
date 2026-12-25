@@ -154,7 +154,9 @@ struct LayoutPane: View {
   @ObservedObject var model: Manager
   var body: some View {
     Form {
-      Section("Layout") { LayoutPickers(model: model) }.disabled(model.fixesLayout)
+      Section("Layout") {
+        LayoutPickers(choices: LayoutChoices(model)) { model.perform($0) }
+      }.disabled(model.fixesLayout)
       Section {
         LabeledContent("Gap between tiles") {
           HStack {

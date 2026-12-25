@@ -24,9 +24,9 @@ struct AzulejosApp: App {
   /// No window opens at launch. The first scene is the menu bar item, and that needs none.
   var body: some Scene {
     MenuBarExtra {
-      MenuBar(model: delegate.manager)
+      MenuBar(state: delegate.menu, model: delegate.manager)
     } label: {
-      MenuBarIcon(model: delegate.manager)
+      MenuBarIcon(requests: delegate.manager.settingsRequests)
     }
     Settings { SettingsView(model: delegate.manager) }
     Window("Activity Log", id: "activity") {
@@ -39,6 +39,7 @@ struct AzulejosApp: App {
 @MainActor
 final class Delegate: NSObject, NSApplicationDelegate {
   let manager: Manager
+  let menu: MenuState
   private let reply: (Bool) -> Void
   /// Where the app kept its files, the newest first. It moved to `~/.config` and was renamed before
   /// that, both on 2026-12-24.
@@ -54,6 +55,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
   init(manager: Manager, reply: @escaping (Bool) -> Void) {
     self.manager = manager
+    menu = MenuState(manager)
     self.reply = reply
     super.init()
   }
@@ -68,6 +70,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
     NotificationCenter.default.addObserver(
       self, selector: #selector(menuOpened(_:)), name: NSMenu.didBeginTrackingNotification,
+      object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(menuClosed(_:)), name: NSMenu.didEndTrackingNotification,
       object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
@@ -86,7 +91,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
   @objc private func menuOpened(_ notification: Notification) {
     guard let menu = notification.object as? NSMenu, menu.supermenu == nil else { return }
+    self.menu.opened(menu)
     manager.refreshMenuFocus(ownsKeyWindow: NSApp.keyWindow != nil)
+  }
+
+  @objc private func menuClosed(_ notification: Notification) {
+    if let menu = notification.object as? NSMenu { self.menu.closed(menu) }
   }
 
   /// The menu bar item stays, and a running session must not end by closing a window.
@@ -115,23 +125,45 @@ final class Delegate: NSObject, NSApplicationDelegate {
 }
 
 /// The layout of every connected display, and that of all others.
-struct LayoutPickers: View {
-  @ObservedObject var model: Manager
-  var body: some View {
+struct LayoutChoices: Equatable {
+  struct Screen: Equatable, Identifiable {
+    let id: UInt32
+    let key: String
+    let name: String
+    /// Nil if it follows the default.
+    let layout: TileLayout?
+  }
+  let screens: [Screen]
+  let layout: TileLayout
+
+  @MainActor init(_ model: Manager) {
     let names = Desktop.displayNames()
-    ForEach(model.connected, id: \.id) { display in
+    screens = model.connected.map {
+      Screen(
+        id: $0.id, key: $0.key, name: names[$0.id] ?? "Display", layout: model.ownLayout(of: $0))
+    }
+    layout = model.layout
+  }
+}
+
+struct LayoutPickers: View {
+  let choices: LayoutChoices
+  let perform: @MainActor (Command) -> Void
+  var body: some View {
+    ForEach(choices.screens) { screen in
       Picker(
-        names[display.id] ?? "Display",
+        screen.name,
         selection: Binding(
-          get: { model.ownLayout(of: display) },
-          set: { model.perform(.displayLayout(display.key, $0)) })
+          get: { screen.layout }, set: { perform(.displayLayout(screen.key, $0)) })
       ) {
-        Text("Default (\(model.layout.name))").tag(TileLayout?.none)
+        Text("Default (\(choices.layout.name))").tag(TileLayout?.none)
         ForEach(TileLayout.allCases, id: \.self) { Text($0.name).tag(TileLayout?.some($0)) }
       }
     }
-    Picker("Default layout", selection: Binding(get: { model.layout }, set: { model.layout = $0 }))
-    {
+    Picker(
+      "Default layout",
+      selection: Binding(get: { choices.layout }, set: { perform(.defaultLayout($0)) })
+    ) {
       ForEach(TileLayout.allCases, id: \.self) { Text($0.name) }
     }
   }

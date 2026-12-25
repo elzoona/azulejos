@@ -223,6 +223,12 @@ The AX worker reads optional titles for eligible windows during previews and ord
 
 The menu checks one row only when both the frontmost process launch and its observed focused window match. The most recent focus command cannot establish that an app accepted the request. App activation and window observations update the selection. Opening the menu requests a fresh focus read on the worker, including before tiling starts. If Azulejos comes to the front without a key window, the menu keeps the previous app. A focused Azulejos window clears the checkmark.
 
+### Menu bar menu
+
+`MenuContent` is a value with everything the menu shows. `MenuState` makes a new one after the manager announces a change and publishes it only if it differs, because each update of a SwiftUI menu [closes an open submenu](macos-behavior.md#focus). While the menu is open the content stays, so items do not move under the pointer either. Only the checkmark follows the focus, and only until an item is highlighted. When the menu closes, the content catches up after the click.
+
+So an open menu can be out of date, and clicks never act on its content. A window row is checked as described below. **Layout** does nothing while a preview or a restore keeps the layout fixed. Other commands go through `Manager.perform`, which ignores window commands once tiling is off. **Stop Tiling** is never disabled.
+
 A menu click identifies the session, the logical slot, the process launch and the physical window. Before tiling starts, the worker checks fresh eligibility and raises the window without arranging anything. During automatic tiling, the selection goes through the focus queue. A fresh read can transfer a slot to another tab. The queue drops a stale or unavailable selection without choosing another window. Titles and icons play no part in matching.
 
 While tiling, shortcuts, the menu bar and the window all send a [Command](../Sources/AzulejosCore/Command.swift) through `Manager.perform`. `CommandQueue` keeps them in order until a pass that carried them out counts.

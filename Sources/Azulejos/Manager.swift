@@ -72,7 +72,7 @@ final class Manager: ObservableObject {
   private var cancelWait: (@MainActor () -> Void)?
   /// Where the settings window is, and how often something asked to show it.
   @Published var tab = SettingsTab.general
-  @Published private(set) var settingsRequests = 0
+  let settingsRequests = SettingsRequests()
   /// Failed passes in a row of each app that fails now.
   private var failing: [ProcessIdentity: Int] = [:]
   private var loop: ObservationLoop?
@@ -998,7 +998,7 @@ extension Manager {
   /// Show the settings window, which the menu bar item opens.
   func showSettings(_ tab: SettingsTab? = nil) {
     if let tab { self.tab = tab }
-    settingsRequests += 1
+    settingsRequests.count += 1
   }
 
   func startAutomatic() {
