@@ -11,28 +11,91 @@
 <body>
   <header>
     <img src="tile.svg" width="38" height="38" alt="">
-    <span>macOS 15+ &nbsp;/&nbsp; Preview</span>
+    <span>macOS 15+</span>
     <a href="https://github.com/elzoona/azulejos">GitHub ↗</a>
   </header>
   <main>
-    <div>
-      <h1>Azulejos</h1>
-      <p>A tiling window manager for Mac. Choose which apps to tile and give each display its own layout.</p>
-      <a href="https://github.com/elzoona/azulejos#build-and-open">Build the preview →</a>
-    </div>
-    <fieldset>
-      <legend>Try a window layout</legend>
-      <div class="tiles" aria-hidden="true">
-        <div></div><div></div><div></div><div></div>
+    <section class="intro">
+      <div>
+        <h1>Azulejos</h1>
+        <p>A tiling window manager for macOS. Each display keeps a separate window arrangement for each Space.</p>
+        <nav aria-label="On this page"><a href="#splits">Splits</a> <a href="#apps">App rules</a> <a href="#keys">Shortcuts</a> <a href="#restore">Recovery</a></nav>
       </div>
-      <label><input type="radio" name="layout" value="dwindle" checked>Dwindle</label>
-      <label><input type="radio" name="layout" value="columns">Columns</label>
-      <label><input type="radio" name="layout" value="rows">Rows</label>
-    </fieldset>
+      <fieldset>
+        <legend>Try a window layout</legend>
+        <div class="tiles" aria-hidden="true">
+          <div></div><div></div><div></div><div></div>
+        </div>
+        <label><input type="radio" name="layout" value="dwindle" checked>Dwindle</label>
+        <label><input type="radio" name="layout" value="columns">Columns</label>
+        <label><input type="radio" name="layout" value="rows">Rows</label>
+      </fieldset>
+    </section>
+
+    <section id="splits">
+      <h2><small>01</small> How Dwindle splits a display</h2>
+      <p>Open four windows in sequence, keeping the newest one focused. Each new window splits the focused tile along its longer dimension. The solid blue rectangle marks the new window.</p>
+      <div class="sequence">
+        <figure>
+          <div class="plan two"><span>A</span><span>B</span></div>
+          <figcaption>01 &nbsp; B opens beside A</figcaption>
+        </figure>
+        <figure>
+          <div class="plan three"><span>A</span><span>B</span><span>C</span></div>
+          <figcaption>02 &nbsp; C opens below B</figcaption>
+        </figure>
+        <figure>
+          <div class="plan four"><span>A</span><span>B</span><span>C</span><span>D</span></div>
+          <figcaption>03 &nbsp; D opens beside C</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="apps" class="pane">
+      <div>
+        <h2><small>02</small> App rules</h2>
+        <p>Open <b>Settings → Apps</b> from the menu bar. By default, the list shows exceptions. Use <b>Add App</b> to set a rule even when the app is closed.</p>
+        <dl>
+          <dt>Tile</dt><dd>Give each eligible window a place in the layout.</dd>
+          <dt>Float</dt><dd>Keep the window where you put it. Other tiles can occupy the area underneath.</dd>
+          <dt>Ignore</dt><dd>Leave the app’s windows out of tiling and movement commands.</dd>
+        </dl>
+      </div>
+      <figure>
+        <a href="apps.png"><img width="1120" height="1080" loading="lazy" src="apps.png" alt="Apps settings with Music set to Float and FaceTime set to Ignore"></a>
+        <figcaption>Settings / Apps · Example rules</figcaption>
+      </figure>
+    </section>
+
+    <section id="keys" class="pane">
+      <div>
+        <h2><small>03</small> Shortcuts</h2>
+        <p>Shortcuts are active while tiling is on. In <b>Settings → Shortcuts</b>, click a key combination and type its replacement. Clear disables a binding. Reset restores its default.</p>
+        <dl class="keys">
+          <dt>⌃⌥ ← → ↑ ↓</dt><dd>Move a tile</dd>
+          <dt>⌃⌥⌘ H J K L</dt><dd>Focus left, down, up or right</dd>
+          <dt>⌃⌥⌘ F</dt><dd>Toggle floating</dd>
+          <dt>⌃⌥⌘ Space</dt><dd>Cycle layouts on the focused display</dd>
+        </dl>
+      </div>
+      <figure>
+        <a href="shortcuts.png"><img width="1120" height="1080" loading="lazy" src="shortcuts.png" alt="Shortcuts settings with key assignments and individual Clear and Reset controls"></a>
+        <figcaption>Settings / Shortcuts · Default bindings</figcaption>
+      </figure>
+    </section>
+
+    <section id="restore">
+      <h2><small>04</small> Restoring windows</h2>
+      <p>Azulejos uses macOS Accessibility to read and change window frames. Before the first move, it saves the original size and position. Later layout changes keep that first record.</p>
+      <ol class="flow">
+        <li>Save original frame</li>
+        <li>Tile and resize</li>
+        <li>Stop or quit</li>
+        <li>Restore and verify</li>
+      </ol>
+      <p>Press <b>⌃⌥⌘ Esc</b> to stop tiling and restore the original frames. If a restore is still pending, open <b>Settings → General → Recovery</b> and choose <b>Restore originals</b>.</p>
+    </section>
   </main>
-  <footer>
-    <span>Swift 6</span>
-    <a href="https://github.com/elzoona/azulejos/blob/main/docs/swift-walkthrough.md">Code walkthrough ↗</a>
-  </footer>
+  <footer><span>Settings screenshots</span><a href="https://github.com/elzoona/azulejos/tree/6c090ed9f43d3d052ef3e0f6f80f64190dd3e5de">View the matching source ↗</a></footer>
 </body>
 </html>
