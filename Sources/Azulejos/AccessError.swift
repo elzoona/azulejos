@@ -1,10 +1,16 @@
 import ApplicationServices
 import AzulejosCore
 
-enum AccessError: SessionError, CustomStringConvertible {
+enum AccessError: SessionError, WindowWriteError, CustomStringConvertible {
   case denied, unsupported, exited
   case incomplete(String)
   case write(String)
+  case writeTimeout(String)
+
+  var mayApplyLater: Bool {
+    if case .writeTimeout = self { return true }
+    return false
+  }
   /// Accessibility was turned off after the process was found to be trusted.
   case disabled(String)
 
@@ -22,7 +28,9 @@ enum AccessError: SessionError, CustomStringConvertible {
     case .denied: "AXIsProcessTrusted() returned false"
     case .unsupported: "_AXUIElementGetWindow is unavailable"
     case .exited: "The process exited or its launch identity changed"
-    case .incomplete(let detail), .write(let detail), .disabled(let detail): detail
+    case .incomplete(let detail), .write(let detail), .writeTimeout(let detail),
+      .disabled(let detail):
+      detail
     }
   }
 
@@ -49,6 +57,7 @@ enum AccessError: SessionError, CustomStringConvertible {
       }
     let detail = "\(operation) returned \(name) (\(status.rawValue))"
     if status == .apiDisabled { throw AccessError.disabled(detail) }
+    if writing, status == .cannotComplete { throw AccessError.writeTimeout(detail) }
     throw writing ? AccessError.write(detail) : AccessError.incomplete(detail)
   }
 }

@@ -38,8 +38,12 @@ final class World: Journal, @unchecked Sendable {
     var hangs = false
     /// Moves of these fail.
     var stuck: Set<UInt32> = []
+    /// A move that times out can still take effect later.
+    var queuesMoves = false
   }
-  struct Timeout: Error {}
+  struct Timeout: WindowWriteError { var mayApplyLater = false }
+  /// What every app throws while this is set, such as after access was lost.
+  var refusal: (any Error)?
 
   var apps: [ProcessIdentity: App] = [:]
   var displays = [
@@ -218,6 +222,7 @@ final class World: Journal, @unchecked Sendable {
   func connect(_ process: ProcessIdentity) throws -> any WindowConnection {
     #expect(allowed.contains(process), "\(process.pid) must not be read")
     reads.append(process)
+    if let refusal { throw refusal }
     guard let app = apps[process], !app.hangs else { throw Timeout() }
     let listed = app.order.filter { app.windows[$0].map { $0.listed && isShown($0) } == true }
     let spaces = app.windows.compactMapValues { window in
@@ -276,7 +281,9 @@ final class World: Journal, @unchecked Sendable {
         world.record[process].first { $0.id == id }?.frame == window.home,
         "Window \(id) moves without its first original on disk")
       world.writes.append(id)
-      if world.apps[process]?.stuck.contains(id) == true { throw Timeout() }
+      if world.apps[process]?.stuck.contains(id) == true {
+        throw Timeout(mayApplyLater: world.apps[process]?.queuesMoves == true)
+      }
       window.frame = window.answer(to: frame)
       // A window that is moved to another display joins the Space that it shows.
       if window.space != nil {

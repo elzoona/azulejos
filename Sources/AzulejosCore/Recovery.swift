@@ -132,6 +132,11 @@ extension CGRect {
   }
 }
 
+/// A backend can time out while the application still has a queued write.
+public protocol WindowWriteError: Error {
+  var mayApplyLater: Bool { get }
+}
+
 public protocol WindowBackend {
   /// Read again just before a write. A window with an exclusion must not be moved.
   func exclusion(_ id: UInt32) throws -> Exclusion?
@@ -152,6 +157,14 @@ public protocol Journal {
   func load() throws -> RecoveryRecord
   /// Replace the whole record. If this throws, the old or the new one is saved.
   func save(_ record: RecoveryRecord) throws
+}
+
+extension Journal {
+  /// Retire only entries from the record that the operation actually examined.
+  public func replace(_ expected: RecoveryRecord, with remaining: RecoveryRecord) throws {
+    guard try load() == expected else { throw MoveError.stale }
+    try save(remaining)
+  }
 }
 
 /// A window that was put back as tall as its display allows, which is less than it was. Its entry is
@@ -249,7 +262,7 @@ public enum Moves {
         unrestored.append(Unrestored(process: session.process, errors: errors))
       }
     }
-    if remaining != record { try journal.save(remaining) }
+    if remaining != record { try journal.replace(record, with: remaining) }
     return unrestored
   }
 

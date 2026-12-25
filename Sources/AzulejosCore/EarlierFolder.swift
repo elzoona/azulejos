@@ -8,10 +8,14 @@ public enum EarlierFolder {
 
   /// Moves the files that `folder` does not have yet. The caller holds the lock of `folder`.
   /// Returns the held lock of the earlier folder, so that both apps never manage windows at once.
-  /// Returns nil if there is no such folder.
+  /// Reserve even a missing folder so a later launch cannot take a separate lock.
   public static func adopt(_ earlier: URL, into folder: URL) throws -> Int32? {
     let manager = FileManager.default
-    guard manager.fileExists(atPath: earlier.path) else { return nil }
+    do {
+      try manager.createDirectory(
+        at: earlier, withIntermediateDirectories: true,
+        attributes: [.posixPermissions: 0o700])
+    } catch { throw RecoveryError.unreadable }
     let lock = open(
       earlier.appendingPathComponent("session.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
     guard lock >= 0 else { throw RecoveryError.unreadable }

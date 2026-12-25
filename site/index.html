@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Azulejos — A tiling window manager for Mac</title>
+  <meta name="description" content="Choose which Mac apps to tile and give each display its own layout. Try Dwindle, Columns and Rows.">
+  <link rel="icon" href="tile.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <img src="tile.svg" width="38" height="38" alt="">
+    <span>macOS 15+ &nbsp;/&nbsp; Preview</span>
+    <a href="https://github.com/elzoona/azulejos">GitHub ↗</a>
+  </header>
+  <main>
+    <div>
+      <h1>Azulejos</h1>
+      <p>A tiling window manager for Mac. Choose which apps to tile and give each display its own layout.</p>
+      <a href="https://github.com/elzoona/azulejos#build-and-open">Build the preview →</a>
+    </div>
+    <fieldset>
+      <legend>Try a window layout</legend>
+      <div class="tiles" aria-hidden="true">
+        <div></div><div></div><div></div><div></div>
+      </div>
+      <label><input type="radio" name="layout" value="dwindle" checked>Dwindle</label>
+      <label><input type="radio" name="layout" value="columns">Columns</label>
+      <label><input type="radio" name="layout" value="rows">Rows</label>
+    </fieldset>
+  </main>
+  <footer>
+    <span>Swift 6</span>
+    <a href="https://github.com/elzoona/azulejos/blob/main/docs/swift-walkthrough.md">Code walkthrough ↗</a>
+  </footer>
+</body>
+</html>

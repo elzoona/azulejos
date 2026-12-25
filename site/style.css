@@ -1,0 +1,156 @@
+:root {
+  --ink: #133b93;
+  --paper: #faf6e8;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+body {
+  width: min(88%, 1120px);
+  margin: auto;
+  min-height: 100svh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+}
+
+header, footer {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.4rem 0;
+  font: 0.875rem "Courier New", monospace;
+}
+
+header {
+  border-bottom: 1px solid;
+}
+
+header span {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+footer {
+  border-top: 1px solid;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.28em;
+  margin-left: auto;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+main {
+  display: grid;
+  grid-template-columns: 54% 46%;
+  align-items: center;
+  padding: 6% 0;
+}
+
+h1 {
+  margin: 0 0 0 -0.04em;
+  font: normal min(11vw, 140px)/1 Georgia, serif;
+  letter-spacing: -0.07em;
+}
+
+p {
+  max-width: 19em;
+  margin: 1em 10% 1.6em 0;
+  font: clamp(1.2rem, 2.1vw, 1.65rem)/1.35 Georgia, serif;
+}
+
+main a {
+  font: bold 1.1rem Arial, sans-serif;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0;
+  border: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+legend, input {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+}
+
+.tiles {
+  grid-column: 1 / -1;
+  display: grid;
+  aspect-ratio: 1;
+  gap: clamp(4px, 0.5vw, 7px);
+  margin-bottom: 1rem;
+  grid-template: "a b b" 1fr "a c d" 1fr / 2fr 1fr 1fr;
+}
+
+.tiles div {
+  background: var(--ink) url("tile.svg") left top / 100% 50% repeat;
+}
+
+.tiles div:nth-child(1) { grid-area: a; }
+.tiles div:nth-child(2) { grid-area: b; background-size: 100% 100%; }
+.tiles div:nth-child(3) { grid-area: c; }
+.tiles div:nth-child(4) { grid-area: d; }
+
+fieldset:has([value="columns"]:checked) .tiles {
+  grid-template: "a b c d" 1fr / 1fr 1fr 1fr 1fr;
+}
+
+fieldset:has([value="columns"]:checked) .tiles div {
+  background-size: 100% 25%;
+}
+
+fieldset:has([value="rows"]:checked) .tiles {
+  grid-template: "a" 1fr "b" 1fr "c" 1fr "d" 1fr / 1fr;
+}
+
+fieldset:has([value="rows"]:checked) .tiles div {
+  background-size: 25% 100%;
+}
+
+label {
+  cursor: pointer;
+  text-align: center;
+  font: 1rem/44px "Courier New", monospace;
+  border: 1px solid;
+}
+
+label + label {
+  border-left: none;
+}
+
+label:hover {
+  text-decoration: underline;
+}
+
+label:has(:checked) {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+
+label:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+@media (max-width: 740px) {
+  body { max-width: 480px; }
+  header, footer { gap: 0.6rem; font-size: 0.75rem; padding: 1rem 0; }
+  header span { letter-spacing: 0; }
+  main { grid-template-columns: 100%; gap: 2.5rem; padding: 2rem 0; }
+  h1 { font-size: min(21vw, 116px); }
+  p { margin-right: 0; }
+  label { font-size: 0.875rem; }
+}

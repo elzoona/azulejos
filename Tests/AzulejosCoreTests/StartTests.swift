@@ -16,6 +16,8 @@ private final class Launch {
   let keys = FakeKeys()
   var trusted = true
   var locked = false
+  /// Lock the Mac at the moment that tiling ends.
+  var locksWhenTilingEnds = false
   var transition: Spaces.Transition?
   var asked = 0
   var rival: String?
@@ -30,13 +32,14 @@ private final class Launch {
   }
   deinit { try? FileManager.default.removeItem(at: folder) }
 
-  private(set) lazy var manager = Manager(
+  private(set) lazy var manager: Manager = Manager(
     folder: folder, shortcuts: keys, keyboard: FakeKeyboard(), secureInput: { false },
     snapshot: { [world] in try world.connect($0).evidence },
     connect: { [world] process, _ in try world.connect(process) },
     running: { [unowned self] in running }, frontmost: { safari }, activate: { _ in },
     screens: { [world] in world.displays }, time: time, sources: FakeSources(), held: { false },
-    windows: { [] }, showLanding: { _ in }, locked: { [unowned self] in locked },
+    windows: { [] }, showLanding: { _ in },
+    locked: { [unowned self] in locked || (locksWhenTilingEnds && !manager.automatic) },
     transition: { [unowned self] _ in transition },
     presence: { [unowned self] process in
       running.contains { $0.process == process } ? .running : .exited
@@ -229,6 +232,45 @@ func launchRecoveryWaitsThroughLockAndTransition() async throws {
   #expect(manager.automatic)
   _ = await launch.time.idle()
   manager.stopAutomatic()
+  while manager.busy { await Task.yield() }
+  #expect(launch.world.frame(1) == home && launch.world.record.isEmpty)
+}
+
+/// The restore cannot start then. Nobody asks for it again, so it has to be waited for.
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func tilingComesBackAfterAccessIsLostWhileTheMacIsLocked() async throws {
+  let launch = try Launch()
+  let manager = launch.manager
+  let home = try #require(launch.world.frame(1))
+  manager.begin()
+  await launch.settle()
+  _ = await launch.time.idle()
+  #expect(launch.world.frame(1) != home)
+  let writes = launch.world.writes.count
+  launch.trusted = false
+  launch.locksWhenTilingEnds = true
+  launch.world.refusal = AccessError.denied
+  manager.perform(.gap(20))
+  for _ in 0..<2000 where manager.automatic || manager.busy {
+    launch.time.advance(by: .milliseconds(100))
+    await Task.yield()
+  }
+  #expect(!manager.automatic && manager.wantsTiling && !manager.pending.isEmpty)
+  await launch.wait()
+  #expect(launch.world.writes.count == writes)
+  #expect(launch.world.record[safari].first { $0.id == 1 }?.frame == home)
+
+  launch.trusted = true
+  launch.world.refusal = nil
+  await launch.wait()
+  #expect(!manager.automatic && launch.world.writes.count == writes, "It is still locked")
+  launch.locksWhenTilingEnds = false
+  await launch.wait()
+  #expect(manager.automatic)
+  _ = await launch.time.idle()
+  #expect(launch.world.record[safari].first { $0.id == 1 }?.frame == home)
+  manager.perform(.stop)
   while manager.busy { await Task.yield() }
   #expect(launch.world.frame(1) == home && launch.world.record.isEmpty)
 }

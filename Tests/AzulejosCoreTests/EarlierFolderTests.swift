@@ -46,11 +46,15 @@ private final class Folders {
   #expect(folders.read("settings.json", in: folders.earlier) == "old")
 }
 
-@Test func anEarlierFolderThatIsMissingIsNotCreated() throws {
+@MainActor @Test func anEarlierCopyCannotStartAfterAFreshInstall() throws {
   let folders = try Folders()
   try FileManager.default.removeItem(at: folders.earlier)
-  #expect(try EarlierFolder.adopt(folders.earlier, into: folders.current) == nil)
-  #expect(!FileManager.default.fileExists(atPath: folders.earlier.path))
+  let current = Manager(
+    folder: folders.current, earlier: [folders.earlier], keyboard: FakeKeyboard(), running: { [] })
+  #expect(!current.blocked)
+  let previous = Manager(folder: folders.earlier, keyboard: FakeKeyboard(), running: { [] })
+  #expect(previous.blocked)
+  withExtendedLifetime(current) {}
 }
 
 @Test func nothingMovesWhileTheEarlierAppRuns() throws {
