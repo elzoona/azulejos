@@ -32,17 +32,26 @@ struct MenuBarIcon: View {
   // The signed app carries the vector in Contents/Resources. SwiftPM uses a resource bundle.
   static let mark: NSImage = {
     let url =
-      Bundle.main.url(forResource: "Gaucho", withExtension: "svg")
-      ?? Bundle.module.url(forResource: "Gaucho", withExtension: "svg")
+      Bundle.main.url(forResource: "MenuTile", withExtension: "svg")
+      ?? Bundle.module.url(forResource: "MenuTile", withExtension: "svg")
     let image = url.flatMap(NSImage.init(contentsOf:)) ?? NSImage()
     image.size = NSSize(width: 18, height: 18)
     image.isTemplate = true
     return image
   }()
 
+  @Environment(\.openSettings) private var openSettings
+  @ObservedObject var model: Manager
+
+  /// This view exists as long as the app runs, so it opens the settings for everyone.
   var body: some View {
     Image(nsImage: Self.mark)
       .accessibilityLabel("Azulejos")
+      .onChange(of: model.settingsRequests, initial: true) {
+        guard model.settingsRequests > 0 else { return }
+        openSettings()
+        NSApp.activate(ignoringOtherApps: true)
+      }
   }
 }
 
@@ -113,7 +122,6 @@ extension Manager {
 }
 
 struct MenuBar: View {
-  @Environment(\.openWindow) private var openWindow
   @ObservedObject var model: Manager
 
   private static let groups: [(name: String, commands: [Command])] = [
@@ -133,7 +141,9 @@ struct MenuBar: View {
       let fullscreen = model.session.arrangement.view(display.id).isFullscreen
       let rows = windows.filter { $0.display == display.id }
       Section("\(names[display.id] ?? "Display") · \(fullscreen ? "Fullscreen" : layout.name)") {
-        if rows.isEmpty { Text(model.hasPreview ? "No managed windows" : "No preview") }
+        if rows.isEmpty {
+          Text(model.automatic || model.hasPreview ? "No managed windows" : "Not tiled")
+        }
         ForEach(rows, id: \.key) { row in
           Toggle(isOn: Binding(get: { row.isFocused }, set: { _ in model.focus(row) })) {
             Label {
@@ -141,30 +151,22 @@ struct MenuBar: View {
             } icon: {
               row.icon
             }
-          }.disabled(model.paused || (!model.automatic && model.busy))
+          }.disabled(!model.automatic && model.busy)
         }
       }
     }
     Divider()
     if model.automatic {
-      Button("Pause Tiling") { model.pause() }.disabled(model.paused)
+      Button("Stop Tiling") { model.perform(.stop) }.disabled(!model.wantsTiling && model.busy)
       if model.isInputSecure { Text("Secure input is on. Shortcuts may not work.") }
     } else if model.blocked || !model.pending.isEmpty {
-      Button("Review Recovery…") { open() }
-    } else if model.paused {
-      Button("Resume Tiling") {
-        Task {
-          await model.resume()?.value
-          if !model.automatic { open() }
-        }
-      }.disabled(model.busy)
+      Button("Review Recovery…") { model.showSettings(.general) }
+    } else if model.wantsTiling {
+      Button("Waiting to Tile…") { model.showSettings(.general) }
     } else {
-      Button(model.canStart ? "Start Automatic Tiling" : "Preview and Start…") {
-        if model.canStart { model.startAutomatic() } else { open() }
-      }.disabled(model.busy)
+      Button("Start Tiling") { model.begin() }.disabled(model.busy)
     }
-    Menu("Layout") { LayoutPickers(model: model) }.disabled(
-      !model.automatic && (model.busy || !model.pending.isEmpty))
+    Menu("Layout") { LayoutPickers(model: model) }.disabled(model.fixesLayout)
     if model.automatic {
       Menu("Window Commands") {
         ForEach(Self.groups, id: \.name) { group in
@@ -175,14 +177,8 @@ struct MenuBar: View {
       }
     }
     Divider()
-    Button("Open Azulejos") { open() }
-    SettingsLink { Text("Settings…") }
+    Button("Settings…") { model.showSettings() }
     Button("Quit Azulejos") { NSApp.terminate(nil) }
-  }
-
-  private func open() {
-    openWindow(id: "manager")
-    NSApp.activate(ignoringOtherApps: true)
   }
 }
 

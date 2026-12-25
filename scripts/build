@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-out="$PWD/.build/preview"
+out="$PWD/.build/app"
 # Package.swift has the same.
 minimum=15.0
-source scripts/preview-signing
+source scripts/signing
 
 # Replacing a running bundle leaves a process macOS can no longer identify, and Accessibility
 # requests involving it can fail with kAXErrorAPIDisabled.
@@ -15,36 +15,40 @@ require_stopped() {
     index($0, out) == 1 { name = $0; sub(/.*\//, "", name); print "  " name " (pid " pid ")" }
   ')
   [[ -z "$running" ]] && return
-  echo "Quit these preview apps before rebuilding. Restore any tiled windows first." >&2
+  echo "Quit these apps before rebuilding. Restore any tiled windows first." >&2
   echo "$running" >&2
   exit 1
 }
 require_stopped
 previous=""
-if codesign -dv "$out/Azulejos Preview.app" 2>&1 | grep -q '^Authority='; then
+if codesign -dv "$out/Azulejos.app" 2>&1 | grep -q '^Authority='; then
   previous=signed
 fi
-pin_file="$HOME/.config/azulejos-preview/signing-identity"
-# The earlier name of the app.
-[[ -f "$pin_file" ]] || pin_file="$HOME/.config/spacegaucho-preview/signing-identity"
+# The last two are from earlier previews.
+for folder in azulejos azulejos-preview spacegaucho-preview; do
+  pin_file="$HOME/.config/$folder/signing-identity"
+  [[ -f "$pin_file" ]] && break
+done
 pinned=""
 all=""
-if [[ -f "$pin_file" && -z "${AZULEJOS_PREVIEW_IDENTITY:-}" ]]; then
+if [[ -f "$pin_file" && -z "${AZULEJOS_SIGNING_IDENTITY:-}" ]]; then
   pinned=$(cat "$pin_file")
   [[ -n "$pinned" ]] || { echo "Empty signing fingerprint in $pin_file" >&2; exit 1; }
   all=$(security find-identity -p codesigning "$HOME/Library/Keychains/login.keychain-db")
 fi
 identities=$(security find-identity -v -p codesigning)
-identity=$(choose_identity "${AZULEJOS_PREVIEW_IDENTITY:-}" "$previous" "$pinned" "$all" <<< "$identities")
+identity=$(choose_identity "${AZULEJOS_SIGNING_IDENTITY:-}" "$previous" "$pinned" "$all" <<< "$identities")
 if [[ "$identity" == - ]]; then
-  echo "Ad hoc preview signing. Accessibility permission may reset after rebuilding." >&2
+  echo "Ad hoc signing. Accessibility permission may reset after rebuilding." >&2
 elif [[ "$identity" == "$pinned" ]]; then
-  echo "Using the pinned local certificate for Azulejos Preview." >&2
+  echo "Using the pinned local certificate for Azulejos." >&2
 else
-  echo "Using Apple Development for Azulejos Preview." >&2
+  echo "Using Apple Development for Azulejos." >&2
 fi
-swift build --product Azulejos
-bin=$(swift build --show-bin-path)
+swift build -c release --product Azulejos
+bin=$(swift build -c release --show-bin-path)
+version=$(cat VERSION)
+number=$(git rev-list --count HEAD)
 if ! vtool -show-build "$bin/Azulejos" | grep -q "minos $minimum$"; then
   echo "The build is for another macOS than $minimum." >&2
   exit 1
@@ -53,32 +57,34 @@ mkdir -p "$out"
 stage=$(mktemp -d "$out/.signing.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 # Keep the bare executable out of the output. Without its bundle, macOS runs it as a background
-# process that the preview cannot select.
+# process that Azulejos cannot select.
 swiftc -swift-version 6 -target "$(uname -m)-apple-macos$minimum" Tools/TestWindows.swift -o "$stage/TestWindows"
 
 bundle() {
   local name="$1" id="$2" binary="$3" path="$stage/$1.app"
   mkdir -p "$path/Contents/MacOS"
   install -m 755 "$binary" "$path/Contents/MacOS/${binary##*/}"
-  local icon=""
-  if [[ "$id" == preview ]]; then
+  local extra=""
+  if [[ "$id" == ar.elzoona.azulejos ]]; then
     local resources="$path/Contents/Resources" icons="$stage/Azulejos.iconset"
     mkdir -p "$resources" "$icons"
-    cp Sources/Azulejos/Gaucho.svg "$resources/"
-    swift -swift-version 6 Tools/BuildIcon.swift "$resources/Gaucho.svg" "$icons"
+    cp Sources/Azulejos/MenuTile.svg "$resources/"
+    swift -swift-version 6 Tools/BuildIcon.swift site/tile.svg "$icons"
     iconutil -c icns -o "$resources/Azulejos.icns" "$icons"
     cp "$icons/icon_512x512@2x.png" "$out/Azulejos.png"
-    icon='<key>CFBundleIconFile</key><string>Azulejos.icns</string>'
+    # It lives in the menu bar, without a Dock icon.
+    extra='<key>CFBundleIconFile</key><string>Azulejos.icns</string><key>LSUIElement</key><true/>'
   fi
   cat > "$path/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>$name</string>
-<key>CFBundleIdentifier</key><string>elzoona.azulejos.$id</string>
+<key>CFBundleIdentifier</key><string>$id</string>
 <key>CFBundleExecutable</key><string>${binary##*/}</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-$icon
-<key>CFBundleVersion</key><string>1</string>
+$extra
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>$number</string>
 <key>LSMinimumSystemVersion</key><string>$minimum</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
@@ -86,8 +92,8 @@ PLIST
   # Hardened runtime stops other processes from injecting code to borrow Accessibility access.
   codesign --force --options runtime --sign "$4" "$path"
   codesign --verify --strict "$path"
-  if [[ "$id" == preview && -n "$pinned" ]]; then
-    codesign --verify -R="identifier \"elzoona.azulejos.preview\" and certificate leaf = H\"$pinned\"" "$path"
+  if [[ "$id" == ar.elzoona.azulejos && -n "$pinned" ]]; then
+    codesign --verify -R="identifier \"ar.elzoona.azulejos\" and certificate leaf = H\"$pinned\"" "$path"
   fi
   if [[ -e "$out/$name.app" ]]; then mv "$out/$name.app" "$stage/old-$name.app"; fi
   if ! mv "$path" "$out/$name.app"; then
@@ -98,5 +104,5 @@ PLIST
 }
 require_stopped
 rm -f "$out/TestWindows"
-bundle "Azulejos Preview" preview "$bin/Azulejos" "$identity"
-bundle "Test Windows" testwindows "$stage/TestWindows" -
+bundle "Azulejos" ar.elzoona.azulejos "$bin/Azulejos" "$identity"
+bundle "Test Windows" ar.elzoona.azulejos.testwindows "$stage/TestWindows" -

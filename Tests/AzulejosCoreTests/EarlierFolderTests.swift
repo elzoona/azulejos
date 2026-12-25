@@ -50,7 +50,7 @@ private final class Folders {
   let folders = try Folders()
   try FileManager.default.removeItem(at: folders.earlier)
   let current = Manager(
-    folder: folders.current, earlier: folders.earlier, keyboard: FakeKeyboard(), running: { [] })
+    folder: folders.current, earlier: [folders.earlier], keyboard: FakeKeyboard(), running: { [] })
   #expect(!current.blocked)
   let previous = Manager(folder: folders.earlier, keyboard: FakeKeyboard(), running: { [] })
   #expect(previous.blocked)
@@ -83,6 +83,37 @@ private final class Folders {
   #expect(folders.read("restore.json", in: folders.current) == "second")
 }
 
+/// The folder in Application Support of this app is newer than the one under its earlier name.
+@MainActor
+@Test func theHostTakesEachFileFromTheNewestFolderThatHasIt() throws {
+  let folders = try Folders()
+  let oldest = folders.root.appendingPathComponent("oldest")
+  try FileManager.default.createDirectory(at: oldest, withIntermediateDirectories: true)
+  let settings = { (gap: Int) in #"{"version":1,"layout":"rows","gap":\#(gap)}"# }
+  try folders.write(settings(12), "settings.json", in: folders.earlier)
+  try folders.write(settings(20), "settings.json", in: oldest)
+  try folders.write(#"{"version":1,"displays":[],"windows":[]}"#, "places.json", in: oldest)
+
+  let manager = Manager(
+    folder: folders.current, earlier: [folders.earlier, oldest], keyboard: FakeKeyboard(),
+    running: { [] })
+
+  #expect(!manager.blocked && manager.gap == 12)
+  #expect(folders.read("settings.json", in: folders.earlier) == nil)
+  #expect(folders.read("places.json", in: folders.current) != nil)
+  for folder in [folders.earlier, oldest] {
+    let second = open(folder.appendingPathComponent("session.lock").path, O_RDWR)
+    defer { close(second) }
+    #expect(flock(second, LOCK_EX | LOCK_NB) != 0, "No earlier copy can start meanwhile")
+  }
+  withExtendedLifetime(manager) {}
+}
+
+@MainActor
+@Test func theFilesLiveWhereDotfilesDo() {
+  #expect(Manager.home.path == NSHomeDirectory() + "/.config/azulejos")
+}
+
 @MainActor
 @Test func theHostOffersToRestoreWhatTheEarlierAppMoved() throws {
   let folders = try Folders()
@@ -91,7 +122,7 @@ private final class Folders {
     "restore.json", in: folders.earlier)
 
   let manager = Manager(
-    folder: folders.current, earlier: folders.earlier, keyboard: FakeKeyboard(), running: { [] })
+    folder: folders.current, earlier: [folders.earlier], keyboard: FakeKeyboard(), running: { [] })
 
   #expect(!manager.blocked)
   #expect(!manager.pending.isEmpty)

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-source scripts/preview-signing
+source scripts/signing
 a=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 b=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
 first="  1) $a \"Apple Development: Test One (1234567890)\""
@@ -15,14 +15,15 @@ both=$(printf '%s\n%s\n' "$first" "$second")
 if choose_identity "" "" <<< "$both" 2>/dev/null; then exit 1; fi
 if choose_identity "$b" "" <<< "$first" 2>/dev/null; then exit 1; fi
 if choose_identity "" signed <<< "$other" 2>/dev/null; then exit 1; fi
-local_key="  1) $a \"Azulejos Preview Local\" (CSSMERR_TP_NOT_TRUSTED)"
+local_key="  1) $a \"Azulejos Local\" (CSSMERR_TP_NOT_TRUSTED)"
 [[ $(choose_identity "" "" "$a" "$local_key" <<< "$second") == "$a" ]]
-# The certificate may still have the earlier name of the app.
-[[ $(choose_identity "" "" "$a" "${local_key/Azulejos/Spacegaucho}" <<< "$second") == "$a" ]]
+# The certificate may still have an earlier name of the app.
+[[ $(choose_identity "" "" "$a" "${local_key/Local/Preview Local}" <<< "$second") == "$a" ]]
+[[ $(choose_identity "" "" "$a" "${local_key/Azulejos/Spacegaucho Preview}" <<< "$second") == "$a" ]]
 if choose_identity "" "" "$a" "${local_key/Azulejos/Other}" <<< "" 2>/dev/null; then exit 1; fi
 [[ $(choose_identity "$b" "" "$a" "$local_key" <<< "$second") == "$b" ]]
 [[ $(choose_identity - signed "$a" "$local_key" <<< "") == - ]]
 if choose_identity "" "" "$b" "$local_key" <<< "$first" 2>/dev/null; then exit 1; fi
 if choose_identity "" "" "$a" "$first" <<< "" 2>/dev/null; then exit 1; fi
 if choose_identity "" "" "$a" "${local_key/NOT_TRUSTED/CERT_EXPIRED}" <<< "" 2>/dev/null; then exit 1; fi
-echo "Preview signing selection passed"
+echo "Signing selection passed"

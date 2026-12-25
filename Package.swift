@@ -11,7 +11,7 @@ let package = Package(
   targets: [
     .target(name: "AzulejosCore"),
     .executableTarget(
-      name: "Azulejos", dependencies: ["AzulejosCore"], resources: [.copy("Gaucho.svg")]),
+      name: "Azulejos", dependencies: ["AzulejosCore"], resources: [.copy("MenuTile.svg")]),
     .testTarget(name: "AzulejosCoreTests", dependencies: ["AzulejosCore", "Azulejos"]),
   ]
 )

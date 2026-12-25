@@ -35,6 +35,30 @@ enum Desktop {
     NSWorkspace.shared.frontmostApplication.flatMap { ProcessIdentity($0) }
   }
 
+  /// Other apps that arrange all windows. Two at once would move the same ones in turns.
+  private static let rivals = [
+    "bobko.aerospace", "com.amethyst.amethyst", "elzoona.spacegaucho", "anomaly.spaceman",
+  ]
+  /// The name of one that runs.
+  static func rival() -> String? {
+    NSWorkspace.shared.runningApplications.first {
+      rivals.contains($0.bundleIdentifier?.lowercased() ?? "")
+    }.map { $0.localizedName ?? "Another window manager" }
+  }
+
+  /// macOS shows its own request once, and lists this app in System Settings.
+  static func askAccess() {
+    _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+  }
+
+  static func openAccessSettings() {
+    if let url = URL(
+      string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+    {
+      NSWorkspace.shared.open(url)
+    }
+  }
+
   static func activate(_ process: ProcessIdentity) {
     guard let app = NSRunningApplication(processIdentifier: process.pid),
       ProcessIdentity(app) == process

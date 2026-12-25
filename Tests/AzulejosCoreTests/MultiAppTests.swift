@@ -220,6 +220,26 @@ private func expectHome(_ world: World, _ sourceLocation: SourceLocation = #_sou
   expectHome(world)
 }
 
+/// Its original stays saved after the undo. That is not a record that something else changed.
+@Test func aMoveThatTimesOutAndAppliesLaterDoesNotEndTiling() throws {
+  let world = pair()
+  world.apps[one]?.stuck = [12]
+  world.apps[one]?.queuesMoves = true
+  let report = try world.pass()
+  #expect(report.failures.keys.map(\.pid) == [1])
+  #expect(world.record[one].first { $0.id == 12 }?.frame == place(1300))
+  #expect(world.frame(21) != place(300))
+
+  // The queued move arrives.
+  world.apps[one]?.windows[12]?.frame = CGRect(x: 40, y: 40, width: 300, height: 300)
+  world.apps[one]?.stuck = []
+  try world.settle()
+  world.check()
+  #expect(world.engine.setAside.isEmpty && world.engine.plan.count == 4)
+  try world.stop()
+  expectHome(world)
+}
+
 @Test func anOccasionalFailureDoesNotAddUp() throws {
   let world = pair()
   for _ in 0..<6 {

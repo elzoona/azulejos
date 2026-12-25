@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: scripts/check
-      - run: scripts/build-preview
+      - run: scripts/build
       # Nobody grants access here, so "denied" is the answer of an app that starts.
       - name: Start the packaged app
         run: scripts/check-accessibility || [ $? -eq 1 ]

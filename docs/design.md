@@ -2,7 +2,7 @@
 
 For a worked example, start with the [Swift walkthrough](swift-walkthrough.md).
 
-These are the reasons behind the preview’s design. See [architecture](architecture.md) for implementation details and the [roadmap](roadmap.md) for progress and open checks.
+These are the reasons behind Azulejos’s design. See [architecture](architecture.md) for implementation details and the [roadmap](roadmap.md) for progress and open checks.
 
 **What matters most.** It has to work, stay simple and be good with several displays. When a feature needs complicated code or a hack, leave it to macOS and document the limit until there is a better way.
 
@@ -10,7 +10,7 @@ The Rust app is the source for macOS behavior. It is kept outside this repositor
 
 ## Order of work
 
-1. Qualify automatic tiling and the W3 Spaces behavior and the remembered places of W4 with P2 and T4. Investigate the extra write on return to a Space in T9.
+1. Qualify automatic tiling and the W3 Spaces behavior and the remembered places of W4 with P2 and T4.
 
 Every write to a window goes through a [move batch](architecture.md#move-batches).
 
@@ -38,9 +38,15 @@ Chosen on 2026-12-23 after comparing the defaults of others, read from their sou
 
 A new default must keep to arrows for windows and letters for focus, and avoid Rectangle's other ⌃⌥ letters and the shortcuts of macOS.
 
+## Starting
+
+Since the beta of 2026-12-24 Azulejos tiles all apps as soon as it is open, like other window managers. Before, it asked for the set of apps and for a confirmation that other managers are off. That fits a test, not daily use. The check for other managers is now made by the app. The old way stays in the Developer pane for tests with a few apps. Quitting still restores the original frames, because an app that rearranged everything should also undo it.
+
 ## Floats
 
 A float is a window that is excluded from the layout. There is one such state. Pinned windows were removed on 2026-12-23. The name suggests a window fixed in place, and the only difference was that commands ignored it.
+
+Since 2026-12-24 an app can be set to float. The rule decides about new windows and changes the open ones once. It does not hold on to them, so ⌃⌥⌘F still works for each window. Only small Apple utilities float by default: Calculator, Digital Color Meter and Stickies. Password managers, launchers and System Settings are a matter of taste, so the user decides about them in Settings.
 
 Floats snap to edges like windows do in macOS and Rectangle. This is our own snapping. The one of macOS has a single switch for all windows, so with it on, macOS would also move the tiles.
 

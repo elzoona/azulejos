@@ -1,10 +1,10 @@
-# Swift preview architecture
+# Azulejos architecture
 
 New to the code? [Follow a window through the Swift implementation](swift-walkthrough.md), then use this page as a reference.
 
-The root Swift package has two products. AzulejosCore provides the deterministic tracker, layouts, the automatic session and move batches with an injectable recovery journal. Azulejos hosts the AppKit lifecycle and SwiftUI controls. The disposable Test Windows app is built separately by `scripts/build-preview`. Neither app depends on the Rust reference.
+The root Swift package has two products. AzulejosCore provides the deterministic tracker, layouts, the automatic session and move batches with an injectable recovery journal. Azulejos hosts the AppKit lifecycle and SwiftUI controls. The disposable Test Windows app is built separately by `scripts/build`. Neither app depends on the Rust reference.
 
-The [Boina silhouette](../Sources/Azulejos/Gaucho.svg) supplies the 18-point menu template and the app icon. The beret, face and scarf form one solid, left-facing shape. Only the exterior is transparent. SwiftPM copies the vector as a package resource. The signed preview carries it in `Contents/Resources` alongside the icon rendered by [BuildIcon.swift](../Tools/BuildIcon.swift). The build also exports a 1024-pixel PNG in `.build/preview`.
+The app icon and website share [one ceramic tile](../site/tile.svg). [BuildIcon.swift](../Tools/BuildIcon.swift) renders ten PNGs for the bundle’s Azulejos.icns and the build exports the largest as `.build/app/Azulejos.png`. The 18-point menu template uses the [four open petals and corner dots](../Sources/Azulejos/MenuTile.svg) on a transparent background, copied as a SwiftPM resource and into the signed app’s `Contents/Resources`.
 
 ## Snapshot and layout
 
@@ -86,7 +86,7 @@ Frames are whole points and neighbors share exact seams. The sum of tiles and ga
 
 ### Spaces
 
-[Spaces](../Sources/Azulejos/Spaces.swift) asks the window server which Space each display shows and which one each window is on. It uses private calls that only read. If the connection, display list or window membership lookup is unavailable, the preview falls back to one Space. Losing only `SLSManagedDisplayIsAnimating` disables direct slide detection. Space notifications and the overview check still work independently.
+[Spaces](../Sources/Azulejos/Spaces.swift) asks the window server which Space each display shows and which one each window is on. It uses private calls that only read. If the connection, display list or window membership lookup is unavailable, Azulejos falls back to one Space. Losing only `SLSManagedDisplayIsAnimating` disables direct slide detection. Space notifications and the overview check still work independently.
 
 | Situation | Effect |
 | --- | --- |
@@ -159,6 +159,20 @@ A float that is dragged to an edge of a display is snapped to the same [parts](#
 
 A float keeps its first original, and stopping restores it. The next start puts it back as a float, see [remembered places](#remembered-places).
 
+### Float rules
+
+The user can set an app to float. It is known by its bundle identifier, so one without cannot have a [rule](../Sources/AzulejosCore/FloatRule.swift). The settings keep the rules, and every pass gets them.
+
+| Situation | Effect |
+| --- | --- |
+| A window without a place opens | It floats at the size its app gave it. Like every [new window](#new-windows) it goes to the display with focus, to the same spot there |
+| A window has a [remembered place](#remembered-places) | It gets that, so one that the user tiled stays a tile |
+| A rule is made | The tiles of the app become floats where they are, also minimized ones and those on other Spaces. Its tiles that wait for its next launch are dropped |
+| A rule is removed | Its floats get tiles on the desktop they are on, also those that the user floated one by one. Its floats that wait are dropped |
+| The user floats or tiles a single window | That lasts until the rule changes |
+
+`Arrangement.floating` has the rules that were applied last, and only a difference changes windows that are here. A discarded pass loses both together, so the next one applies the change again. `places.json` has them too. Otherwise a rule made while nothing is tiled could not be told from a window that the user tiled on purpose.
+
 ### Remembered places
 
 When an app exits, the places of its windows [wait](../Sources/AzulejosCore/Departed.swift) for its next launch. The app is known by its bundle identifier. A tile stays in the requested tree like that of a minimized window, so the others fill the space on screen and its split and size are still there. A float keeps its frame. Restarting Azulejos or the Mac uses the same thing: every saved place waits, and running windows take theirs.
@@ -185,7 +199,7 @@ If the tiles of a desktop changed between such a late close and the exit, the wi
  "windows":[{"slot":7,"app":"com.example.app","frames":[[[80,90],[600,400]]],"float":{"offset":[80,65],"size":[600,400]}}]}
 ```
 
-`tiles` is the tree with its weights and the Fullscreen Layout flag. `slot` is a number of our own, not a window ID. New slots are numbered after the saved ones. The file has no titles, document paths or process IDs. Display and Space IDs can change after a restart, so both are named by their UUIDs. Without UUIDs for desktops their order is used. A display that is not connected keeps its places.
+`tiles` is the tree with its weights and the Fullscreen Layout flag. `slot` is a number of our own, not a window ID. `floating`, if present, lists the apps with a [float rule](#float-rules) at that time. New slots are numbered after the saved ones. The file has no titles, document paths or process IDs. Display and Space IDs can change after a restart, so both are named by their UUIDs. Without UUIDs for desktops their order is used. A display that is not connected keeps its places.
 
 Nothing depends on this file. If it is damaged, unreadable or from a newer version, the log says so, the file stays as it is and tiling works without it. A failed save is logged once and tried again with the next change. It is separate from the [recovery record](#recovery-record), which alone decides what is restored. A remembered place never causes a write by itself. It only gives a new window of an included app a tile or a float, which is written like any other.
 
@@ -209,7 +223,7 @@ The AX worker reads optional titles for eligible windows during previews and ord
 
 The menu checks one row only when both the frontmost process launch and its observed focused window match. The most recent focus command cannot establish that an app accepted the request. App activation and window observations update the selection. Opening the menu requests a fresh focus read on the worker, including before tiling starts. If Azulejos comes to the front without a key window, the menu keeps the previous app. A focused Azulejos window clears the checkmark.
 
-A menu click identifies the preview or session, the logical slot, the process launch and the physical window. In the preview, the worker checks fresh eligibility and raises the window without arranging anything. During automatic tiling, the selection goes through the focus queue. A fresh read can transfer a slot to another tab. The queue drops a stale or unavailable selection without choosing another window. Titles and icons play no part in matching.
+A menu click identifies the session, the logical slot, the process launch and the physical window. Before tiling starts, the worker checks fresh eligibility and raises the window without arranging anything. During automatic tiling, the selection goes through the focus queue. A fresh read can transfer a slot to another tab. The queue drops a stale or unavailable selection without choosing another window. Titles and icons play no part in matching.
 
 While tiling, shortcuts, the menu bar and the window all send a [Command](../Sources/AzulejosCore/Command.swift) through `Manager.perform`. `CommandQueue` keeps them in order until a pass that carried them out counts.
 
@@ -244,9 +258,24 @@ The manager sends events to a bounded main-actor log shared with a separate Swif
 
 ## Automatic sessions
 
-`Automatic` in the core is the session of any number of processes. `Automatic.run` is one pass. The host requires explicit consent for the set of apps on screen. If the set of included process identities changed since the preview, it shows the list again instead of starting. It then registers the [shortcuts](#shortcuts). One that is refused is named and does not prevent the start, because the menu offers Pause Tiling and the window offers Stop and restore. No Dock shortcuts are disabled. The [shortcut table](../README.md#shortcuts) lists the bindings.
+`Automatic` in the core is the session of any number of processes. `Automatic.run` is one pass. The host reads the included apps first. If the set of included process identities changed since then, it reads again instead of starting. It then registers the [shortcuts](#shortcuts). One that is refused is named and does not prevent the start, because the menu offers Stop Tiling. No Dock shortcuts are disabled. The [shortcut table](../README.md#shortcuts) lists the bindings.
 
-The menu lists bound slots by display, including floats. Pause remembers the included process identities in memory and uses the normal stop and restore path. Pending recovery takes priority over Resume. Resume previews again and reuses consent only for a matching, nonempty process set. A new preview or a change to app selection clears the remembered set. See `menuListsManagedWindowsAndResumesOnlyTheSameApps`.
+The menu lists bound slots by display, including floats. See `menuListsManagedWindows`.
+
+### Starting by itself
+
+`Manager.begin` runs at launch and from **Start Tiling**. It records that the user wants tiling and takes one step at a time. Whatever ends an operation asks for the next step. **Stop Tiling** ends the wish, also while it waits.
+
+| Step | If it cannot go on |
+| --- | --- |
+| Accessibility access is granted | Asks once, then looks every 2 s |
+| No other app that arranges all windows runs, see `Desktop.rival` | Looks every 2 s |
+| The session is unlocked, displays are present and no transition or overview is detected | Checks again after 2 s before attempting recovery. A session that ends then, such as by lost access, waits here too |
+| Nothing is left of an earlier session. Entries of exited apps are dropped, others are restored once | Waits for a Space change or for **Restore originals** |
+| Settings loaded successfully or no file existed | Stops automatic startup so defaults cannot override exclusions. Recovery above still runs |
+| The included apps were read | Reads them again after 2 s |
+
+It then starts without confirmation. The Developer pane keeps the manual way, with a preview and explicit consent for its set of apps. Losing access during a session ends it but not the wish, so it goes on once access is back. A session that ends because its recovery record is gone or unusable also ends the wish. See `StartTests.swift`.
 
 ### Which apps
 
@@ -346,9 +375,9 @@ Each write resizes, positions and resizes the window again. See [macOS behavior]
 
 The session compares the complete journal with its last successful save, including changes from discarded passes. If the record disappears during a session, the next pass or Stop rebuilds it from memory and ends tiling for restoration. A different nonempty record blocks recovery and stays untouched. An interruption that also loses the in-memory copy cannot be repaired this way.
 
-The preview holds an exclusive session lock in `~/Library/Application Support/Azulejos Swift Preview/`. The private `restore.json` contains only a format version, process identities, physical window IDs and original frames. Entries are grouped by process launch (PID and launch time), so the same window ID can appear under two launches. Writes use a mode-0600 temporary file, synchronization and atomic rename. If a save fails, the old or the new record is whole on disk, and nothing that depends on it is written. The preview never touches the installed app's recovery data.
+Azulejos holds an exclusive session lock in `~/.config/azulejos/`. The private `restore.json` contains only a format version, process identities, physical window IDs and original frames. Entries are grouped by process launch (PID and launch time), so the same window ID can appear under two launches. Writes use a mode-0600 temporary file, synchronization and atomic rename. If a save fails, the old or the new record is whole on disk, and nothing that depends on it is written. Azulejos never touches the installed app's recovery data.
 
-The app was called Spacegaucho until 2026-12-24. At launch, [EarlierFolder](../Sources/AzulejosCore/EarlierFolder.swift) takes the lock in `Spacegaucho Swift Preview` and moves over the files that the current folder does not have, `restore.json` first. It creates the earlier folder if needed and keeps that lock until it quits, so both apps never manage windows at once. If both folders have originals, nothing moves and the app stays blocked. See `EarlierFolderTests.swift`.
+The files were in Application Support until 2026-12-24, in `Azulejos Swift Preview` and before that in `Spacegaucho Swift Preview`, the earlier name. At launch, [EarlierFolder](../Sources/AzulejosCore/EarlierFolder.swift) goes through both, the newest first. It creates each folder if needed, takes the lock there and moves over the files that the current folder does not have, `restore.json` first. The locks are kept until the app quits, so an earlier copy never manages windows at the same time. If a second folder has originals too, its record stays there and the app stays blocked. See `EarlierFolderTests.swift`.
 
 ```json
 {"version":2,"processes":[{"process":{"pid":42,"launchedAt":100},"originals":[{"id":1,"frame":[[0,0],[600,400]]}]}]}
@@ -356,14 +385,16 @@ The app was called Spacegaucho until 2026-12-24. At launch, [EarlierFolder](../S
 
 A record without a version is the earlier format with one process at the top level. It is still read, and only the next ordinary save rewrites it. An earlier preview refuses the new format.
 
-The preview keeps `settings.json` beside the recovery record. `places.json` has the [remembered places](#remembered-places). Only the copy holding the session lock writes them, and an invalid file is never overwritten. The keys added for app choices are optional, so files of earlier previews still load.
+Azulejos keeps `settings.json` beside the recovery record. `places.json` has the [remembered places](#remembered-places). Only the copy holding the session lock writes them, and an invalid file is never overwritten. The keys added for app choices are optional, so files of earlier previews still load. `included` and `excluded` hold decisions of the user. Changing `newApps` adds one only for a running app whose state would otherwise change, see `AppChoice.setDefault`. Without `floating`, the small utilities in `AppChoice.utilities` float. Once saved, the list is complete, even if it is empty. So a default that the user turned off does not return, and one that a later version adds does not change a saved choice.
 
-The preview does not move windows if it cannot use the record. It leaves the file unchanged, and even a save refuses to replace it. `RecoveryError` keeps the reasons apart, and the panel names each one:
+Both files are written through a link, because an atomic write would replace it and cut it off from a dotfile manager. `places.json` has mode 0600, since something else may have made `~/.config/azulejos` readable for others. The recovery record replaces a link, because it belongs to this Mac.
+
+Azulejos does not move windows if it cannot use the record. It leaves the file unchanged, and even a save refuses to replace it. `RecoveryError` keeps the reasons apart, and the panel names each one:
 
 | Reason | Meaning |
 | --- | --- |
-| `inUse` | Another copy, or the app under its earlier name, holds the session lock |
-| `earlierRecord` | This folder and the one of the earlier name both have originals |
+| `inUse` | Another or an earlier copy holds the session lock |
+| `earlierRecord` | This folder and an earlier one both have originals |
 | `unreadable` | The file or its folder cannot be opened |
 | `damaged` | Not the expected JSON |
 | `invalid` | An entry cannot be right: a repeated process or window, no windows, ID or PID zero, or an unusable frame |
@@ -373,7 +404,7 @@ The preview does not move windows if it cannot use the record. It leaves the fil
 
 `Moves.restore` opens each process by its exact launch. An app that cannot be opened, a window that fails, or a saved frame whose top edge is off all displays or whose body misses the usable area of its title-bar display keeps its entries. The record has no display UUID. A different display occupying the same coordinates can qualify. The display with the longest overlap along the top edge determines the fullscreen check and sizing area. Everything else is still restored. Entries are removed in one save at the end, and only for windows whose frame was read back. Repeating it is safe, because a window that is already back is not written. Stop, quit and manual recovery check for a locked session, missing displays and desktop transitions before starting. A quit with no safe desktop leaves the journal in place. Standalone recovery still uses a single display snapshot without a pass lease. Restoration, rollback and clearing exited apps compare the journal again before retiring entries. The session locks exclude cooperating writers. The comparison and file replacement cannot exclude an external edit between those operations.
 
-A normal quit attempts restoration of moves initiated in this run. After an interruption the next launch waits for explicit restoration. Reconnect missing displays and expose the original windows first. Restoration uses the original physical IDs. A minimized, hidden or fullscreen window keeps its entry until it is shown and restoration is repeated. A window on another Space also keeps it, and so does one whose original is on a display that shows a fullscreen window. If any failure was `.elsewhere` or `.displayCovered`, a Space change schedules a retry of the pending record after 700 ms. The retry waits out detected transitions. Other failures alone require a manual retry. If a window has closed or changed identity, its entry may remain until the original process exits. The preview does not infer a replacement during recovery. Once the process has exited, use **Clear exited apps**. It drops the entries of apps that certainly exited and keeps those of all others. Do not delete a pending journal.
+A normal quit attempts restoration of moves initiated in this run. After an interruption the next launch restores once before it tiles. If that is incomplete, tiling stays off until the rest is restored. Reconnect missing displays and expose the original windows first. Restoration uses the original physical IDs. A minimized, hidden or fullscreen window keeps its entry until it is shown and restoration is repeated. A window on another Space also keeps it, and so does one whose original is on a display that shows a fullscreen window. If any failure was `.elsewhere` or `.displayCovered`, a Space change schedules a retry of the pending record after 700 ms. The retry waits out detected transitions. Other failures alone require a manual retry. If a window has closed or changed identity, its entry may remain until the original process exits. Azulejos does not infer a replacement during recovery. Once the process has exited, use **Clear exited apps**. It drops the entries of apps that certainly exited and keeps those of all others. Do not delete a pending journal.
 
 ## Verification and next steps
 

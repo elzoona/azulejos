@@ -38,7 +38,7 @@ The reference app handles more cases than are listed here. Add them when their b
 | There is no public way to get the window ID of an Accessibility element | Apple offers none | Looks up the private `_AXUIElementGetWindow` and fails the AX connection with `AccessError.unsupported` if it is missing. Only denied or disabled access counts as permission loss | `withoutTheWindowCallAnAppCannotBeRead` |
 | A minimized standard window can be reported as a dialog | Assumed | Checks for minimized before the kind of window | `Exclusion.classify` |
 | Some windows do not answer for every attribute | Rust app | Reads attributes only when needed and tells a missing one from a failed read | `Accessibility.lacking` |
-| While the screen is locked, Accessibility reports every window as gone | Rust app | Runs no pass while locked | [Observation loop](architecture.md#observation-loop) |
+| While the screen is locked, Accessibility reports every window as gone | Rust app | Runs no pass while locked. Startup also waits before restoration and retries after unlock, tested in `launchRecoveryWaitsThroughLockAndTransition` and `tilingComesBackAfterAccessIsLostWhileTheMacIsLocked` | [Observation loop](architecture.md#observation-loop) |
 | An app that hangs blocks each call until its timeout | Apple | Uses a 500 ms timeout and reads that app less often | `ObservationSchedule` |
 
 ## Quitting and launching apps
@@ -131,7 +131,15 @@ On macOS 15, [CI reached the 15-minute job limit](https://github.com/elzoona/azu
 
 In an [earlier macOS 15 run](https://github.com/elzoona/azulejos/actions/runs/51704192250), two tests exceeded one minute and many finished together after 60–69 seconds. Time spent waiting for the main actor counts toward that limit. CPU contention from the randomized sessions is a suspected cause of the delay. The host tests now share a five-minute limit, below the job timeout, with all seeds retained.
 
-A clean `scripts/test` run at `16723a3` produced the Azulejos executable before running tests. The [test target](../Package.swift) depends on both Swift targets, so [the check script](../scripts/check) uses that build once. Recheck this if the test dependencies change. Bundling and signing still require `scripts/build-preview`.
+A clean `scripts/test` run at `16723a3` produced the Azulejos executable before running tests. The [test target](../Package.swift) depends on both Swift targets, so [the check script](../scripts/check) uses that build once. Recheck this if the test dependencies change. Bundling and signing still require `scripts/build`.
+
+The SDK of the Command Line Tools declares `@State` of SwiftUI as a macro but has no plugin for it: `external macro implementation type 'SwiftUIMacros.StateMacro' could not be found`. Measured on 2026-12-24 on 27.2. State of a view is therefore a `@StateObject`, as in [SettingsView](../Sources/Azulejos/SettingsView.swift).
+
+## Files
+
+| Behavior | Known by | What the code does | Evidence |
+| --- | --- | --- | --- |
+| `Data.write` with `.atomic` replaces a symbolic link by a file and leaves its target as it was | Measured, 27.2, with a temporary folder | Resolves the link before it saves the settings or places, so a file linked by a dotfile manager stays linked | `savingKeepsALinkToTheSettings` |
 
 ## Threads
 
@@ -141,16 +149,20 @@ A clean `scripts/test` run at `16723a3` produced the Azulejos executable before 
 
 ## Permission, signing and launching
 
+A menu bar app without a Dock icon (`LSUIElement`) opens no window at launch if its first SwiftUI scene is the `MenuBarExtra`. Its label is a view that exists from the start, and `openSettings` from there works as often as needed. The window gets the keyboard only after `NSApp.activate`. Measured on 27.2 with a small app of its own. [MenuBarIcon](../Sources/Azulejos/MenuBar.swift) relies on it.
+
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
-| `codesign --verify --strict` can report `CSSMERR_TP_NOT_TRUSTED` in a restricted sandbox | The same locally signed bundle verified on disk and met its designated requirement outside the sandbox | Verify with access to the user’s normal trust settings. Keep the pinned identity and signature checks | `scripts/build-preview` |
-| A menu template uses the shape’s opacity, so gaps between paths show through | Inspected AppKit renders at 18, 36 and 256 pixels | Draw the beret, face and scarf as one filled path with a transparent exterior | `boinaIsSolidFromCrownToScarf` |
-| `iconutil` reported “Invalid Iconset” for a valid set of ten PNGs inside the build sandbox | The same files converted successfully with normal system access | Build the icon with the macOS tools before signing. A failed conversion stops the preview build before bundle replacement | `Tools/BuildIcon.swift`, `scripts/build-preview` |
-| AXTitle may be empty, unavailable or contain a document path | Defensive assumption, synthetic menu test | Skip titles containing a slash or backslash, use numbered app names as needed and stop asking that app for titles on a timeout | `menuListsManagedWindowsAndResumesOnlyTheSameApps`, `Accessibility.readMenuTitles` |
-| An app can exit between the last observation and menu display | Assumed race, covered for resume by `menuListsManagedWindowsAndResumesOnlyTheSameApps` | Check the launch before using its icon, fall back to a window symbol and require confirmation for a changed app set on resume | `MenuBar.swift`, `Manager.swift` |
+| `codesign --verify --strict` can report `CSSMERR_TP_NOT_TRUSTED` in a restricted sandbox | The same locally signed bundle verified on disk and met its designated requirement outside the sandbox | Verify with access to the user’s normal trust settings. Keep the pinned identity and signature checks | `scripts/build` |
+| SwiftUI settings panes can render without bringing a window onscreen | Seen with `NSHostingView.cacheDisplay` for Apps and Shortcuts at 560 × 540 points | Capture only the pane with an isolated settings folder, example rules and empty running-app and display lists. This avoids desktop content and does not test live input | [Apps](../site/apps.png), [Shortcuts](../site/shortcuts.png) |
+| A menu template uses the shape’s opacity, so gaps between paths show through | Inspected AppKit renders at 18 and 36 pixels | The website tile would appear as a solid square. Use a transparent background and cut out each petal center so macOS can tint the mark | `tileMenuMarkKeepsOpenPetals` |
+| `codesign --verify --strict` returned `CSSMERR_TP_NOT_TRUSTED` inside the sandbox for a locally signed build | The same bundle passed the same check with normal system access on 2026-12-24 | Verify with access to local trust settings before diagnosing a signing failure | Local app icon build |
+| `iconutil` reported “Invalid Iconset” for a valid set of ten PNGs inside the build sandbox | The same files converted successfully with normal system access | Build the icon with the macOS tools before signing. A failed conversion stops the build before bundle replacement | `Tools/BuildIcon.swift`, `scripts/build` |
+| AXTitle may be empty, unavailable or contain a document path | Defensive assumption, synthetic menu test | Skip titles containing a slash or backslash, use numbered app names as needed and stop asking that app for titles on a timeout | `menuListsManagedWindows`, `Accessibility.readMenuTitles` |
+| An app can exit between the last observation and menu display | Assumed race | Check the launch before using its icon and fall back to a window symbol | `MenuBar.swift`, `Manager.swift` |
 | Accessibility access follows the signature. With a stable certificate it survived a rebuild with another code hash. An ad hoc build can lose it | Measured with `scripts/check-accessibility` for the certificate | Uses a pinned identity when configured, otherwise selects Apple Development or falls back to ad hoc signing unless overridden | B8 in the [roadmap](roadmap.md) |
-| After the bundle of a running app is replaced, Accessibility calls that involve it can fail with `kAXErrorAPIDisabled` (-25211), even though access is granted | Seen | The build stops while a preview app runs | `scripts/build-preview` |
+| After the bundle of a running app is replaced, Accessibility calls that involve it can fail with `kAXErrorAPIDisabled` (-25211), even though access is granted | Seen | The build stops while a preview app runs | `scripts/build` |
 | A program without an app bundle runs as a background process and cannot be chosen as an app | Seen | The build leaves only app bundles in its output | B11 in the [roadmap](roadmap.md) |
-| Accessibility access does not follow an app to a new bundle identifier, even with the same certificate | Measured, 27.2, on 2026-12-24: `scripts/check-accessibility` reported denied after the rename from `elzoona.spacegaucho.preview` to `elzoona.azulejos.preview` | Nothing. Grant access to the renamed app once | None |
+| Accessibility access does not follow an app to a new bundle identifier, even with the same certificate | Measured, 27.2, on 2026-12-24: `scripts/check-accessibility` reported denied after the rename from `elzoona.spacegaucho.preview` to `elzoona.azulejos.preview`, and again with `ar.elzoona.azulejos` | Nothing. Grant access to the renamed app once | None |
 | A program can use Accessibility on its own windows without permission, on its main thread. The same calls from a background thread hung | Measured, 27.2.1 | Nothing. Useful for trying things on a disposable window | None |
-| Quitting by force skips restoration | Seen | Originals are on disk before the first move. The next launch reports `Preview started with pending restoration` and waits for **Restore originals** | [Restoration](architecture.md#restoration) |
+| Quitting by force skips restoration | Seen | Originals are on disk before the first move. The next launch reports `Azulejos started with pending restoration` and restores them before it tiles | [Restoration](architecture.md#restoration) |

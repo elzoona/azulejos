@@ -31,6 +31,8 @@ final class Manager: ObservableObject {
   @Published private var unnamed: [ProcessIdentity: Bool] = [:]
   /// What the user chose. A running session follows through the command queue.
   @Published private var arranged = LayoutSettings()
+  /// A preview is read or a restore is due, so the layout cannot change now.
+  var fixesLayout: Bool { !automatic && (busy || !pending.isEmpty) }
   /// For displays without a layout of their own.
   var layout: TileLayout {
     get { arranged.layout }
@@ -56,13 +58,21 @@ final class Manager: ObservableObject {
   /// Included apps that the last preview or pass could not read.
   @Published private(set) var unreadable: Set<ProcessIdentity> = []
   @Published private(set) var displays: [Display] = []
-  @Published var message = "Preview to see which windows would be tiled."
+  @Published var message = "Tiling is off."
   @Published var busy = false
   @Published var pending = RecoveryRecord()
   @Published var confirmed = false
   @Published private(set) var automatic = false
-  @Published private var pausedApps: Set<ProcessIdentity>?
-  var paused: Bool { pausedApps != nil }
+  /// The user wants tiling, also while something keeps it from starting.
+  @Published private(set) var wantsTiling = false
+  @Published private(set) var needsAccess = false
+  /// The steps before a start that were tried and must not repeat at once.
+  private var triedRestore = false
+  private var triedPreview = false
+  private var cancelWait: (@MainActor () -> Void)?
+  /// Where the settings window is, and how often something asked to show it.
+  @Published var tab = SettingsTab.general
+  @Published private(set) var settingsRequests = 0
   /// Failed passes in a row of each app that fails now.
   private var failing: [ProcessIdentity: Int] = [:]
   private var loop: ObservationLoop?
@@ -76,6 +86,9 @@ final class Manager: ObservableObject {
   private let locked: @MainActor () -> Bool
   private let transition: @MainActor ([Display]) -> Spaces.Transition?
   private let presence: @MainActor (ProcessIdentity) -> Presence
+  private let trusted: @MainActor () -> Bool
+  private let askAccess: @MainActor () -> Void
+  private let rival: @MainActor () -> String?
   private let shortcuts: any ShortcutRegistration
   private let keyboard: any KeyboardSource
   private let secureInput: @MainActor () -> Bool
@@ -87,10 +100,16 @@ final class Manager: ObservableObject {
   private var awaitsSpace = false
   @Published private(set) var hasPreview = false
   private var lock: Int32 = -1
-  /// Keeps the app under its earlier name from managing windows at the same time.
-  private var earlierLock: Int32 = -1
+  /// Keep earlier copies of the app from managing windows at the same time.
+  private var earlierLocks: [Int32] = []
+  /// Where all files are. It is a place that dotfile managers know.
+  static let home = URL.homeDirectory.appending(
+    path: ".config/azulejos", directoryHint: .isDirectory)
+  /// Whether changes are lost, because the file could not be read or written.
+  @Published private(set) var settingsFailed = false
   private let journal: FileJournal
   private let settings: SettingsFile
+  let settingsURL: URL
   /// Off until loading succeeds, so an invalid file or a second copy never overwrites settings.
   private(set) var savesSettings = false
   private let placesFile: PlacesFile
@@ -103,13 +122,12 @@ final class Manager: ObservableObject {
 
   deinit {
     if lock >= 0 { close(lock) }
-    if earlierLock >= 0 { close(earlierLock) }
+    for held in earlierLocks { close(held) }
   }
 
   init(
-    folder: URL = URL.applicationSupportDirectory.appendingPathComponent(
-      "Azulejos Swift Preview", isDirectory: true),
-    earlier: URL? = nil,
+    folder: URL = Manager.home,
+    earlier: [URL] = [],
     shortcuts: any ShortcutRegistration = Shortcuts(),
     keyboard: any KeyboardSource = SystemKeyboard(),
     secureInput: @escaping @MainActor () -> Bool = { IsSecureEventInputEnabled() },
@@ -127,7 +145,10 @@ final class Manager: ObservableObject {
     showLanding: @escaping @MainActor (CGRect?) -> Void = { LandingOutline.shared.show($0) },
     locked: @escaping @MainActor () -> Bool = { SessionState.locked() },
     transition: @escaping @MainActor ([Display]) -> Spaces.Transition? = { Spaces.transition($0) },
-    presence: @escaping @MainActor (ProcessIdentity) -> Presence = { Presence($0) }
+    presence: @escaping @MainActor (ProcessIdentity) -> Presence = { Presence($0) },
+    trusted: @escaping @MainActor () -> Bool = { AXIsProcessTrusted() },
+    askAccess: @escaping @MainActor () -> Void = { Desktop.askAccess() },
+    rival: @escaping @MainActor () -> String? = { Desktop.rival() }
   ) {
     if let snapshot {
       readFocus = { try? snapshot($0).focused }
@@ -164,11 +185,15 @@ final class Manager: ObservableObject {
     self.locked = locked
     self.transition = transition
     self.presence = presence
+    self.trusted = trusted
+    self.askAccess = askAccess
+    self.rival = rival
     self.shortcuts = shortcuts
     self.keyboard = keyboard
     self.secureInput = secureInput
     journal = FileJournal(directory: folder)
     settings = SettingsFile(directory: folder)
+    settingsURL = folder.appendingPathComponent("settings.json")
     placesFile = PlacesFile(directory: folder)
     do {
       try FileManager.default.createDirectory(
@@ -176,12 +201,13 @@ final class Manager: ObservableObject {
       lock = open(folder.appendingPathComponent("session.lock").path, O_CREAT | O_RDWR, 0o600)
       guard lock >= 0 else { throw RecoveryError.unreadable }
       guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw RecoveryError.inUse }
-      if let earlier, let held = try EarlierFolder.adopt(earlier, into: folder) {
-        earlierLock = held
+      // The newest first, because a file that is here already stays.
+      for earlier in earlier {
+        if let held = try EarlierFolder.adopt(earlier, into: folder) { earlierLocks.append(held) }
       }
       pending = try journal.load()
       activity.record(
-        pending.isEmpty ? "Preview started" : "Preview started with pending restoration")
+        pending.isEmpty ? "Azulejos started" : "Azulejos started with pending restoration")
       if !pending.isEmpty { message = "A previous session needs restoration." }
     } catch {
       activity.failure("Open recovery session", error)
@@ -201,7 +227,7 @@ final class Manager: ObservableObject {
   static func explain(_ error: any Error) -> String {
     switch error as? RecoveryError {
     case .inUse:
-      "Another copy of the preview, or Spacegaucho Preview, is running. Quit it, then reopen this one."
+      "Another or an earlier copy of Azulejos is running. Quit it, then reopen this one."
     case .unknownVersion(let version):
       "The recovery file uses version \(version), which this copy does not know. Restore with the copy that wrote it. No windows will be moved."
     case .damaged:
@@ -209,7 +235,7 @@ final class Manager: ObservableObject {
     case .invalid:
       "The recovery file has entries that cannot be right. It was left unchanged and no windows will be moved."
     case .earlierRecord:
-      "Spacegaucho Preview, the earlier name of this app, also has windows to restore. Restore them with that copy, then reopen this one. No windows will be moved."
+      "An earlier copy of Azulejos also has windows to restore. Restore them with that copy, then reopen this one. No windows will be moved."
     case .unreadable, nil:
       "Cannot open the recovery file or its folder. Check its permissions. No windows will be moved."
     }
@@ -229,6 +255,7 @@ final class Manager: ObservableObject {
       savesSettings = true
       if saved == nil { saveSettings() }
     } catch {
+      settingsFailed = true
       activity.record(
         "Load settings — settings.json is invalid or unreadable. Using defaults and leaving it unchanged.",
         isError: true)
@@ -240,7 +267,9 @@ final class Manager: ObservableObject {
     do {
       try settings.save(
         SavedSettings(arranged, choice: choice, shortcuts: keys))
+      settingsFailed = false
     } catch {
+      settingsFailed = true
       activity.failure("Save settings", error)
     }
   }
@@ -301,7 +330,7 @@ final class Manager: ObservableObject {
   func focus(_ row: MenuWindow) {
     let process = row.process
     let window = row.window
-    guard row.generation == menuGeneration, !paused, !blocked, included.contains(process),
+    guard row.generation == menuGeneration, !blocked, included.contains(process),
       session.tracker.slots.contains(where: {
         $0.id == row.id && $0.process == process && $0.binding?.id == window
       })
@@ -356,7 +385,7 @@ final class Manager: ObservableObject {
   func refreshMenuFocus(ownsKeyWindow: Bool = false) -> Task<Void, Never>? {
     updateMenuFront(ownsKeyWindow: ownsKeyWindow)
     guard let process = menuFront, session.members.contains(process),
-      included.contains(process), !locked(), !paused, !blocked, automatic || !busy
+      included.contains(process), !locked(), !blocked, automatic || !busy
     else { return nil }
     let generation = menuGeneration
     return Task { [readFocus] in
@@ -456,17 +485,124 @@ final class Manager: ObservableObject {
     choiceChanged()
   }
 
-  /// Decide about every app in the list, and about those opened later.
+  /// Whether new windows of an app float. Without a bundle identifier it could not be known again.
+  func canFloat(_ app: AppEntry) -> Bool { app.bundle != nil }
+  func floats(_ app: AppEntry) -> Bool { app.bundle.map(choice.floats) ?? false }
+
+  /// This also changes the windows that are open now.
+  func float(_ app: AppEntry, _ floats: Bool) {
+    guard let bundle = app.bundle, choice.floats(bundle) != floats else { return }
+    choice.float(bundle, floats)
+    floatsChanged()
+  }
+
+  private func floatsChanged() {
+    saveSettings()
+    if automatic {
+      loop?.receive(.apps)
+    } else if hasPreview {
+      replan()
+    }
+  }
+
+  // MARK: Rules, also for apps that are not running
+
+  func rule(for bundle: String) -> AppRule {
+    !choice[bundle] ? .ignore : choice.floats(bundle) ? .float : .tile
+  }
+
+  /// An ignored app keeps its float for when it is included again.
+  func setRule(_ rule: AppRule, for bundle: String) {
+    change(bundle) { choice in
+      choice[bundle] = rule != .ignore
+      if rule != .ignore { choice.float(bundle, rule == .float) }
+    }
+  }
+
+  func resetRule(for bundle: String) { change(bundle) { $0.reset(bundle) } }
+
+  private func change(_ bundle: String, _ edit: (inout AppChoice) -> Void) {
+    let before = choice
+    edit(&choice)
+    guard choice != before else { return }
+    // Which windows are managed needs consent again. What happens to them does not.
+    if choice[bundle] != before[bundle] { choiceChanged() } else { floatsChanged() }
+  }
+
+  /// The apps that are not treated like all others, by name. The utilities have their own list.
+  ///
+  /// While other apps are not tiled, nothing floats without a decision, so all decisions are here.
+  func exceptions(installed: (String) -> InstalledApp?) -> [RuleRow] {
+    guard choice.newApps else { return rows(Set(choice.decided.keys), installed) }
+    let bundles = choice.floating.union(choice.decided.keys).subtracting(AppChoice.utilities)
+    return rows(bundles.filter { rule(for: $0) != .tile }, installed)
+  }
+
+  /// The apps that float by default, whatever the user chose for them. Those that this Mac does not
+  /// have are left out.
+  func defaultFloats(installed: (String) -> InstalledApp?) -> [RuleRow] {
+    guard choice.newApps else { return [] }
+    return rows(AppChoice.utilities, installed).filter { row in
+      row.url != nil || choice.isChanged(row.bundle)
+        || apps.contains { $0.bundle?.lowercased() == row.bundle }
+    }
+  }
+
+  /// Running apps that can be added to the exceptions.
+  var addableApps: [RuleRow] {
+    let listed = choice.newApps ? AppChoice.utilities : Set(choice.decided.keys)
+    let bundles = Set(apps.compactMap { $0.bundle?.lowercased() }).subtracting(listed)
+    return rows(choice.newApps ? bundles.filter { rule(for: $0) == .tile } : bundles) { _ in nil }
+  }
+
+  /// Make an app an exception. One that is already keeps its rule.
+  func addException(_ bundle: String) {
+    if choice.newApps {
+      // Whoever looks for an app wants it out of the layout.
+      if rule(for: bundle) == .tile { setRule(.float, for: bundle) }
+    } else if choice.decided[bundle.lowercased()] == nil {
+      setRule(.tile, for: bundle)
+    }
+  }
+
+  private func rows(
+    _ bundles: Set<String>, _ installed: (String) -> InstalledApp?
+  ) -> [RuleRow] {
+    let running = Dictionary(apps.compactMap { app in app.bundle.map { ($0.lowercased(), app) } }) {
+      first, _ in first
+    }
+    return bundles.map { bundle in
+      let found = installed(bundle)
+      return RuleRow(
+        bundle: bundle, name: running[bundle]?.name ?? found?.name ?? bundle, url: found?.url)
+    }.sorted { ($0.name.lowercased(), $0.bundle) < ($1.name.lowercased(), $1.bundle) }
+  }
+
+  /// Turn every app in the list on or off, and those opened later.
   func includeAll(_ isIncluded: Bool) {
-    for app in apps { decide(app, isIncluded) }
-    choice.newApps = isIncluded
-    choiceChanged()
+    setDefault(isIncluded) { _ in isIncluded }
   }
 
   /// Decide about apps opened later. Those in the list stay as they are.
   func includeNewApps(_ isIncluded: Bool) {
-    for app in apps { decide(app, self.isIncluded(app)) }
-    choice.newApps = isIncluded
+    setDefault(isIncluded, self.isIncluded)
+  }
+
+  /// Tile every app without a decision, also those that run now.
+  func tileByDefault() {
+    choice.newApps = true
+    unnamed = [:]
+    choiceChanged()
+  }
+
+  private func setDefault(_ newApps: Bool, _ state: (AppEntry) -> Bool) {
+    let states = apps.map { ($0, state($0)) }
+    choice.setDefault(
+      newApps,
+      keeping: Dictionary(states.compactMap { app, on in app.bundle.map { ($0, on) } }) { $1 })
+    for (app, isIncluded) in states where app.bundle == nil {
+      unnamed[app.process] = isIncluded == newApps ? nil : isIncluded
+    }
     choiceChanged()
   }
 
@@ -479,7 +615,6 @@ final class Manager: ObservableObject {
   }
 
   private func choiceChanged() {
-    pausedApps = nil
     saveSettings()
     confirmed = false
     if automatic { return loop?.receive(.apps) ?? () }
@@ -521,7 +656,7 @@ final class Manager: ObservableObject {
     confirmed = false
     displays = []
     hasPreview = false
-    message = "Preview to see which windows would be tiled."
+    message = "Tiling is off."
   }
 
   /// Arrange what the preview read, without the apps that were excluded since.
@@ -534,7 +669,9 @@ final class Manager: ObservableObject {
     do {
       session = try Automatic(
         previewing: evidence.map { ($0.process, $0.evidence) }, displays: displays,
-        settings: arranged, remembering: places, bundles: bundles)
+        settings: arranged, remembering: places, bundles: bundles,
+        floating: choice.floating)
+      describePreview()
     } catch {
       activity.failure("Preview", error)
       hasPreview = false
@@ -544,11 +681,8 @@ final class Manager: ObservableObject {
 
   /// Read the included apps and show where their windows would go. Moves nothing.
   @discardableResult
-  func preview() -> Task<Void, Never>? { preview(resuming: nil) }
-
-  private func preview(resuming consent: Set<ProcessIdentity>?) -> Task<Void, Never>? {
+  func preview() -> Task<Void, Never>? {
     guard !busy, !automatic, pending.isEmpty, !blocked else { return nil }
-    pausedApps = nil
     refreshApps()
     reset()
     let processes = included
@@ -556,14 +690,7 @@ final class Manager: ObservableObject {
     activity.record("Preview requested · \(processes.count) apps")
     busy = true
     return Task {
-      defer {
-        let resume = consent == previewed && hasPreview && quitting == nil && !included.isEmpty
-        finish()
-        if resume {
-          confirmed = true
-          startAutomatic()
-        }
-      }
+      defer { finish() }
       var results: [(process: ProcessIdentity, result: Result<Evidence, any Error>)] = []
       for process in processes {
         let result = await worker.run { Result { try read(process) } }
@@ -586,20 +713,28 @@ final class Manager: ObservableObject {
       displays = screens()
       hasPreview = true
       let windows = evidence.reduce(0) { $0 + $1.evidence.windows.count }
-      message =
-        processes.isEmpty
-        ? "No app is included. Turn on the ones to tile."
-        : windows == 0
-          ? "The included apps have no windows to tile now."
-          : "\(windows) window(s) would be moved as shown."
-      if !unreadable.isEmpty {
-        message += " \(unreadable.count) app(s) could not be read. Open Log for details."
-      }
       activity.record(
         ([
           "Snapshot complete", "\(windows) eligible windows", "\(displays.count) displays",
         ] + Self.count(evidence.flatMap(\.evidence.excluded.values))).joined(separator: " · "))
       replan()
+    }
+  }
+
+  private func describePreview() {
+    let floats = session.arrangement.floats.count
+    let tiles = session.tracker.slots.count - floats
+    if previewed.isEmpty {
+      message = "No app is included. Turn on the ones to tile."
+    } else if tiles + floats == 0 {
+      message = "The included apps have no windows to tile now."
+    } else {
+      message =
+        tiles == 0 ? "No window would be tiled." : "\(tiles) window(s) would be moved as shown."
+      if floats > 0 { message += " \(floats) would float." }
+    }
+    if !unreadable.isEmpty {
+      message += " \(unreadable.count) app(s) could not be read. Open Log for details."
     }
   }
 
@@ -632,7 +767,13 @@ final class Manager: ObservableObject {
     busy = false
     let done = quitting
     quitting = nil
-    done?()
+    if let done { done() } else { advance() }
+  }
+
+  /// The user asks for it, so this is tried again also after an incomplete restore.
+  func restoreNow() {
+    confirmed = true
+    restore()
   }
 
   func restore(reason: String = "") {
@@ -641,8 +782,10 @@ final class Manager: ObservableObject {
     guard !locked(), !displays.isEmpty, transition(displays) == nil else {
       message =
         "Originals are saved. Unlock the Mac and wait for the desktop to settle before restoring."
-      // A quit must still reply to AppKit when no restore task can be started.
-      if quitting != nil { finish() }
+      // A quit must still reply to AppKit when no restore task can be started. Tiling that is
+      // wanted waits for the desktop, and then restores. Nothing was tried yet.
+      if wantsTiling { triedRestore = false }
+      if quitting != nil || wantsTiling { finish() }
       return
     }
     let record = pending
@@ -776,6 +919,71 @@ extension Manager {
       && !included.isEmpty && previewed == Set(included)
   }
 
+  /// Tile from now on. Whatever keeps it from starting is waited for.
+  func begin() {
+    guard !wantsTiling, !automatic else { return }
+    wantsTiling = true
+    (triedRestore, triedPreview) = (false, false)
+    if !busy, hasPreview { reset() }
+    advance()
+    if needsAccess { askAccess() }
+  }
+
+  /// Take the next step to a start. Everything that ends an operation comes here.
+  private func advance() {
+    cancelWait?()
+    cancelWait = nil
+    guard wantsTiling, !automatic, !busy, !blocked else { return }
+    needsAccess = !trusted()
+    if needsAccess {
+      triedRestore = false
+      return wait("Allow Accessibility access for Azulejos in System Settings. Tiling starts then.")
+    }
+    if let rival = rival() {
+      return wait("\(rival) also arranges windows. Quit it, and tiling starts.")
+    }
+    let displays = screens()
+    guard !locked(), !displays.isEmpty, transition(displays) == nil else {
+      return wait("Waiting for an unlocked, settled desktop before restoring or tiling.")
+    }
+    if !pending.isEmpty {
+      if pending.sessions.contains(where: { presence($0.process) == .exited }) { clearExited() }
+    }
+    if !pending.isEmpty {
+      guard !triedRestore else { return }
+      triedRestore = true
+      return restoreNow()
+    }
+    // A broken settings file must not turn excluded apps into automatic tiles.
+    // Pending restoration above remains available even without preferences.
+    guard savesSettings else {
+      wantsTiling = false
+      message = "Tiling is off. Repair settings.json and reopen Azulejos."
+      return
+    }
+    refreshApps()
+    confirmed = true
+    if canStart { return startAutomatic() }
+    confirmed = false
+    guard !triedPreview else {
+      triedPreview = false
+      return wait("Could not read the windows. Trying again.")
+    }
+    triedPreview = true
+    preview()
+  }
+
+  private func wait(_ reason: String) {
+    message = reason
+    cancelWait = time.wake(at: time.now + .seconds(2)) { [weak self] in self?.advance() }
+  }
+
+  /// Show the settings window, which the menu bar item opens.
+  func showSettings(_ tab: SettingsTab? = nil) {
+    if let tab { self.tab = tab }
+    settingsRequests += 1
+  }
+
   func startAutomatic() {
     guard canStart else { return }
     refreshApps()
@@ -786,6 +994,7 @@ extension Manager {
       return
     }
     automatic = true
+    (triedRestore, triedPreview) = (false, false)
     busy = true
     restoreOnQuit = true
     confirmed = false
@@ -805,24 +1014,21 @@ extension Manager {
         guard let self else { return nil }
         refreshApps()
         checkSecureInput()
-        return .init(apps: included, frontmost: currentFront(), bundles: bundles)
+        return .init(
+          apps: included, frontmost: currentFront(), bundles: bundles, floating: choice.floating)
       },
       report: { [weak self] in self?.handle($0) })
   }
 
-  func pause() {
-    guard automatic else { return }
-    pausedApps = Set(included)
-    stopAutomatic()
-  }
-
-  func resume() -> Task<Void, Never>? {
-    guard let pausedApps else { return nil }
-    return preview(resuming: pausedApps)
-  }
-
   func stopAutomatic() {
-    guard automatic else { return }
+    wantsTiling = false
+    needsAccess = false
+    cancelWait?()
+    cancelWait = nil
+    guard automatic else {
+      if !blocked, pending.isEmpty, !busy { message = "Tiling is off." }
+      return
+    }
     shortcuts.stop()
     loop?.stop()
     message = "Stopping automatic tiling…"
@@ -920,12 +1126,13 @@ extension Manager {
     let reason: String
     switch end {
     case .stopped:
-      reason = paused ? "Automatic tiling paused." : "Automatic tiling stopped."
+      // Also without the user, when the recovery record disappeared. Do not start over then.
+      wantsTiling = false
+      reason = "Automatic tiling stopped."
     case .denied:
-      pausedApps = nil
       reason = "Automatic tiling stopped because Accessibility access was lost."
     case .failed:
-      pausedApps = nil
+      wantsTiling = false
       reason = "Automatic tiling stopped because the recovery file could not be used."
     }
     shortcuts.stop()

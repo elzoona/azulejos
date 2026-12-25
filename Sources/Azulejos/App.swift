@@ -21,27 +21,18 @@ enum PreviewEntry {
 struct AzulejosApp: App {
   @NSApplicationDelegateAdaptor(Delegate.self) var delegate
 
+  /// No window opens at launch. The first scene is the menu bar item, and that needs none.
   var body: some Scene {
-    Window("Azulejos · Swift Preview", id: "manager") {
-      Panel(model: delegate.manager)
-    }.defaultSize(width: 680, height: 680)
+    MenuBarExtra {
+      MenuBar(model: delegate.manager)
+    } label: {
+      MenuBarIcon(model: delegate.manager)
+    }
+    Settings { SettingsView(model: delegate.manager) }
     Window("Activity Log", id: "activity") {
       ActivityWindow(log: delegate.manager.activity)
     }.defaultSize(width: 780, height: 440)
       .keyboardShortcut("l", modifiers: [.command, .shift])
-    Settings {
-      TabView {
-        Preferences(model: delegate.manager).padding().frame(width: 460)
-          .tabItem { Label("Layout", systemImage: "rectangle.split.3x1") }
-        ShortcutsPane(model: delegate.manager).frame(width: 560, height: 560)
-          .tabItem { Label("Shortcuts", systemImage: "keyboard") }
-      }
-    }
-    MenuBarExtra {
-      MenuBar(model: delegate.manager)
-    } label: {
-      MenuBarIcon()
-    }
   }
 }
 
@@ -49,9 +40,11 @@ struct AzulejosApp: App {
 final class Delegate: NSObject, NSApplicationDelegate {
   let manager: Manager
   private let reply: (Bool) -> Void
-  /// Where the app kept its files until it was renamed on 2026-12-24.
-  private static let earlier = URL.applicationSupportDirectory.appendingPathComponent(
-    "Spacegaucho Swift Preview", isDirectory: true)
+  /// Where the app kept its files, the newest first. It moved to `~/.config` and was renamed before
+  /// that, both on 2026-12-24.
+  private static let earlier = ["Azulejos Swift Preview", "Spacegaucho Swift Preview"].map {
+    URL.applicationSupportDirectory.appendingPathComponent($0, isDirectory: true)
+  }
 
   override convenience init() {
     self.init(manager: Manager(earlier: Self.earlier)) {
@@ -66,8 +59,6 @@ final class Delegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    NSApp.setActivationPolicy(.regular)
-    NSApp.activate(ignoringOtherApps: true)
     NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
     ) { [weak self] _ in
@@ -83,6 +74,14 @@ final class Delegate: NSObject, NSApplicationDelegate {
     ) { [weak self] _ in
       MainActor.assumeIsolated { self?.manager.spaceChanged() }
     }
+    manager.begin()
+    if manager.blocked || manager.needsAccess { manager.showSettings(.general) }
+  }
+
+  /// Opening the app again is the way in when the menu bar has no room for its item.
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+    manager.showSettings()
+    return false
   }
 
   @objc private func menuOpened(_ notification: Notification) {
@@ -115,18 +114,6 @@ final class Delegate: NSObject, NSApplicationDelegate {
   }
 }
 
-struct Preferences: View {
-  @ObservedObject var model: Manager
-  var body: some View {
-    Form {
-      LayoutPickers(model: model)
-      Stepper(
-        "Gap \(Int(model.gap)) pt", value: Binding(get: { model.gap }, set: { model.gap = $0 }),
-        in: SavedSettings.gaps, step: LayoutSettings.gapStep)
-    }.disabled(!model.automatic && (model.busy || !model.pending.isEmpty))
-  }
-}
-
 /// The layout of every connected display, and that of all others.
 struct LayoutPickers: View {
   @ObservedObject var model: Manager
@@ -150,82 +137,40 @@ struct LayoutPickers: View {
   }
 }
 
-struct Panel: View {
-  @Environment(\.openWindow) private var openWindow
-  @Environment(\.dismissWindow) private var dismissWindow
+/// What would be tiled and where, for trying a part of the apps by hand.
+struct DeveloperPane: View {
   @ObservedObject var model: Manager
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      HStack {
-        Label("Window layout", systemImage: "rectangle.split.3x1").font(.title2.bold())
-        Spacer()
-        Button {
-          openWindow(id: "activity")
-        } label: {
-          Label("Log", systemImage: "list.bullet.rectangle")
-        }
-        Button("Accessibility…") {
-          if let url = URL(
-            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-          {
-            NSWorkspace.shared.open(url)
-          }
-        }
-      }
-      Preferences(model: model)
+    VStack(alignment: .leading, spacing: 14) {
       Diagram(displays: model.displays, names: Desktop.displayNames(), tiles: model.tiles)
-        .frame(height: 220)
+        .frame(height: 200)
       Text(model.message).font(.callout).foregroundStyle(.secondary)
-      if model.automatic {
-        CommandBar(model: model)
-        AppList(model: model)
-        HStack {
-          Spacer()
-          Button("Stop and restore") { model.perform(.stop) }.buttonStyle(.borderedProminent)
-        }
-      } else if !model.pending.isEmpty {
-        Text("\(model.pending.count) window(s) saved for restoration").font(.headline)
-        Spacer()
-        HStack {
-          if !model.restoreOnQuit {
-            Toggle("Other managers are off", isOn: $model.confirmed)
-          }
-          Button("Clear exited apps") { model.clearExited() }
-          Spacer()
-          Button("Restore originals") { model.restore() }.disabled(
-            !model.restoreOnQuit && !model.confirmed
-          ).buttonStyle(.borderedProminent)
-        }.disabled(model.busy || model.blocked)
-      } else {
-        if !model.savesSettings && !model.blocked {
-          Text(
-            "Tiling is off because settings.json could not be loaded. Repair the file and reopen Azulejos."
-          )
-        }
-        AppList(model: model).disabled(model.busy || model.blocked)
+      if !model.savesSettings && !model.blocked {
         Text(
-          "Windows of the apps that are turned on will be moved and resized. Their original frames are saved first and restored when you stop or quit."
-        ).font(.callout).fixedSize(horizontal: false, vertical: true)
-        HStack {
+          "Tiling is off because settings.json could not be loaded. Repair the file and reopen Azulejos."
+        )
+      }
+      if model.automatic { CommandBar(model: model) }
+      AppList(model: model).disabled(!model.automatic && (model.busy || model.blocked))
+      HStack {
+        if model.automatic || model.wantsTiling {
+          Text("Turn tiling off to preview without moving windows.").font(.callout)
+            .foregroundStyle(.secondary)
+          Spacer()
+          Button("Stop and restore") { model.perform(.stop) }
+        } else {
           Toggle("Other window managers are off", isOn: $model.confirmed)
             .disabled(!model.hasPreview)
           Spacer()
           Button("Preview") { model.preview() }.keyboardShortcut("p")
-          Button("Start automatic tiling") { model.startAutomatic() }
-            .disabled(!model.canStart).buttonStyle(.borderedProminent)
-        }.disabled(model.busy || model.blocked)
-      }
-    }.padding(22).frame(minWidth: 640, minHeight: 690)
-      .onDisappear { dismissWindow(id: "activity") }
-      .onAppear {
-        if !model.blocked && model.pending.isEmpty && !model.paused && !model.hasPreview {
-          model.preview()
+          Button("Start with these apps") { model.startAutomatic() }.disabled(!model.canStart)
         }
-      }
+      }.disabled(!model.automatic && (model.busy || model.blocked || !model.pending.isEmpty))
+    }.padding(20)
   }
 }
 
-/// Every app that could be tiled, with its windows and whether it is included.
+/// Every app that could be tiled, with its windows, whether it is included and whether it floats.
 struct AppList: View {
   @ObservedObject var model: Manager
   var body: some View {
@@ -244,6 +189,13 @@ struct AppList: View {
               get: { model.isIncluded(app) }, set: { model.include(app, $0) }))
           Spacer()
           Text(status(app)).foregroundStyle(.secondary).monospacedDigit()
+          Toggle(
+            "Float",
+            isOn: Binding(get: { model.floats(app) }, set: { model.float(app, $0) })
+          )
+          .disabled(!model.isIncluded(app) || !model.canFloat(app))
+          .help("Leave the windows of this app out of the layout")
+          .accessibilityLabel("Float \(app.name)")
         }
       }.frame(minHeight: 150)
       Toggle(
@@ -253,7 +205,7 @@ struct AppList: View {
   }
 
   private func status(_ app: AppEntry) -> String {
-    guard model.isIncluded(app) else { return "Left alone" }
+    guard model.isIncluded(app) else { return "Ignored" }
     if model.session.setAside.contains(app.process) {
       return "Set aside after failed moves. Turn off and on to retry"
     }

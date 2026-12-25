@@ -1,6 +1,6 @@
 import AppKit
 
-// Render the menu silhouette directly into a transparent app icon.
+// Render the website tile at each app icon size with transparent margins.
 let source = URL(fileURLWithPath: CommandLine.arguments[1])
 let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
 guard let mark = NSImage(contentsOf: source) else { throw CocoaError(.fileReadCorruptFile) }

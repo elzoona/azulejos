@@ -250,6 +250,41 @@ func excludingARunningAppRestoresItAndSavesTheChoice() async throws {
 }
 
 @MainActor
+@Test(hostTestLimit)
+func anAppSetToFloatLeavesTheLayoutAndTheChoiceIsSaved() async throws {
+  let session = try Session()
+  await session.manager.preview()?.value
+  let reads = session.world.reads.count
+  #expect(session.manager.message == "6 window(s) would be moved as shown.")
+  #expect(session.manager.canFloat(notesApp))
+  #expect(!session.manager.canFloat(toolApp), "It could not be known again")
+  session.manager.float(notesApp, true)
+  #expect(session.manager.floats(notesApp) && !session.manager.floats(mailApp))
+  #expect(session.plan == [11, 12, 31, 32])
+  #expect(session.manager.message == "4 window(s) would be moved as shown. 2 would float.")
+  #expect(session.world.reads.count == reads, "Nothing has to be read again")
+  try await session.start()
+  await session.advance(.seconds(1))
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+  #expect(session.world.record.sessions.map(\.process) == [mailApp.process, toolApp.process])
+
+  session.manager.float(notesApp, false)
+  await session.advance(.seconds(1))
+  #expect(session.plan.count == 6)
+  session.manager.float(notesApp, true)
+  await session.advance(.seconds(1))
+  #expect(session.plan == [11, 12, 31, 32])
+  await session.stop()
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+
+  session.relaunch()
+  #expect(!session.manager.blocked)
+  #expect(session.manager.floats(notesApp))
+  await session.manager.preview()?.value
+  #expect(session.plan == [11, 12, 31, 32])
+}
+
+@MainActor
 @Test(hostTestLimit, arguments: [true, false])
 func anAppOpenedLaterFollowsTheSetting(isIncluded: Bool) async throws {
   let session = try Session()
@@ -296,6 +331,40 @@ func anAppWithoutABundleIsExcludedOnlyUntilItExits() async throws {
   session.running = [mailApp, notesApp, again]
   manager.refreshApps()
   #expect(manager.isIncluded(again))
+}
+
+/// Focus shortcuts lead back to a tile. The others have no window to act on.
+@MainActor
+@Test(hostTestLimit)
+func shortcutsNeverReachAnIgnoredAppInFront() async throws {
+  let session = try Session()
+  session.manager.setRule(.ignore, for: "test.notes")
+  // `World` fails on any read or write of the ignored app.
+  session.world.allowed = [mailApp.process, toolApp.process]
+  try await session.start()
+  await session.advance(.seconds(3))
+  session.frontmost = notesApp.process
+  session.world.frontmost = notesApp.process
+  session.world.apps[notesApp.process]?.focused = 21
+  session.sources.receive?(.apps)
+  await session.advance(.seconds(3))
+  let plan = session.manager.plan
+  let writes = session.world.writes.count
+  let commands: [Command] = [
+    .move(.left), .move(.right), .sendNext, .sendPrevious, .larger, .smaller, .float,
+  ]
+  for command in commands {
+    session.keys.action?(command)
+    await session.advance(.seconds(1))
+    #expect(session.manager.plan == plan && session.world.writes.count == writes)
+  }
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+  #expect(session.world.raised.isEmpty)
+  session.keys.action?(.focusNext)
+  await session.advance(.seconds(1))
+  #expect(session.world.raised.count == 1 && session.world.raised != [21])
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+  await session.stop()
 }
 
 /// The note from R1 in T3.
@@ -427,14 +496,19 @@ func anInterruptionBetweenTheWritesOfTwoAppsKeepsBothRecoverable(
 // MARK: Choice, identity and settings
 
 @Test func appChoicesNameBundlesInAnyCase() {
-  var choice = AppChoice(included: ["a.b", "Both"], excluded: ["C.D", "both"])
+  var choice = AppChoice(included: ["a.b", "Both"], excluded: ["C.D", "both"], floating: [])
   #expect(choice["A.B"] && !choice["c.d"] && choice["other"])
-  #expect(!choice["both"], "An app in both lists is left alone")
+  #expect(!choice["both"], "An app in both lists is ignored")
   choice.newApps = false
   #expect(choice["a.b"] && !choice["other"])
   choice["C.D"] = true
   #expect(choice.included == ["a.b", "c.d"])
   #expect(choice.excluded == ["both"])
+  #expect(!choice.floats("a.b"))
+  choice.float("A.B", true)
+  #expect(choice.floats("a.b") && choice.floating == ["a.b"])
+  choice.float("a.B", false)
+  #expect(choice.floating.isEmpty)
 }
 
 @MainActor
@@ -472,6 +546,10 @@ func anInterruptionBetweenTheWritesOfTwoAppsKeepsBothRecoverable(
   (
     #"{"version":1,"layout":"dwindle","gap":8,"newApps":false,"included":["a"],"excluded":["B"]}"#,
     SavedSettings(choice: AppChoice(newApps: false, included: ["a"], excluded: ["b"]))
+  ),
+  (
+    #"{"version":1,"layout":"dwindle","gap":8,"floating":["A.b"]}"#,
+    SavedSettings(choice: AppChoice(floating: ["a.b"]))
   ),
 ])
 func settingsOfEarlierPreviewsStillLoad(_ text: String, _ expected: SavedSettings) throws {
@@ -736,7 +814,7 @@ func placesThatCannotBeSavedAreReportedOnceAndTilingGoesOn() async throws {
 
 @MainActor
 @Test(hostTestLimit)
-func menuListsManagedWindowsAndResumesOnlyTheSameApps() async throws {
+func menuListsManagedWindows() async throws {
   let session = try Session()
   let manager = session.manager
   try await session.start()
@@ -760,20 +838,10 @@ func menuListsManagedWindowsAndResumesOnlyTheSameApps() async throws {
   await session.advance(.seconds(1))
   #expect(manager.session.arrangement.floats.count == 1)
   #expect(manager.menuWindows.count == 6)
-  manager.pause()
-  await session.idle()
-  #expect(manager.paused && manager.pending.isEmpty)
+  await session.stop()
+  #expect(manager.pending.isEmpty)
   #expect(session.frames(mailApp) == session.homes(mailApp))
   #expect(manager.menuWindows.isEmpty)
-  await manager.resume()?.value
-  try #require(manager.automatic)
-  _ = await session.time.idle()
-  manager.pause()
-  await session.idle()
-  session.running.removeLast()
-  await manager.resume()?.value
-  #expect(!manager.automatic && !manager.confirmed && manager.hasPreview)
-  #expect(manager.menuWindows.count == 4)
 }
 
 @MainActor

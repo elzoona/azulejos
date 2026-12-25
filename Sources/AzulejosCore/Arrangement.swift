@@ -83,6 +83,8 @@ public struct Arrangement: Sendable {
   public internal(set) var homes: [Int: Home] = [:]
   /// Slots without a tile.
   public internal(set) var floats: [Int: FloatingWindow] = [:]
+  /// Apps whose windows float, as of the latest update. See `follow`.
+  var floating: Set<String> = []
   /// Where a slot stays while its home display is away. Kept, so that it does not wander.
   var hosts: [Int: Home] = [:]
   /// Desktops with guests that the user edited. See `reshape`.
@@ -126,10 +128,12 @@ public struct Arrangement: Sendable {
   /// their desktop. `focused` may itself be new, and then the one before it counts. After
   /// `overview`, which is Mission Control, a window on another display was taken there by the user.
   /// `apps` has the bundle identifiers by which apps get their places back. `opened` has the
-  /// displays for windows that go to another one than they are on. See `Opening`.
+  /// displays for windows that go to another one than they are on. See `Opening`. `floating` has the
+  /// apps whose windows float.
   public mutating func update(
     _ slots: [Slot], displays: [Display], settings: LayoutSettings, focused: Int? = nil,
-    overview: Bool = false, apps: [ProcessIdentity: String] = [:], opened: [Int: UInt32] = [:]
+    overview: Bool = false, apps: [ProcessIdentity: String] = [:], opened: [Int: UInt32] = [:],
+    floating: Set<String> = []
   ) {
     let changed = !isCurrent(displays)
     if changed {
@@ -156,12 +160,14 @@ public struct Arrangement: Sendable {
     homes = homes.filter { present.contains($0.key) }
     floats = floats.filter { present.contains($0.key) }
     if changed { replaceFloats(slots) }
+    follow(floating, slots, apps: apps)
     recency.removeAll { !present.contains($0) }
     let known = Set(homes.keys).union(floats.keys)
     if let focused, known.contains(focused) { focus(on: focused) }
 
     followSpaces(slots.filter { floats[$0.id] == nil }, afterOverview: overview && !changed)
     claim(slots, apps: apps)
+    floatNew(slots, apps: apps, opened: opened)
     let tiled = slots.filter { floats[$0.id] == nil }
     let waiting = departed.filter { $0.float == nil }
     aside = Set(tiled.filter { !$0.keepsTile }.map(\.id) + waiting.map(\.id))

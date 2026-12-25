@@ -20,7 +20,11 @@ private struct Simulation {
   /// Windows the user dragged since the last pass that counted. A float may be snapped then.
   private var dragged: Set<UInt32> = []
 
-  init(seed: UInt64, spaces: Bool = false) {
+  /// Whether apps can be told to float.
+  private let hasRules: Bool
+
+  init(seed: UInt64, spaces: Bool = false, rules: Bool = false) {
+    hasRules = rules
     dice = Dice(state: seed)
     // Also displays above and to the left of the main one, and areas that end between points.
     if seed % 3 == 1 {
@@ -204,8 +208,16 @@ private struct Simulation {
     log.append("restart")
   }
 
+  /// Also for an app that is not running.
+  private mutating func rule() {
+    let app = "test.app\(Int.random(in: 1..<nextApp, using: &dice))"
+    if world.floating.remove(app) == nil { world.floating.insert(app) }
+    log.append("float \(world.floating.sorted())")
+  }
+
   private mutating func change() throws {
     if chance(4) { return try restart() }
+    if hasRules, chance(8) { return rule() }
     if hasSpaces, chance(25) { return chance(60) ? show() : take() }
     let process = world.all.randomElement(using: &dice)
     switch Int.random(in: 0..<23, using: &dice) {
@@ -462,6 +474,15 @@ func longRandomSessionsKeepEveryInvariant(seed: UInt64) throws {
 @Test(arguments: 0..<300 as Range<UInt64>)
 func longRandomSessionsAcrossSpacesKeepEveryInvariant(seed: UInt64) throws {
   var simulation = Simulation(seed: seed, spaces: true)
+  do { try simulation.run(steps: 80) } catch {
+    Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
+  }
+}
+
+/// The same with rules that make apps float and are removed again, with and without Spaces.
+@Test(arguments: 0..<200 as Range<UInt64>)
+func longRandomSessionsWithFloatRulesKeepEveryInvariant(seed: UInt64) throws {
+  var simulation = Simulation(seed: seed, spaces: seed % 2 == 1, rules: true)
   do { try simulation.run(steps: 80) } catch {
     Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
   }

@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 result=$(mktemp)
 trap 'rm -f "$result"' EXIT
-open -gn --stdout "$result" ".build/preview/Azulejos Preview.app" --args --check-accessibility
+open -gn --stdout "$result" ".build/app/Azulejos.app" --args --check-accessibility
 # A short-lived process can exit before open -W attaches to its PID.
 for ((attempt=0; attempt<100; attempt++)); do
   [[ -s "$result" ]] && break
@@ -13,5 +13,5 @@ done
 case "$(cat "$result")" in
   granted) echo "Accessibility granted" ;;
   denied) echo "Accessibility denied" >&2; exit 1 ;;
-  *) echo "No valid response from the preview" >&2; exit 2 ;;
+  *) echo "No valid response from the app" >&2; exit 2 ;;
 esac

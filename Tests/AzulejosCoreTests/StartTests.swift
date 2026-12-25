@@ -1,0 +1,276 @@
+import AzulejosCore
+import Foundation
+import Testing
+
+@testable import Azulejos
+
+private let safari = ProcessIdentity(pid: 7, launchedAt: 1)
+private let area = CGRect(x: 0, y: 0, width: 1000, height: 600)
+
+/// The app as it is opened at login, with one app that has two windows.
+@MainActor
+private final class Launch {
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  let world = World()
+  let time = ManualTime()
+  let keys = FakeKeys()
+  var trusted = true
+  var locked = false
+  /// Lock the Mac at the moment that tiling ends.
+  var locksWhenTilingEnds = false
+  var transition: Spaces.Transition?
+  var asked = 0
+  var rival: String?
+  var running = [AppEntry(process: safari, name: "Safari", bundle: "test.safari")]
+
+  init() throws {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    world.file = FileJournal(directory: folder)
+    world.open(1, in: safari, at: CGRect(x: 10, y: 50, width: 400, height: 300))
+    world.open(2, in: safari, at: CGRect(x: 90, y: 50, width: 400, height: 300))
+    world.allowed = [safari]
+  }
+  deinit { try? FileManager.default.removeItem(at: folder) }
+
+  private(set) lazy var manager: Manager = Manager(
+    folder: folder, shortcuts: keys, keyboard: FakeKeyboard(), secureInput: { false },
+    snapshot: { [world] in try world.connect($0).evidence },
+    connect: { [world] process, _ in try world.connect(process) },
+    running: { [unowned self] in running }, frontmost: { safari }, activate: { _ in },
+    screens: { [world] in world.displays }, time: time, sources: FakeSources(), held: { false },
+    windows: { [] }, showLanding: { _ in },
+    locked: { [unowned self] in locked || (locksWhenTilingEnds && !manager.automatic) },
+    transition: { [unowned self] _ in transition },
+    presence: { [unowned self] process in
+      running.contains { $0.process == process } ? .running : .exited
+    },
+    trusted: { [unowned self] in trusted }, askAccess: { [unowned self] in asked += 1 },
+    rival: { [unowned self] in rival })
+
+  func settle() async { await waitWhile { manager.busy && !manager.automatic } }
+  /// Let the next check run.
+  func wait() async {
+    time.advance(by: .seconds(3))
+    await settle()
+  }
+}
+
+@MainActor
+@Test(hostTestLimit)
+func tilingStartsByItselfUntilTheUserStopsIt() async throws {
+  let launch = try Launch()
+  let manager = launch.manager
+  #expect(!manager.wantsTiling && !manager.automatic)
+  manager.begin()
+  await launch.settle()
+  #expect(manager.automatic && manager.wantsTiling)
+  #expect(launch.asked == 0)
+  _ = await launch.time.idle()
+  #expect(!launch.world.writes.isEmpty)
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+  #expect(!manager.automatic && !manager.wantsTiling && manager.pending.isEmpty)
+  await launch.wait()
+  #expect(!manager.automatic, "It stays off")
+  manager.begin()
+  await launch.settle()
+  #expect(manager.automatic)
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+}
+
+@MainActor
+@Test(hostTestLimit)
+func tilingWaitsForAccessibilityAndAsksOnce() async throws {
+  let launch = try Launch()
+  let manager = launch.manager
+  launch.trusted = false
+  manager.begin()
+  for _ in 0..<3 { await launch.wait() }
+  #expect(manager.needsAccess && !manager.automatic && launch.asked == 1)
+  #expect(launch.world.reads.isEmpty)
+  launch.trusted = true
+  await launch.wait()
+  #expect(manager.automatic && !manager.needsAccess)
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+}
+
+@MainActor
+@Test(hostTestLimit)
+func tilingWaitsForAnotherWindowManagerToQuit() async throws {
+  let launch = try Launch()
+  let manager = launch.manager
+  launch.rival = "Other Tiler"
+  manager.begin()
+  await launch.wait()
+  #expect(!manager.automatic && manager.message.contains("Other Tiler"))
+  #expect(launch.world.writes.isEmpty)
+  // Turning it off while it waits counts too.
+  manager.perform(.stop)
+  launch.rival = nil
+  await launch.wait()
+  #expect(!manager.automatic)
+  manager.begin()
+  await launch.settle()
+  #expect(manager.automatic)
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+}
+
+/// After a crash the windows go back first, so their true originals are saved again.
+@MainActor
+@Test(hostTestLimit)
+func anInterruptedSessionIsRestoredBeforeTilingStarts() async throws {
+  let launch = try Launch()
+  let home = try #require(launch.world.frame(1))
+  // The earlier session left it in a tile.
+  launch.world.apps[safari]?.windows[1]?.frame = CGRect(x: 0, y: 0, width: 500, height: 600)
+  let gone = ProcessIdentity(pid: 99, launchedAt: 1)
+  try FileJournal(directory: launch.folder).save(
+    RecoveryRecord([
+      Session(process: safari, originals: [WindowSample(id: 1, frame: home)]),
+      Session(process: gone, originals: [WindowSample(id: 5, frame: home)]),
+    ]))
+  let manager = launch.manager
+  #expect(manager.pending.count == 2)
+  manager.begin()
+  await launch.settle()
+  #expect(manager.automatic)
+  _ = await launch.time.idle()
+  let saved = try FileJournal(directory: launch.folder).load()
+  #expect(saved[safari].first { $0.id == 1 }?.frame == home)
+  #expect(saved[gone].isEmpty)
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+  #expect(launch.world.frame(1) == home)
+}
+
+/// One try is enough. Its reason stays readable until something changes.
+@MainActor
+@Test(hostTestLimit)
+func anIncompleteRestoreKeepsTilingOffUntilItSucceeds() async throws {
+  let launch = try Launch()
+  let home = try #require(launch.world.frame(1))
+  // The earlier session left it in a tile.
+  launch.world.apps[safari]?.windows[1]?.frame = CGRect(x: 0, y: 0, width: 500, height: 600)
+  try FileJournal(directory: launch.folder).save(
+    RecoveryRecord([Session(process: safari, originals: [WindowSample(id: 1, frame: home)])]))
+  launch.world.apps[safari]?.hidden = true
+  let manager = launch.manager
+  manager.begin()
+  await launch.settle()
+  #expect(!manager.automatic && manager.wantsTiling && manager.pending.count == 1)
+  let reads = launch.world.reads.count
+  for _ in 0..<3 { await launch.wait() }
+  #expect(launch.world.reads.count == reads)
+  launch.world.apps[safari]?.hidden = false
+  manager.restoreNow()
+  await launch.settle()
+  #expect(manager.automatic)
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+}
+
+/// Something else deletes our files, so starting again would only repeat it.
+@MainActor
+@Test(hostTestLimit)
+func aRecoveryRecordThatDisappearsTurnsTilingOff() async throws {
+  let launch = try Launch()
+  let manager = launch.manager
+  let home = try #require(launch.world.frame(1))
+  manager.begin()
+  await launch.settle()
+  _ = await launch.time.idle()
+  #expect(launch.world.frame(1) != home)
+  try FileManager.default.removeItem(at: launch.folder.appendingPathComponent("restore.json"))
+  manager.perform(.gap(20))
+  for _ in 0..<2000 where manager.wantsTiling || manager.busy {
+    launch.time.advance(by: .milliseconds(100))
+    await Task.yield()
+  }
+  #expect(!manager.automatic && !manager.wantsTiling && manager.pending.isEmpty)
+  #expect(launch.world.frame(1) == home)
+}
+
+@MainActor
+@Test(hostTestLimit)
+func invalidGapCannotOverrideExclusionsAtLaunch() async throws {
+  let launch = try Launch()
+  let file = launch.folder.appendingPathComponent("settings.json")
+  let data = Data(#"{"version":1,"layout":"rows","gap":49,"excluded":["test.safari"]}"#.utf8)
+  try data.write(to: file)
+  let manager = launch.manager
+  manager.begin()
+  await launch.wait()
+  #expect(manager.settingsFailed && !manager.automatic && !manager.wantsTiling)
+  #expect(launch.world.reads.isEmpty && launch.world.writes.isEmpty)
+  #expect(try Data(contentsOf: file) == data)
+}
+
+@MainActor
+@Test(hostTestLimit)
+func launchRecoveryWaitsThroughLockAndTransition() async throws {
+  let launch = try Launch()
+  let home = try #require(launch.world.frame(1))
+  launch.world.apps[safari]?.windows[1]?.frame = area
+  let saved = RecoveryRecord([
+    Session(process: safari, originals: [WindowSample(id: 1, frame: home)])
+  ])
+  try FileJournal(directory: launch.folder).save(saved)
+  launch.locked = true
+  let manager = launch.manager
+  manager.begin()
+  await launch.wait()
+  #expect(launch.world.reads.isEmpty && launch.world.record == saved)
+  launch.locked = false
+  launch.transition = .slide
+  await launch.wait()
+  #expect(launch.world.writes.isEmpty && launch.world.record == saved)
+  launch.transition = nil
+  await launch.wait()
+  #expect(manager.automatic)
+  _ = await launch.time.idle()
+  manager.stopAutomatic()
+  await waitWhile { manager.busy }
+  #expect(launch.world.frame(1) == home && launch.world.record.isEmpty)
+}
+
+/// The restore cannot start then. Nobody asks for it again, so it has to be waited for.
+@MainActor
+@Test(hostTestLimit)
+func tilingComesBackAfterAccessIsLostWhileTheMacIsLocked() async throws {
+  let launch = try Launch()
+  let manager = launch.manager
+  let home = try #require(launch.world.frame(1))
+  manager.begin()
+  await launch.settle()
+  _ = await launch.time.idle()
+  #expect(launch.world.frame(1) != home)
+  let writes = launch.world.writes.count
+  launch.trusted = false
+  launch.locksWhenTilingEnds = true
+  launch.world.refusal = AccessError.denied
+  manager.perform(.gap(20))
+  for _ in 0..<2000 where manager.automatic || manager.busy {
+    launch.time.advance(by: .milliseconds(100))
+    await Task.yield()
+  }
+  #expect(!manager.automatic && manager.wantsTiling && !manager.pending.isEmpty)
+  await launch.wait()
+  #expect(launch.world.writes.count == writes)
+  #expect(launch.world.record[safari].first { $0.id == 1 }?.frame == home)
+
+  launch.trusted = true
+  launch.world.refusal = nil
+  await launch.wait()
+  #expect(!manager.automatic && launch.world.writes.count == writes, "It is still locked")
+  launch.locksWhenTilingEnds = false
+  await launch.wait()
+  #expect(manager.automatic)
+  _ = await launch.time.idle()
+  #expect(launch.world.record[safari].first { $0.id == 1 }?.frame == home)
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+  #expect(launch.world.frame(1) == home && launch.world.record.isEmpty)
+}

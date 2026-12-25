@@ -15,24 +15,62 @@ public struct SavedSettings: Equatable, Sendable {
   }
 }
 
-/// Which apps are tiled. Apps are named by bundle identifier, whose case does not matter.
+/// Which apps are tiled and which of them float. Apps are named by bundle identifier, whose case does not matter.
 public struct AppChoice: Equatable, Sendable {
   /// Whether an app is tiled that the user did not decide about.
   public var newApps = true
   /// The decisions, which outlive the app and this process.
   public private(set) var decided: [String: Bool]
+  /// Apps whose windows float when they are included.
+  public private(set) var floating: Set<String>
+  /// Small Apple utilities, which float until the user decides otherwise.
+  public static let utilities: Set<String> = [
+    "com.apple.calculator", "com.apple.digitalcolormeter", "com.apple.stickies",
+  ]
 
-  public init(newApps: Bool = true, included: [String] = [], excluded: [String] = []) {
+  public init(
+    newApps: Bool = true, included: [String] = [], excluded: [String] = [],
+    floating: some Sequence<String> = AppChoice.utilities
+  ) {
     self.newApps = newApps
+    self.floating = Set(floating.map { $0.lowercased() })
     decided = [:]
     for id in included { self[id] = true }
-    // An app in both lists is left alone.
+    // An app in both lists is ignored.
     for id in excluded { self[id] = false }
   }
 
   public subscript(bundle: String) -> Bool {
     get { decided[bundle.lowercased()] ?? newApps }
     set { decided[bundle.lowercased()] = newValue }
+  }
+
+  /// Change the default. `states` is what apps have to be afterwards. A decision is added for one only
+  /// if nothing else gives it that state, so that the file has no choices the user never made.
+  public mutating func setDefault(_ newApps: Bool, keeping states: [String: Bool]) {
+    self.newApps = newApps
+    for (bundle, isIncluded) in states where self[bundle] != isIncluded {
+      decided[bundle.lowercased()] = isIncluded == newApps ? nil : isIncluded
+    }
+  }
+
+  public func floats(_ bundle: String) -> Bool { floating.contains(bundle.lowercased()) }
+  public mutating func float(_ bundle: String, _ floats: Bool) {
+    if floats {
+      floating.insert(bundle.lowercased())
+    } else {
+      floating.remove(bundle.lowercased())
+    }
+  }
+
+  /// Whether the user decided anything about an app.
+  public func isChanged(_ bundle: String) -> Bool {
+    let bundle = bundle.lowercased()
+    return decided[bundle] != nil || floating.contains(bundle) != Self.utilities.contains(bundle)
+  }
+  public mutating func reset(_ bundle: String) {
+    decided[bundle.lowercased()] = nil
+    float(bundle, Self.utilities.contains(bundle.lowercased()))
   }
 
   public var included: [String] { decided.filter(\.value).keys.sorted() }
@@ -69,6 +107,7 @@ public struct SettingsFile: Sendable {
     var newApps: Bool?
     var included: [String]?
     var excluded: [String]?
+    var floating: [String]?
     var shortcuts: [String: Entry]?
   }
 
@@ -120,7 +159,9 @@ public struct SettingsFile: Sendable {
         layouts: try (contents.layouts ?? [:]).mapValues(Self.layout), gap: contents.gap),
       choice: AppChoice(
         newApps: contents.newApps ?? true, included: contents.included ?? [],
-        excluded: contents.excluded ?? []),
+        excluded: contents.excluded ?? [],
+        // The list is complete, so utilities that this copy adds never change a saved choice.
+        floating: contents.floating ?? AppChoice.utilities.sorted()),
       shortcuts: ShortcutSettings(changes: contents.shortcuts?.mapValues(\.text) ?? [:]))
   }
 
@@ -133,8 +174,10 @@ public struct SettingsFile: Sendable {
       layouts: arranged.layouts.isEmpty ? nil : arranged.layouts.mapValues(\.word),
       gap: arranged.gap, newApps: settings.choice.newApps,
       included: settings.choice.included, excluded: settings.choice.excluded,
+      floating: settings.choice.floating.sorted(),
       shortcuts: settings.shortcuts.changes.isEmpty
         ? nil : settings.shortcuts.changes.mapValues(Entry.init))
-    try encoder.encode(contents).write(to: file, options: .atomic)
+    // An atomic write replaces a link, which would cut the file off from a dotfile manager.
+    try encoder.encode(contents).write(to: file.resolvingSymlinksInPath(), options: .atomic)
   }
 }

@@ -29,6 +29,8 @@ public struct SavedPlaces: Codable, Equatable, Sendable {
 
   var displays: [Area] = []
   var windows: [Window] = []
+  /// The apps whose windows floated then. Earlier files have none.
+  var floating: [String]?
 
   public init() {}
 
@@ -78,6 +80,7 @@ extension Arrangement {
         }
       }
     }
+    floating = Set(saved.floating ?? [])
     departed = saved.windows.compactMap { window in
       homes[window.slot].map {
         Departed(
@@ -91,6 +94,7 @@ extension Arrangement {
   func saved(with live: [Departed]) -> SavedPlaces {
     let places = departed + live
     var saved = SavedPlaces()
+    saved.floating = floating.isEmpty ? nil : floating.sorted()
     for display in known.values.sorted(by: { $0.key < $1.key }) {
       let own = places.filter { $0.home.display == display.id }
       let spaces = Set(own.map(\.home.space)).union(
@@ -176,6 +180,9 @@ public struct PlacesFile: Sendable {
   public func save(_ places: SavedPlaces) throws {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
-    try encoder.encode(Contents(places)).write(to: file, options: .atomic)
+    let target = file.resolvingSymlinksInPath()
+    try encoder.encode(Contents(places)).write(to: target, options: .atomic)
+    // The folder may be one that others can read, unlike the one in Application Support.
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
   }
 }

@@ -52,3 +52,173 @@ func invalidSettingsUseDefaultsAndStayUntouched(_ text: String) throws {
     #expect(try String(contentsOf: file, encoding: .utf8) == text)
   }
 }
+
+/// Dotfile managers can put a link here. Replacing it would detach the copy that is backed up.
+@Test @MainActor func savingKeepsALinkToTheSettings() throws {
+  try withFolder { folder, file in
+    let dotfiles = folder.appendingPathComponent("dotfiles.json")
+    try Data(#"{"version":1,"layout":"rows","gap":12}"#.utf8).write(to: dotfiles)
+    try FileManager.default.createSymbolicLink(at: file, withDestinationURL: dotfiles)
+    let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
+    manager.gap = 20
+    #expect(
+      try FileManager.default.destinationOfSymbolicLink(atPath: file.path) == dotfiles.path)
+    #expect(try String(contentsOf: dotfiles, encoding: .utf8).contains("\"gap\" : 20"))
+  }
+}
+
+@Test @MainActor func onlySmallUtilitiesFloatUntilTheUserDecides() throws {
+  try withFolder { folder, file in
+    try Data(#"{"version":1,"layout":"rows","gap":12}"#.utf8).write(to: file)
+    do {
+      let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
+      #expect(manager.rule(for: "com.apple.calculator") == .float)
+      #expect(manager.rule(for: "com.apple.stickies") == .float)
+      #expect(manager.rule(for: "com.apple.systempreferences") == .tile)
+      manager.setRule(.tile, for: "com.apple.calculator")
+      manager.setRule(.float, for: "test.Player")
+      manager.setRule(.ignore, for: "test.Editor")
+    }
+    let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
+    #expect(manager.rule(for: "com.apple.Calculator") == .tile)
+    #expect(manager.rule(for: "test.player") == .float)
+    #expect(manager.rule(for: "test.editor") == .ignore)
+    #expect(manager.rule(for: "com.apple.Stickies") == .float)
+    for bundle in ["com.apple.calculator", "test.player", "test.editor"] {
+      #expect(manager.choice.isChanged(bundle))
+      manager.resetRule(for: bundle)
+      #expect(!manager.choice.isChanged(bundle))
+    }
+    #expect(manager.choice == AppChoice())
+  }
+}
+
+/// An empty list is a decision too.
+@Test @MainActor func noDefaultFloatComesBack() throws {
+  try withFolder { folder, _ in
+    do {
+      let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
+      for bundle in AppChoice.utilities { manager.setRule(.tile, for: bundle) }
+    }
+    let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
+    #expect(manager.choice.floating.isEmpty)
+  }
+}
+
+private let known: @Sendable (String) -> InstalledApp? = {
+  $0 == "com.apple.calculator"
+    ? InstalledApp(name: "Calculator", url: URL(filePath: "/Calculator.app")) : nil
+}
+private func entry(_ pid: Int32, _ name: String, _ bundle: String?) -> AppEntry {
+  AppEntry(process: ProcessIdentity(pid: pid, launchedAt: 1), name: name, bundle: bundle)
+}
+
+@Test @MainActor func settingsListOnlyTheExceptions() throws {
+  try withFolder { folder, _ in
+    let zed = entry(1, "Zed", "test.Zed")
+    let edit = entry(2, "Edit", "test.edit")
+    let manager = Manager(
+      folder: folder, keyboard: FakeKeyboard(), running: { [zed, edit, entry(3, "bare", nil)] })
+    #expect(manager.exceptions(installed: known).isEmpty)
+    #expect(manager.defaultFloats(installed: known).map(\.name) == ["Calculator"])
+    #expect(manager.addableApps.map(\.name) == ["Edit", "Zed"])
+
+    manager.setRule(.ignore, for: "test.gone")
+    manager.addException("test.Zed")
+    #expect(manager.rule(for: "test.zed") == .float)
+    #expect(manager.exceptions(installed: known).map(\.name) == ["test.gone", "Zed"])
+    #expect(manager.addableApps.map(\.name) == ["Edit"])
+    manager.addException("test.gone")
+    #expect(manager.rule(for: "test.gone") == .ignore, "Adding it again changes nothing")
+
+    // Without its rule an app is like all others.
+    manager.resetRule(for: "test.gone")
+    manager.resetRule(for: "test.zed")
+    #expect(manager.exceptions(installed: known).isEmpty)
+    #expect(manager.choice == AppChoice())
+
+    // A utility that is tiled stays where it can be changed back.
+    manager.setRule(.tile, for: "com.apple.calculator")
+    #expect(manager.rule(for: "com.apple.calculator") == .tile)
+    #expect(manager.exceptions(installed: known).isEmpty)
+    #expect(manager.defaultFloats(installed: known).map(\.name) == ["Calculator"])
+  }
+}
+
+@Test @MainActor func anOlderFileKeepsItsEffectAndListsWhatItExcludes() throws {
+  try withFolder { folder, file in
+    try Data(
+      #"""
+      {"version":1,"layout":"rows","gap":12,"newApps":true,
+      "included":["test.on","test.floats"],"excluded":["test.off","test.gone"],
+      "floating":["com.apple.stickies","test.floats"]}
+      """#.utf8
+    ).write(to: file)
+    let running = [entry(1, "On", "test.on"), entry(2, "Off", "test.off")]
+    let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { running })
+    #expect(running.map(manager.isIncluded) == [true, false])
+    #expect(
+      manager.exceptions(installed: known).map(\.bundle) == [
+        "test.off", "test.floats", "test.gone",
+      ])
+    #expect(manager.rule(for: "test.floats") == .float && manager.rule(for: "test.off") == .ignore)
+    #expect(manager.rule(for: "com.apple.calculator") == .tile)
+    manager.gap = 20
+    let saved = try #require(try SettingsFile(directory: folder).load())
+    #expect(saved.choice.included == ["test.floats", "test.on"])
+    #expect(saved.choice.excluded == ["test.gone", "test.off"])
+  }
+}
+
+@Test @MainActor func withoutNewAppsTheListHasEveryDecisionAndAWayBack() throws {
+  try withFolder { folder, file in
+    try Data(
+      #"""
+      {"version":1,"layout":"rows","gap":12,"newApps":false,"included":["test.on"],
+      "excluded":["test.off"]}
+      """#.utf8
+    ).write(to: file)
+    let running = [
+      entry(1, "On", "test.on"), entry(2, "Off", "test.off"), entry(3, "Other", "test.other"),
+      entry(4, "bare", nil),
+    ]
+    let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { running })
+    #expect(running.map(manager.isIncluded) == [true, false, false, false])
+    #expect(manager.exceptions(installed: known).map(\.name) == ["Off", "On"])
+    #expect(manager.defaultFloats(installed: known).isEmpty, "They are ignored like all others")
+    #expect(manager.addableApps.map(\.name) == ["Other"])
+    manager.addException("test.other")
+    #expect(manager.rule(for: "test.other") == .tile)
+    manager.resetRule(for: "test.other")
+    #expect(manager.rule(for: "test.other") == .ignore)
+
+    manager.tileByDefault()
+    #expect(running.map(manager.isIncluded) == [true, false, true, true])
+    #expect(manager.exceptions(installed: known).map(\.name) == ["Off"])
+  }
+}
+
+/// Only what the default does not give is saved, and what runs now stays as it is.
+@Test @MainActor func changingTheDefaultSavesNoChoiceThatNobodyMade() throws {
+  try withFolder { folder, _ in
+    let running = [entry(1, "A", "test.a"), entry(2, "B", "test.b"), entry(3, "bare", nil)]
+    let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { running })
+    manager.includeNewApps(true)
+    #expect(manager.choice == AppChoice())
+    manager.setRule(.ignore, for: "test.b")
+    manager.includeAll(false)
+    #expect(!running.contains(where: manager.isIncluded))
+    #expect(manager.choice == AppChoice(newApps: false, excluded: ["test.b"]))
+    manager.includeAll(true)
+    #expect(running.allSatisfy(manager.isIncluded))
+    #expect(manager.choice == AppChoice())
+
+    manager.setRule(.ignore, for: "test.b")
+    manager.includeNewApps(false)
+    #expect(running.map(manager.isIncluded) == [true, false, true])
+    #expect(
+      manager.choice == AppChoice(newApps: false, included: ["test.a"], excluded: ["test.b"]))
+    manager.includeNewApps(true)
+    #expect(running.map(manager.isIncluded) == [true, false, true])
+  }
+}
