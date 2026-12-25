@@ -61,6 +61,7 @@ private let original = CGRect(x: 80, y: 90, width: 500, height: 400)
   w.open(1, in: p, at: original)
   try w.pass()
   #expect(w.record.count == 1)
+  w.truth.isTampered = true
   try w.save(RecoveryRecord())
   #expect(throws: MoveError.pending) { try w.pass() }
   #expect(w.writes.isEmpty && w.record[p].first?.frame == original)
@@ -95,6 +96,7 @@ private let original = CGRect(x: 80, y: 90, width: 500, height: 400)
   try w.pass()
   var other = w.record
   other[p] = [WindowSample(id: 1, frame: original.offsetBy(dx: 9, dy: 9))]
+  w.truth.isTampered = true
   try w.save(other)
   #expect(throws: MoveError.pending) { try w.pass() }
   #expect(w.writes.isEmpty && w.reads.isEmpty && w.record == other)
@@ -115,6 +117,7 @@ private let original = CGRect(x: 80, y: 90, width: 500, height: 400)
     journal: w, lease: w.lease, time: { w.now + ms(500) }, report: &report,
     open: { process, _ in try w.connect(process) })
   try #require(report.hasRetirements)
+  w.truth.isTampered = true
   try w.save(RecoveryRecord())
   #expect(throws: MoveError.pending) { try report.commitRetirements(to: w) }
   #expect(w.record == saved)
