@@ -55,7 +55,7 @@ extension Automatic {
       pass.request.settings.apply(resolved)
       arrange(pass)
       return .done
-    case .displayLayout, .defaultLayout, .gap, .widerGap, .narrowerGap, .mainApp:
+    case _ where command.isSetting:
       pass.request.settings.apply(command)
       arrange(pass)
       return .done

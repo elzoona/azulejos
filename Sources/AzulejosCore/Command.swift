@@ -77,6 +77,18 @@ public enum Command: Hashable, Sendable {
     }
   }
 
+  /// Whether it changes `LayoutSettings` whatever has focus. The host has saved such a change already,
+  /// so the session must never lose it. Without a default here, a new command has to decide.
+  var isSetting: Bool {
+    switch self {
+    case .displayLayout, .defaultLayout, .gap, .widerGap, .narrowerGap, .mainApp: true
+    // `layout` and `nextLayout` are about the display with focus.
+    case .focus, .focusWindow, .focusNext, .focusPrevious, .move, .sendNext, .sendPrevious, .larger,
+      .smaller, .balance, .turn, .fullscreen, .makeMain, .float, .layout, .nextLayout, .stop:
+      false
+    }
+  }
+
   /// Whether raising a window is all it does. That cannot be undone by discarding a pass.
   var onlyFocuses: Bool {
     switch self {
@@ -106,6 +118,8 @@ public struct LayoutSettings: Equatable, Sendable {
   /// Those that the user chose, by the key of the display. All its Spaces share it.
   public var layouts: [String: TileLayout]
   public var gap: CGFloat
+  /// The order of `nextLayout`. Tests that repeat recorded sessions leave out later layouts.
+  var cycle = TileLayout.allCases
   /// The apps for the Main layout with their percent. See `MainRule`.
   public private(set) var mainApps: [String: Int]
 
@@ -127,9 +141,8 @@ public struct LayoutSettings: Equatable, Sendable {
     switch command {
     case .layout(let new): return .displayLayout(display.key, new)
     case .nextLayout:
-      let all = TileLayout.allCases
-      let next = ((all.firstIndex(of: layout(of: display)) ?? 0) + 1) % all.count
-      return .displayLayout(display.key, all[next])
+      let next = ((cycle.firstIndex(of: layout(of: display)) ?? 0) + 1) % cycle.count
+      return .displayLayout(display.key, cycle[next])
     default: return command
     }
   }
@@ -149,7 +162,9 @@ public struct LayoutSettings: Equatable, Sendable {
       mainApps[app.lowercased()] = percent.map {
         min(max($0, range.lowerBound), range.upperBound)
       }
-    default: return false
+    default:
+      assert(!command.isSetting, "A setting has to change something here")
+      return false
     }
     return true
   }
@@ -208,7 +223,11 @@ public struct CommandQueue: Sendable {
   @discardableResult
   public mutating func add(_ command: Command) -> Bool {
     // Only the last value counts.
-    if case .gap = command, case .gap = entries.last?.command { entries.removeLast() }
+    switch (command, entries.last?.command) {
+    case (.gap, .gap): entries.removeLast()
+    case (.mainApp(let app, _), .mainApp(let last, _)) where app == last: entries.removeLast()
+    default: break
+    }
     let isRepeated =
       entries.count >= Self.repeats
       && entries.suffix(Self.repeats).allSatisfy { $0.command == command }
@@ -222,12 +241,7 @@ public struct CommandQueue: Sendable {
 
   /// Preserve explicit preferences, never a command whose subject may have changed.
   public mutating func discardWindowCommands() {
-    entries.removeAll {
-      switch $0.command {
-      case .defaultLayout, .displayLayout, .gap, .widerGap, .narrowerGap: false
-      default: true
-      }
-    }
+    entries.removeAll { !$0.command.isSetting }
   }
 
   /// Take over what a pass did with the entries it was given. Returns the commands given up on.

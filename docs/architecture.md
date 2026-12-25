@@ -104,7 +104,7 @@ The stack is what shares a split with the main tile: the innermost one along the
 
 #### Main apps
 
-[MainApps](../Sources/AzulejosCore/MainApps.swift) puts windows of listed apps in the main place. `LayoutSettings.mainApps` has the list. The command `mainApp` changes it, so a change takes the same way as a layout or a gap, also when a pass is discarded.
+[MainApps](../Sources/AzulejosCore/MainApps.swift) puts windows of listed apps in the main place. `LayoutSettings.mainApps` has the list. The command `mainApp` changes it, so a change takes the same way as a layout or a gap, also when a pass is discarded. While another window manager runs, the queue keeps every command for which `Command.isSetting` holds and drops the rest.
 
 | Rule | How |
 | --- | --- |
@@ -471,3 +471,5 @@ A normal quit attempts restoration of moves initiated in this run. After an inte
 ## Verification and next steps
 
 Run `scripts/test` for deterministic scenarios including display reconnects, tab replacement, stale frames, partial rollback, failed saves and private journal replay. `BatchTests.swift` numbers every connection, read, save and move of a batch and a restore, then fails each one before and after its effect, and in pairs. `everyFailurePointOfATwoAppPassIsRecoverable` does the same for a whole pass. `longRandomSessionsKeepEveryInvariant` runs 300 seeded sessions with apps and displays that come and go. In both random tests apps are relaunched, and with Spaces the session itself restarts from its saved places. A failure names its seed. Follow the [manual test](../README.md#test-real-windows) for isolated live qualification. The tests use fake windows and shortcut registration. Validate native key delivery, app focus and frame changes on an isolated test desktop.
+
+A random session repeats only while it draws from the same lists. A new layout or command gets seeds of its own and does not go into `Choices.recorded`.

@@ -280,6 +280,37 @@ private func quit(_ process: ProcessIdentity, _ world: World) throws {
   #expect(world.frame(8) == main(80))
 }
 
+@Test func aRivalCostsNoSetting() {
+  let settings: [Command] = [
+    .defaultLayout(.main), .displayLayout("1", .rows), .gap(12), .widerGap, .narrowerGap,
+    .mainApp("org.example.a", 75), .mainApp("org.example.b", nil),
+  ]
+  let others = Command.assignable.filter { !settings.contains($0) }
+  var queue = CommandQueue()
+  for command in settings { queue.add(command) }
+  for command in others.prefix(8) { queue.add(command) }
+  queue.discardWindowCommands()
+  #expect(queue.entries.map(\.command) == settings)
+  // The three places that ask agree.
+  for command in settings + others {
+    var changed = LayoutSettings()
+    #expect(
+      changed.apply(command) == command.isSetting && settings.contains(command) == command.isSetting
+    )
+  }
+}
+
+@Test func onlyTheLastShareOfAnAppWaits() {
+  var queue = CommandQueue()
+  for command: Command in [
+    .mainApp("a", 70), .mainApp("a", 75), .mainApp("b", 60), .mainApp("a", nil),
+  ] {
+    queue.add(command)
+  }
+  #expect(
+    queue.entries.map(\.command) == [.mainApp("a", 75), .mainApp("b", 60), .mainApp("a", nil)])
+}
+
 // MARK: Random
 
 /// While a listed app has a window here and the user chose nothing else, it is main.

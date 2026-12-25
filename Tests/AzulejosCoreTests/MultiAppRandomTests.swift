@@ -27,7 +27,14 @@ private struct Simulation {
   /// Whether the session starts again while windows wait, and tabs change meanwhile.
   private let takesOver: Bool
 
-  init(seed: UInt64, spaces: Bool = false, rules: Bool = false, takesOver: Bool = false) {
+  private let choices: Choices
+
+  init(
+    seed: UInt64, spaces: Bool = false, rules: Bool = false, takesOver: Bool = false,
+    choices: Choices = .recorded
+  ) {
+    self.choices = choices
+    world.settings.cycle = TileLayout.allCases.filter(choices.layouts.contains)
     hasRules = rules
     self.takesOver = takesOver
     dice = Dice(state: seed)
@@ -373,7 +380,7 @@ private struct Simulation {
       log.append("drag \(id) to \(frame)")
     case 15:
       // Of all displays that have none of their own, or of one.
-      let next = TileLayout.allCases.randomElement(using: &dice) ?? .dwindle
+      let next = choices.layouts.randomElement(using: &dice) ?? .dwindle
       if chance(50) {
         world.layout = next
       } else if let display = world.displays.randomElement(using: &dice) {
@@ -417,7 +424,7 @@ private struct Simulation {
     let commands: [Command] =
       !isFinal && chance(35)
       ? (0..<Int.random(in: 1...3, using: &dice)).map { _ in
-        Command.assignable.dropLast().randomElement(using: &dice)!
+        choices.commands.randomElement(using: &dice)!
       } : []
     if !commands.isEmpty { log.append("commands \(commands.map(\.word))") }
     defer { world.heldAt = nil }
@@ -560,6 +567,17 @@ private let mixedSeeds: [UInt64] =
 func mixedRecoverySessions(seed: UInt64) throws {
   var simulation = Simulation(seed: seed, spaces: true, rules: true, takesOver: true)
   do { try simulation.run(steps: 100) } catch {
+    Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
+  }
+}
+
+/// All of these with the Main layout too.
+@Test(arguments: 0..<300 as Range<UInt64>)
+func longRandomSessionsWithMainKeepEveryInvariant(seed: UInt64) throws {
+  var simulation = Simulation(
+    seed: seed, spaces: seed % 4 > 1, rules: seed % 3 == 0, takesOver: seed % 5 < 2,
+    choices: .current)
+  do { try simulation.run(steps: 80) } catch {
     Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
   }
 }
