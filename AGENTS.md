@@ -6,8 +6,8 @@ Build the macOS window manager in Swift 6 at the repository root. Target macOS 1
 
 1. Read [the roadmap](docs/roadmap.md), [architecture](docs/architecture.md), [macOS behavior](docs/macos-behavior.md) and [user guide](README.md). Check `git status --short` and inspect relevant staged, unstaged and untracked work. Preserve unrelated edits. The checkout may be ahead of the docs.
 2. Follow the user's scope. For open-ended development, pick the first ready unchecked roadmap item. Check its prerequisites, existing tests and current behavior before writing code. If it is already implemented, verify it and update its evidence.
-3. Reproduce a bug with a deterministic test or write a scenario for the new behavior. Implement the smallest complete change, including failure handling. Update docs and the roadmap in the same change.
-4. Always document the behavior you encounter. When macOS, an app or a tool does something the code must allow for, record it in [macOS behavior](docs/macos-behavior.md) in the same change, even if you find no fix. Say how it is known and what the code does about it. A commit message, code comment or chat reply is not enough.
+3. Reproduce a bug with a deterministic test or write a scenario for the new behavior. Implement the smallest complete change, including failure handling.
+4. Update the docs, the website and the roadmap in the same change. See [what to write down](#what-to-write-down).
 5. Report what changed, commands and results, skipped checks and remaining risks. Leave a next task ID and any blocker in the roadmap for unfinished work.
 
 ## Where changes belong
@@ -22,9 +22,25 @@ Build the macOS window manager in Swift 6 at the repository root. Target macOS 1
 | `Sources/AzulejosCore/{Recovery,FileJournal,EarlierFolder}.swift` | Move coordination, backend and journal interfaces, durable file adapter, files of earlier previews |
 | `Sources/Azulejos/` | AppKit lifecycle, SwiftUI, manager, Accessibility (AX) and global shortcuts |
 | `Tests/AzulejosCoreTests/`, `Tests/Fixtures/` | Swift Testing scenarios, fakes and synthetic replays |
+| `site/` | The website, plain HTML and CSS without a build. `tile.svg` is also the app icon |
 | `Tools/TestWindows.swift`, `scripts/build` | Disposable test app and local app bundles |
 
 The Rust fork of Spaceman is kept as a reference outside this repository, in `~/git/spaceman` on the development Mac. It is not on GitHub. Links in the docs go to [Spaceman at the commit it was forked from](https://github.com/anomalyco/spaceman/tree/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc), which lacks the changes of the fork. Use its reported regressions in `src/app/tests/reported/` to understand edge cases. Translate inputs and expected outcomes into independent Swift tests. Do not change the reference unless asked. For Rust changes, read `~/git/spaceman/AGENTS.md` and run `scripts/check` there. Builds here must never install or restart that app.
+
+## What to write down
+
+A commit message, code comment or chat reply is not enough for anything in this table. Correct or remove text that the change makes wrong.
+
+| What | Where |
+| --- | --- |
+| A feature, setting, shortcut or default that is added, changed or removed | [User guide](README.md) for how to use it, [architecture](docs/architecture.md) for how it works and the [website](site/index.html) as described below. Update its row in [compatibility](docs/compatibility.md) if it has one |
+| A quirk of macOS, an app or a tool that the code must allow for | [macOS behavior](docs/macos-behavior.md), even if you find no fix. Say how it is known and what the code does about it |
+| Another finding that would save the next person time, such as a measurement, the cause of a bug or an approach that failed | The section it concerns in [architecture](docs/architecture.md), or its item in the [roadmap](docs/roadmap.md) if it is still open |
+| A decision worth keeping | [Design](docs/design.md). A few sentences with the date, the choice, the reason and what was dropped |
+
+**Decisions.** Not every decision needs an entry. Outline one when it changes what the user sees, rules out an approach that someone would try again, sets a limit or default that looks arbitrary, or would be costly to reverse. Leave out names, routine refactors and anything the code or its tests already make plain.
+
+**Website.** `site/` is a short introduction, not a second manual. Every layout belongs in its text, description and layout demo. For other features, update what the page already covers and add a section only for something a new user would choose the app for. Fixes and internal changes stay out. Keep shortcuts and labels the same as in the app. If a change makes a screenshot wrong, replace it as described in [macOS behavior](docs/macos-behavior.md#permission-signing-and-launching), or report that it is outdated. Open the page locally and try the demo in a narrow and a wide window. A push to `main` that changes `site/` publishes it through the `Publish website` workflow, so merge only what may go live.
 
 ## Window safety
 

@@ -1,11 +1,22 @@
 name: Publish website
 
-on: workflow_dispatch
+on:
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - .github/workflows/pages.yml
+  workflow_dispatch:
 
 permissions:
   contents: read
   pages: write
   id-token: write
+
+# A newer push waits for the publish under way, so the last one always wins.
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
   publish:

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Azulejos — A tiling window manager for Mac</title>
-  <meta name="description" content="Choose which Mac apps to tile and give each display its own layout. Try Dwindle, Columns, Rows and Main.">
+  <meta name="description" content="Choose which Mac apps to tile and give each display its own layout. Try Dwindle, Columns, Rows, Main and Stacked.">
   <link rel="icon" href="tile.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -31,6 +31,7 @@
         <label><input type="radio" name="layout" value="columns">Columns</label>
         <label><input type="radio" name="layout" value="rows">Rows</label>
         <label><input type="radio" name="layout" value="main">Main</label>
+        <label><input type="radio" name="layout" value="stacked">Stacked</label>
       </fieldset>
     </section>
 
@@ -58,7 +59,7 @@
     <section id="displays">
       <h2><small>02</small> Displays and Spaces</h2>
       <div class="columns">
-        <p>Choose a layout for each display. For example, use Columns on a wide monitor and Rows on a vertical one. Main keeps one window large, such as a browser, and stacks the others beside it. Opening a window on the wide monitor leaves the other display alone.</p>
+        <p>Choose a layout for each display. For example, use Columns on a wide monitor and Rows on a vertical one. Main keeps one window large, such as a browser, and puts the others beside it. Stacked lays large windows on top of each other and leaves a part of each to click, which suits a small screen. Opening a window on the wide monitor leaves the other display alone.</p>
         <p>Azulejos uses the Spaces you already have in macOS. Each Space remembers its own windows and their positions. Switch the wide monitor from Columns to Dwindle and all its Spaces use Dwindle.</p>
       </div>
       <nav aria-label="Display documentation">
