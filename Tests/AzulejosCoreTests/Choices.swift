@@ -18,5 +18,5 @@ struct Choices {
   /// All there are now. Main is drawn more often, because it is what these seeds are for.
   static let current = Choices(
     layouts: TileLayout.allCases + [.main, .main],
-    commands: Command.assignable.filter { $0 != .stop } + [.layout(.main), .makeMain, .makeMain])
+    commands: Command.assignable.filter { !$0.isForHost } + [.layout(.main), .makeMain, .makeMain])
 }

@@ -120,6 +120,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
     menu.addItem(.separator())
     add("Settings…") { $0.showSettings() }
+    add("Reload Settings") { $0.perform(.reload) }
     add("Quit Azulejos") { _ in NSApp.terminate(nil) }
   }
 

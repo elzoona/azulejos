@@ -211,11 +211,12 @@ private struct FileRow: View {
       Text((model.settingsURL.path as NSString).abbreviatingWithTildeInPath)
         .textSelection(.enabled)
       Text(
-        "Back up this file to keep your settings. The others in its folder belong to this Mac.")
+        "Back up this file to keep your settings. The others in its folder belong to this Mac. If you edit it, choose Reload Settings in the menu afterwards."
+      )
     }
     if model.settingsFailed || model.blocked {
       Label(
-        "The file could not be read or written, so changes may not be saved. Open Log for details.",
+        "The file could not be read or written, so changes may not be saved. Open Log for the reason. After a repair, choose Reload Settings in the menu.",
         systemImage: "exclamationmark.triangle"
       ).foregroundStyle(.red)
     }

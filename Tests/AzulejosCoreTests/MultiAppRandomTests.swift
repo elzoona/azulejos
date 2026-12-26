@@ -301,7 +301,9 @@ private struct Simulation {
   /// What can happen only in sessions with interruptions.
   private mutating func disturb() throws {
     if chance(35) { world.deliver() }
-    if chance(20), let command = Command.assignable.dropLast().randomElement(using: &dice) {
+    if chance(20),
+      let command = Command.assignable.filter({ !$0.isForHost }).randomElement(using: &dice)
+    {
       world.press(command)
       world.log.append("press \(command.word)")
     }

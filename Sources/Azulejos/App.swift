@@ -163,9 +163,9 @@ struct DeveloperPane: View {
       Diagram(displays: model.displays, names: Desktop.displayNames(), tiles: model.tiles)
         .frame(height: 200)
       Text(model.message).font(.callout).foregroundStyle(.secondary)
-      if !model.savesSettings && !model.blocked {
+      if !model.knowsSettings && !model.blocked {
         Text(
-          "Tiling is off because settings.json could not be loaded. Repair the file and reopen Azulejos."
+          "Tiling is off because settings.json could not be loaded. Repair the file and choose Reload Settings in the menu."
         )
       }
       if model.automatic { CommandBar(model: model) }

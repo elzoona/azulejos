@@ -246,3 +246,65 @@ private func entry(_ pid: Int32, _ name: String, _ bundle: String?) -> AppEntry 
     #expect(running.map(manager.isIncluded) == [true, false, true])
   }
 }
+
+// MARK: Reload
+
+@Test @MainActor func aReloadReportsEachMistakeAndKeepsTheRest() throws {
+  try withFolder { folder, file in
+    let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
+    let text = """
+      {"version":1,"layout":"rows","gap":12,"mainApps":{"test.big":120,"test.good":60},\
+      "shortcuts":{"turn":"what","dance":"f5","balance":""},"menuWindows":"nmaes","whenQuitting":3}
+      """
+    try Data(text.utf8).write(to: file)
+    manager.perform(.reload)
+    let errors = manager.activity.entries.filter(\.isError).map(\.line)
+    for word in ["test.big", "“what”", "“dance”", "“nmaes”", "“3”"] {
+      #expect(errors.count { $0.contains(word) } == 1, "\(word)")
+    }
+    #expect(errors.count == 5)
+    #expect(manager.gap == 12 && manager.mainPercent("test.good") == 60)
+    #expect(manager.menuShows == .floats && manager.whenQuitting == .restore)
+    #expect(manager.keys.chord(for: .balance) == nil && !manager.settingsFailed)
+    #expect(try String(contentsOf: file, encoding: .utf8) == text)
+    // What is wrong stays until the user chooses something else.
+    manager.menuShows = .names
+    let saved = try #require(try SettingsFile(directory: folder).load())
+    #expect(saved.menuWindows == .names && saved.badWords == ["whenQuitting": "3"])
+    #expect(saved.shortcuts.changes["turn"] == "what" && saved.badMainApps["test.big"] == "120")
+  }
+}
+
+@Test @MainActor func aSecondCopyReloadsAndWritesNothing() throws {
+  try withFolder { folder, file in
+    let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
+    let second = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
+    let text = #"{"version":1,"layout":"rows","gap":12}"#
+    try Data(text.utf8).write(to: file)
+    second.perform(.reload)
+    second.gap = 30
+    #expect(second.activity.latestError?.contains("Reload settings") == true)
+    #expect(try String(contentsOf: file, encoding: .utf8) == text)
+    withExtendedLifetime(manager) {}
+  }
+}
+
+@Test(arguments: [
+  ("{\n\"version\":1,\n\"gap\":x}", "line 3"), ("{\"version\":1,", "complete JSON"),
+  (#"{"version":1,"layout":"rows"}"#, "“gap” is missing"),
+  (#"{"version":1,"layout":"rows","gap":"8"}"#, "“gap” has the wrong kind"),
+  (#"{"version":1,"layout":"rows","gap":8,"layouts":{"a":3}}"#, "“layouts.a” has the wrong kind"),
+  (#"{"version":2,"layout":"rows","gap":8}"#, "version 2"), ("[]", "the file has the wrong kind"),
+  (#"{"version":1,"layout":"spiral","gap":8}"#, "“spiral”"),
+  (#"{"version":1,"layout":"rows","gap":80}"#, "0 to 48"),
+])
+func aFileThatCannotBeUsedSaysWhy(_ text: String, _ reason: String) throws {
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+  try Data(text.utf8).write(to: folder.appendingPathComponent("settings.json"))
+  do {
+    _ = try SettingsFile(directory: folder).load()
+    Issue.record("It was loaded")
+  } catch SettingsError.wrong(let found) { #expect(found.contains(reason), "\(found)") }
+}

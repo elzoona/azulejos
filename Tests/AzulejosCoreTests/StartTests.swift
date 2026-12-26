@@ -502,3 +502,57 @@ func aQuitRestoresIfTheUserWantsThatOrHasStopped() async throws {
   await launch.stop()
   #expect(launch.frames == homes)
 }
+
+/// What `invalidGapCannotOverrideExclusionsAtLaunch` leaves behind.
+@MainActor
+@Test(hostTestLimit, arguments: [true, false])
+func tilingStartsOnceTheFileIsRepaired(_ wantsTiling: Bool) async throws {
+  let launch = try Launch()
+  let file = launch.folder.appendingPathComponent("settings.json")
+  try Data(#"{"version":1,"layout":"rows","gap":49,"excluded":["test.safari"]}"#.utf8)
+    .write(to: file)
+  let manager = launch.manager
+  manager.begin()
+  await launch.wait()
+  manager.perform(.reload)
+  await launch.wait()
+  #expect(!manager.automatic && manager.settingsFailed && launch.world.reads.isEmpty)
+  if !wantsTiling { manager.perform(.stop) }
+
+  launch.running.append(AppEntry(process: app(8), name: "Notes", bundle: "test.notes"))
+  launch.world.open(3, in: app(8), at: CGRect(x: 60, y: 50, width: 400, height: 300))
+  launch.world.allowed = [app(8)]
+  let text = #"{"version":1,"layout":"rows","gap":40,"excluded":["test.safari"]}"#
+  try Data(text.utf8).write(to: file)
+  manager.perform(.reload)
+  await launch.settle()
+  #expect(manager.automatic == wantsTiling && !manager.settingsFailed && manager.gap == 40)
+  if wantsTiling {
+    _ = await launch.time.idle()
+    // `World` fails if the ignored app is read.
+    #expect(manager.plan.map(\.window.id) == [3])
+    manager.perform(.stop)
+    await waitWhile { manager.busy }
+  }
+  #expect(try String(contentsOf: file, encoding: .utf8) == text)
+}
+
+@MainActor
+@Test(hostTestLimit)
+func aBrokenFileThatIsDeletedMeansTheDefaults() async throws {
+  let launch = try Launch()
+  let file = launch.folder.appendingPathComponent("settings.json")
+  try Data("bad".utf8).write(to: file)
+  let manager = launch.manager
+  manager.begin()
+  await launch.wait()
+  try FileManager.default.removeItem(at: file)
+  manager.perform(.reload)
+  #expect(!FileManager.default.fileExists(atPath: file.path), "A reload writes nothing")
+  await launch.settle()
+  #expect(manager.automatic && !manager.settingsFailed)
+  manager.gap = 20
+  #expect(try SettingsFile(directory: launch.folder).load()?.arranged.gap == 20)
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+}

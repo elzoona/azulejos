@@ -43,7 +43,20 @@ Everything is saved in `~/.config/azulejos/settings.json`, created on first laun
 | `whenQuitting` | What happens to your windows [when you quit](#when-you-quit): `restore` or `leave`. If the key is missing or wrong, it is `restore` |
 | `mainApps` | The [main apps](#main-apps) by bundle identifier with their percent, such as `"org.mozilla.firefox": 75` |
 
-Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. The same goes for an entry of `mainApps` that is no whole number from 50 to 90. To edit it, quit Azulejos first. Versions before the Main layout do not know `main` and treat a file that has it as invalid. Before you go back to one, choose another layout for every display and as the default. If the file is invalid or unreadable, Azulejos leaves it unchanged and keeps tiling off, so excluded apps stay safe. It can still restore saved windows. Repair the file and reopen Azulejos. The Rust app's configuration is never read.
+Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. The same goes for an entry of `mainApps` that is no whole number from 50 to 90. So does a wrong `menuWindows` or `whenQuitting`. The log names each mistake. Versions before the Main layout do not know `main` and treat a file that has it as invalid. Before you go back to one, choose another layout for every display and as the default. The Rust app's configuration is never read.
+
+### Edit the file
+
+Change the file in any editor, save it, then choose **Reload Settings** in the [menu](#menu-bar) or press ⌃⌥⌘R while tiling is on. This has the same effect as making the changes in the settings window. Windows of apps that you ignore now get their original frames back, a new float rule changes the open windows once, and the shortcuts are registered again. A key that you removed has its default. Reloading a file without changes moves nothing.
+
+Azulejos reads the file only when it opens and when you reload it. Any change in the settings window, the menu or by a layout or gap shortcut writes the whole file, with everything that is in force. So reload right after you edit, or that change overwrites your edit. Reloading itself never writes the file. A change that was not carried out yet when you reload, such as a layout shortcut that waits, is dropped.
+
+| File | What a reload does |
+| --- | --- |
+| Invalid or unreadable | Keeps the settings in force, goes on tiling and leaves the file as it is. The log says what is wrong, with the line if it is not JSON, and **Settings → Layout → Settings file** shows a warning. Until you repair the file and reload, changes you make in Azulejos count but are not saved. The repaired file then replaces them |
+| Missing | Keeps the settings in force, so apps you ignore stay ignored. The next change saves them in a new file |
+
+If the file is already invalid when Azulejos opens, tiling stays off, so excluded apps stay safe. It can still restore saved windows. Tiling starts once you repair the file and reload. If you delete the file instead, a reload uses the defaults.
 
 ### Main
 
@@ -82,7 +95,7 @@ If `newApps` is `false`, it is the other way around: only apps set to **Tile** o
 
 ### Back up the settings
 
-With [chezmoi](https://www.chezmoi.io), run `chezmoi add ~/.config/azulejos/settings.json`. If the file is a link, Azulejos writes to its target and keeps the link. Quit Azulejos before you apply a changed file. It reads the file only at launch and otherwise overwrites it with its next change. The keys in `layouts` name displays, so those of another Mac have no effect.
+With [chezmoi](https://www.chezmoi.io), run `chezmoi add ~/.config/azulejos/settings.json`. If the file is a link, Azulejos writes to its target and keeps the link. After you apply a changed file, choose [Reload Settings](#edit-the-file), or the next change in Azulejos overwrites it. The keys in `layouts` name displays, so those of another Mac have no effect.
 
 Add only this file. The others in the folder belong to this Mac and change while you work. `restore.json` has the original frames of windows that are tiled now. If an old copy replaces it, those are lost.
 
@@ -151,7 +164,7 @@ The button at the end of a row sets its app to float, or tiles it again. This is
 
 Rows show app icons and window titles shortened to 36 characters. A missing, blank or path-like title falls back to the app name and a number when needed. If the selected window closes or changes tabs, the click is ignored. Open the menu again and choose the new window.
 
-Use **Layout** to change the layout of a display or the default. **Window Commands** acts on the window that had focus before you opened the menu. Use **Settings…** for everything else or **Review Recovery…** to resolve pending originals. **Quit Azulejos** attempts to restore the windows before the app exits, unless you want them [left in place](#when-you-quit).
+Use **Layout** to change the layout of a display or the default. **Window Commands** acts on the window that had focus before you opened the menu. Use **Settings…** for everything else or **Review Recovery…** to resolve pending originals. **Reload Settings** reads a [file you edited](#edit-the-file), also while tiling is off. **Quit Azulejos** attempts to restore the windows before the app exits, unless you want them [left in place](#when-you-quit).
 
 **Stop Tiling** releases the shortcuts and attempts restoration. **Start Tiling** goes on with the saved [places](#after-a-restart). **Waiting to Tile…** appears while something keeps it from starting, and opens the reason.
 
@@ -191,6 +204,7 @@ Shortcuts work only during automatic tiling. Change, clear or reset each one in 
 | ⌃⌥⌘F | Float the window, which takes it out of the layout, or put it back |
 | ⌃⌥⌘Space | Switch the display with focus between dwindle, columns, rows and main. This arranges its windows again, on all its Spaces |
 | ⌃⌥⌘= / ⌃⌥⌘- | Widen or narrow the gap by 2 points, from 0 to 48 |
+| ⌃⌥⌘R | [Reload the settings file](#edit-the-file) |
 | ⌃⌥⌘⎋ | Stop and restore original frames |
 
 Dwindle, columns, rows and main can also have a shortcut each, and so can focusing the previous or next window. They have none by default.

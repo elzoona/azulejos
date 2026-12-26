@@ -34,6 +34,8 @@ public enum Command: Hashable, Sendable {
   /// Make the first window of this app the main one, with this many percent. Nil takes it off the list.
   case mainApp(String, Int?)
   case widerGap, narrowerGap
+  /// Read the settings file again. The host does it, also while nothing is tiled.
+  case reload
   /// Stop tiling and restore the windows. It never waits in the queue.
   case stop
 
@@ -44,7 +46,7 @@ public enum Command: Hashable, Sendable {
       .sendPrevious, .sendNext, .larger, .smaller, .balance, .turn, .fullscreen, .makeMain, .float,
       .nextLayout, .layout(.dwindle), .layout(.columns), .layout(.rows), .layout(.main), .widerGap,
       .narrowerGap,
-      .stop,
+      .reload, .stop,
     ]
 
   /// Its name in the settings file. Independent of the labels in the UI.
@@ -76,6 +78,7 @@ public enum Command: Hashable, Sendable {
     case .mainApp: "main-app"
     case .widerGap: "gap-wider"
     case .narrowerGap: "gap-narrower"
+    case .reload: "reload-settings"
     case .stop: "stop"
     }
   }
@@ -88,10 +91,22 @@ public enum Command: Hashable, Sendable {
     // `layout` and `nextLayout` are about the display with focus.
     case .focus, .focusWindow, .floatWindow, .focusNext, .focusPrevious, .move, .sendNext,
       .sendPrevious, .larger,
-      .smaller, .balance, .turn, .fullscreen, .makeMain, .float, .layout, .nextLayout, .stop:
+      .smaller, .balance, .turn, .fullscreen, .makeMain, .float, .layout, .nextLayout,
+      .reload, .stop:
       false
     }
   }
+
+  /// Whether carrying it out can change `LayoutSettings`, also if a pass has to say for which display.
+  var changesSettings: Bool {
+    switch self {
+    case .layout, .nextLayout: true
+    default: isSetting
+    }
+  }
+
+  /// The host carries it out itself, so it is never in a queue.
+  var isForHost: Bool { self == .reload || self == .stop }
 
   /// Whether it says which window it is for, so focus has no part in it.
   var namesWindow: Bool {
@@ -264,6 +279,11 @@ public struct CommandQueue: Sendable {
   /// Preserve explicit preferences, never a command whose subject may have changed.
   public mutating func discardWindowCommands() {
     entries.removeAll { !$0.command.isSetting }
+  }
+
+  /// All settings were replaced, so what waits to change the earlier ones is out of date.
+  public mutating func discardSettings() {
+    entries.removeAll { $0.command.changesSettings }
   }
 
   /// Take over what a pass did with the entries it was given. Returns the commands given up on.

@@ -26,10 +26,13 @@ public struct SavedSettings: Equatable, Sendable {
   public var badMainApps: [String: String]
   public var menuWindows: MenuWindows
   public var whenQuitting: QuitChoice
+  /// The same for `menuWindows` and `whenQuitting`, by their key.
+  public var badWords: [String: String]
   public init(
     _ arranged: LayoutSettings = LayoutSettings(), choice: AppChoice = AppChoice(),
     shortcuts: ShortcutSettings = ShortcutSettings(), badMainApps: [String: String] = [:],
-    menuWindows: MenuWindows = .floats, whenQuitting: QuitChoice = .restore
+    menuWindows: MenuWindows = .floats, whenQuitting: QuitChoice = .restore,
+    badWords: [String: String] = [:]
   ) {
     self.arranged = arranged
     self.choice = choice
@@ -37,6 +40,7 @@ public struct SavedSettings: Equatable, Sendable {
     self.badMainApps = badMainApps
     self.menuWindows = menuWindows
     self.whenQuitting = whenQuitting
+    self.badWords = badWords
   }
 }
 
@@ -102,7 +106,11 @@ public struct AppChoice: Equatable, Sendable {
   public var excluded: [String] { decided.filter { !$0.value }.keys.sorted() }
 }
 
-public enum SettingsError: Error { case invalid }
+public enum SettingsError: Error, Equatable {
+  case invalid, unreadable
+  /// What is wrong with the file, for the user who edits it.
+  case wrong(String)
+}
 
 extension TileLayout {
   /// Its name in the files of this app.
@@ -183,21 +191,39 @@ public struct SettingsFile: Sendable {
   public init(directory: URL) { file = directory.appendingPathComponent("settings.json") }
 
   private static func layout(_ name: String) throws -> TileLayout {
-    guard let layout = TileLayout(word: name) else { throw SettingsError.invalid }
+    guard let layout = TileLayout(word: name) else {
+      throw SettingsError.wrong("no layout is called “\(name)”")
+    }
     return layout
   }
 
   /// Returns nil if the file does not exist.
   public func load() throws -> SavedSettings? {
     let data: Data
-    do { data = try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile { return nil }
-    guard let contents = try? JSONDecoder().decode(Contents.self, from: data),
-      contents.version == 1, SavedSettings.gaps.contains(contents.gap)
-    else { throw SettingsError.invalid }
+    do { data = try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile {
+      return nil
+    } catch {
+      throw SettingsError.unreadable
+    }
+    let contents: Contents
+    do { contents = try JSONDecoder().decode(Contents.self, from: data) } catch {
+      throw SettingsError.wrong(Self.explain(error, in: data))
+    }
+    guard contents.version == 1 else {
+      throw SettingsError.wrong("this copy does not know version \(contents.version)")
+    }
+    guard SavedSettings.gaps.contains(contents.gap) else {
+      throw SettingsError.wrong("“gap” has to be from 0 to 48")
+    }
     let entries = (contents.mainApps ?? [:]).mapValues(\.text)
     let percents = entries.compactMapValues { Int($0) }.filter {
       !$0.key.isEmpty && SavedSettings.mainPercents.contains($0.value)
     }
+    let menuWindows = contents.menuWindows.flatMap { MenuWindows(rawValue: $0.text) }
+    let whenQuitting = contents.whenQuitting.flatMap { QuitChoice(rawValue: $0.text) }
+    var badWords: [String: String] = [:]
+    if menuWindows == nil { badWords["menuWindows"] = contents.menuWindows?.text }
+    if whenQuitting == nil { badWords["whenQuitting"] = contents.whenQuitting?.text }
     return SavedSettings(
       LayoutSettings(
         layout: try Self.layout(contents.layout),
@@ -211,8 +237,29 @@ public struct SettingsFile: Sendable {
       shortcuts: ShortcutSettings(changes: contents.shortcuts?.mapValues(\.text) ?? [:]),
       badMainApps: entries.filter { percents[$0.key] == nil },
       // A mistake in one of these costs nothing else.
-      menuWindows: contents.menuWindows.flatMap { MenuWindows(rawValue: $0.text) } ?? .floats,
-      whenQuitting: contents.whenQuitting.flatMap { QuitChoice(rawValue: $0.text) } ?? .restore)
+      menuWindows: menuWindows ?? .floats, whenQuitting: whenQuitting ?? .restore,
+      badWords: badWords)
+  }
+
+  /// Names keys of the file and never repeats the text of the system.
+  private static func explain(_ error: any Error, in data: Data) -> String {
+    func name(_ path: [any CodingKey]) -> String {
+      path.isEmpty ? "the file" : "“\(path.map(\.stringValue).joined(separator: "."))”"
+    }
+    switch error {
+    case DecodingError.keyNotFound(let key, let context):
+      return "\(name(context.codingPath + [key])) is missing"
+    case DecodingError.typeMismatch(_, let context), DecodingError.valueNotFound(_, let context):
+      return "\(name(context.codingPath)) has the wrong kind of value"
+    case DecodingError.dataCorrupted(let context):
+      let index = (context.underlyingError as? NSError)?.userInfo["NSJSONSerializationErrorIndex"]
+      guard let index = index as? Int, data.indices.contains(index) else {
+        return "it is not complete JSON"
+      }
+      let line = data[..<index].count { $0 == UInt8(ascii: "\n") } + 1
+      return "it is not JSON, see line \(line)"
+    default: return "it is not JSON"
+    }
   }
 
   public func save(_ settings: SavedSettings) throws {
@@ -229,9 +276,12 @@ public struct SettingsFile: Sendable {
       shortcuts: settings.shortcuts.changes.isEmpty
         ? nil : settings.shortcuts.changes.mapValues { Entry($0) },
       mainApps: mainApps.isEmpty ? nil : mainApps.mapValues { Entry($0, isNumber: true) },
-      menuWindows: settings.menuWindows == .floats ? nil : Entry(settings.menuWindows.rawValue),
+      menuWindows: settings.menuWindows == .floats
+        ? settings.badWords["menuWindows"].map { Entry($0, isNumber: true) }
+        : Entry(settings.menuWindows.rawValue),
       whenQuitting: settings.whenQuitting == .restore
-        ? nil : Entry(settings.whenQuitting.rawValue))
+        ? settings.badWords["whenQuitting"].map { Entry($0, isNumber: true) }
+        : Entry(settings.whenQuitting.rawValue))
     // An atomic write replaces a link, which would cut the file off from a dotfile manager.
     try encoder.encode(contents).write(to: file.resolvingSymlinksInPath(), options: .atomic)
   }

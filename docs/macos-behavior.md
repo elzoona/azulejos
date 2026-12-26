@@ -170,6 +170,7 @@ With `pipefail`, `ps | grep -q` can fail although it found a match. `grep` leave
 | A file can disappear while a hidden app prevents all progress | Deleted a temporary journal during restore | Recheck even without a save, preserve memory and rebuild only if still absent | `failedRestoreCannotForgetAChangedJournal` |
 | Atomic rename alone can replace a newer record, and unlink can delete it | Injected another save just before each operation on temporary files | Compare under a directory lock held through mutation and sync | `concurrentReplacementPreventsStaleJournalMutation` |
 | `Data.write` with `.atomic` replaces a symbolic link by a file and leaves its target as it was | Measured, 27.2, with a temporary folder | Resolves the link before it saves the settings or places, so a file linked by a dotfile manager stays linked | `savingKeepsALinkToTheSettings` |
+| `JSONDecoder` gives the byte at which JSON goes wrong as `NSJSONSerializationErrorIndex` of the underlying error, but not if the text ends too early. It accepts a comma after the last entry | Measured, 27.2 | The log names the line if there is an index, and otherwise says that the JSON is not complete. It never repeats the text of the system | `aFileThatCannotBeUsedSaysWhy` |
 
 ## Threads
 
@@ -185,6 +186,7 @@ A `MenuBarExtra` with the window style has no way for the app to open it, and th
 
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
+| `NSMenu.performActionForItem` does nothing in a process that never created `NSApplication.shared` | Seen in the test process, 27.2. The first clicks had no effect until another test created it | The menu helper of the tests creates it. The app always has one | `theMenuCanAlwaysReloadTheSettings` |
 | `codesign --verify --strict` can report `CSSMERR_TP_NOT_TRUSTED` in a restricted sandbox | The same locally signed bundle verified on disk and met its designated requirement outside the sandbox | Verify with access to the user’s normal trust settings. Keep the pinned identity and signature checks | `scripts/build` |
 | SwiftUI settings panes can render without bringing a window onscreen | Seen with `NSHostingView.cacheDisplay` for Apps and Shortcuts at 560 × 540 points | Capture only the pane with an isolated settings folder, example rules and empty running-app and display lists. This avoids desktop content and does not test live input | [Apps](../site/apps.png), [Shortcuts](../site/shortcuts.png) |
 | A menu template uses the shape’s opacity, so gaps between paths show through | Inspected AppKit renders at 18 and 36 pixels | The website tile would appear as a solid square. Use a transparent background and cut out each petal center so macOS can tint the mark | `tileMenuMarkKeepsOpenPetals` |

@@ -121,7 +121,7 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 | Rule matching | `bundle_id`, exact `title` or part of it with `title_contains`. The first match wins. | Planned | U1 | Titles must stay out of logs and saved state |
 | No regex or app-space schemas | Left out on purpose | Proposed drop | None | Keep the Rust limit |
 | Config file | `config.toml`, checked, with atomic edits that keep comments | Partial | U1 | A JSON file with the layout of each display, the gap, the choice of apps and the shortcuts. `invalidSettingsUseDefaultsAndStayUntouched`, `settingsOfEarlierPreviewsStillLoad` |
-| Live reload | Applies edits and keeps the last valid file | Planned | U1 | In Rust, a new workspace letter gets its shortcuts at the next start |
+| Live reload | Applies edits and keeps the last valid file | Partial | U1 | **Reload Settings** in the menu or ⌃⌥⌘R. The file is not watched. `aReloadAppliesEveryKeyAndNeverWritesTheFile`. | In Rust, a new workspace letter gets its shortcuts at the next start |
 | Config paths | `SPACEGAUCHO_CONFIG` and `SPACEGAUCHO_APPLICATION_SUPPORT` | Unassigned | None | Swift tests inject a folder. The app has no override. |
 | Display scope | `SPACEGAUCHO_MANAGED_DISPLAY` limits test processes | Proposed drop | None | A Rust test aid |
 
