@@ -142,7 +142,8 @@ extension Arrangement {
   /// The user took a float to an edge of a display, or a snapped one away from there. Returns false if
   /// it stays where it was dropped. While its own display is away it keeps its place on that.
   mutating func snapFloat(_ slot: Int, at pointer: CGPoint, dropped frame: CGRect) -> Bool {
-    guard var float = floats[slot],
+    // An edge would give it another size.
+    guard var float = floats[slot], !fixed.contains(slot),
       let display = displays.first(where: { $0.bounds.contains(pointer) }), display.showsDesktop
     else { return false }
     let isHome = self.display(float.home) != nil
@@ -208,7 +209,9 @@ extension Arrangement {
 
   /// Put a float back beside the tile that had focus last on its display.
   mutating func retile(_ slot: Int) -> Bool {
-    guard floats[slot] != nil, let display = shownDisplay(of: slot) else { return false }
+    guard floats[slot] != nil, !fixed.contains(slot), let display = shownDisplay(of: slot) else {
+      return false
+    }
     floats[slot] = nil
     place(slot, on: display, beside: nil)
     return true

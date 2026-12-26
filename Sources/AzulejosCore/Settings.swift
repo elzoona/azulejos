@@ -52,8 +52,11 @@ public struct AppChoice: Equatable, Sendable {
   public private(set) var decided: [String: Bool]
   /// Apps whose windows float when they are included.
   public private(set) var floating: Set<String>
-  /// Small Apple utilities, which float until the user decides otherwise.
-  public static let utilities: Set<String> = [
+  /// Small Apple apps, which float until the user decides otherwise. System Settings cannot be wider
+  /// than about 740 points, so a tile would keep an empty strip beside it.
+  public static let utilities: Set<String> = firstUtilities.union(["com.apple.systempreferences"])
+  /// Those that files without `knownFloats` were saved with. Never add to these.
+  static let firstUtilities: Set<String> = [
     "com.apple.calculator", "com.apple.digitalcolormeter", "com.apple.stickies",
   ]
 
@@ -81,6 +84,14 @@ public struct AppChoice: Equatable, Sendable {
     for (bundle, isIncluded) in states where self[bundle] != isIncluded {
       decided[bundle.lowercased()] = isIncluded == newApps ? nil : isIncluded
     }
+  }
+
+  /// Float the utilities that a saved choice did not know yet, unless the user decided about them.
+  /// Returns those that did not float before.
+  mutating func addUtilities(knowing known: Set<String>) -> [String] {
+    let new = Self.utilities.subtracting(known).subtracting(floating).filter { decided[$0] == nil }
+    floating.formUnion(new)
+    return new.sorted()
   }
 
   public func floats(_ bundle: String) -> Bool { floating.contains(bundle.lowercased()) }
@@ -146,6 +157,9 @@ public struct SettingsFile: Sendable {
     var included: [String]?
     var excluded: [String]?
     var floating: [String]?
+    /// The default floats of the version that saved `floating`. One that is missing there was then
+    /// turned off by the user.
+    var knownFloats: [String]?
     var shortcuts: [String: Entry]?
     /// Percent by bundle identifier.
     var mainApps: [String: Entry]?
@@ -203,8 +217,19 @@ public struct SettingsFile: Sendable {
     return layout
   }
 
-  /// Returns nil if the file does not exist.
-  public func load() throws -> SavedSettings? {
+  /// What the file says and nothing else. Returns nil if it does not exist.
+  public func load() throws -> SavedSettings? { try read()?.settings }
+
+  /// The same with the default floats that this version adds. If there are any, save it, so that the
+  /// file says what is in force.
+  public func loadWithNewDefaults() throws -> (settings: SavedSettings, added: [String])? {
+    guard let saved = try read() else { return nil }
+    var settings = saved.settings
+    let added = settings.choice.addUtilities(knowing: saved.knownFloats)
+    return (settings, added)
+  }
+
+  private func read() throws -> (settings: SavedSettings, knownFloats: Set<String>)? {
     let data: Data
     do { data = try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile {
       return nil
@@ -239,18 +264,19 @@ public struct SettingsFile: Sendable {
     var badWords: [String: String] = [:]
     if menuWindows == nil { badWords["menuWindows"] = contents.menuWindows?.text }
     if whenQuitting == nil { badWords["whenQuitting"] = contents.whenQuitting?.text }
-    return SavedSettings(
+    let settings = SavedSettings(
       arranged,
       choice: AppChoice(
         newApps: contents.newApps ?? true, included: contents.included ?? [],
         excluded: contents.excluded ?? [],
-        // The list is complete, so utilities that this copy adds never change a saved choice.
         floating: contents.floating ?? AppChoice.utilities.sorted()),
       shortcuts: ShortcutSettings(changes: contents.shortcuts?.mapValues(\.text) ?? [:]),
       badMainApps: entries.filter { percents[$0.key] == nil },
       // A mistake in one of these costs nothing else.
       menuWindows: menuWindows ?? .floats, whenQuitting: whenQuitting ?? .restore,
       badWords: badWords)
+    let known = contents.knownFloats.map { Set($0.map { $0.lowercased() }) }
+    return (settings, known ?? AppChoice.firstUtilities)
   }
 
   /// Names keys of the file and never repeats the text of the system.
@@ -287,7 +313,7 @@ public struct SettingsFile: Sendable {
       beforeFullscreen: before.isEmpty ? nil : before.mapValues { Entry($0.word) },
       gap: arranged.gap, newApps: settings.choice.newApps,
       included: settings.choice.included, excluded: settings.choice.excluded,
-      floating: settings.choice.floating.sorted(),
+      floating: settings.choice.floating.sorted(), knownFloats: AppChoice.utilities.sorted(),
       shortcuts: settings.shortcuts.changes.isEmpty
         ? nil : settings.shortcuts.changes.mapValues { Entry($0) },
       mainApps: mainApps.isEmpty ? nil : mainApps.mapValues { Entry($0, isNumber: true) },

@@ -38,7 +38,8 @@ Everything is saved in `~/.config/azulejos/settings.json`, created on first laun
 | `gap` | 0 to 48 points between tiles and around the edges, default 8 |
 | `newApps` | Whether apps you did not decide about are tiled. True by default. If false, they are [ignored](#apps) |
 | `included`, `excluded` | Bundle identifiers of the apps you decided to manage or to ignore |
-| `floating` | Bundle identifiers of all apps that [float](#floats). If the key is missing, those are Calculator, Digital Color Meter and Stickies |
+| `floating` | Bundle identifiers of all apps that [float](#floats). If the key is missing, those are Calculator, Digital Color Meter, Stickies and System Settings |
+| `knownFloats` | The apps that floated by default when the file was saved. A default that a later version adds is not listed here. Azulejos then adds it to both lists in this file when it starts, unless the app is in `included` or `excluded`. To tile one of the defaults, remove it from `floating` and leave it here. If the key is missing, those are Calculator, Digital Color Meter and Stickies |
 | `shortcuts` | The shortcuts you changed, such as `"float": "control+option+k"`. Empty text turns one off |
 | `menuWindows` | What the [menu](#menu-bar) shows of your windows: `floats`, `names` or `hidden`. If the key is missing or wrong, it is `floats` |
 | `whenQuitting` | What happens to your windows [when you quit](#when-you-quit): `restore` or `leave`. If the key is missing or wrong, it is `restore` |
@@ -105,7 +106,7 @@ With the **Fullscreen** layout every window of a display covers all of it, up to
 
 ### Apps
 
-Azulejos tiles every app except those in **Settings → Apps**. **Add App** adds one, running or not, and it floats until you choose something else. The button beside an app removes it, so it is tiled again. Calculator, Digital Color Meter and Stickies float by default. They have their own list, where you can tile them too.
+Azulejos tiles every app except those in **Settings → Apps**. **Add App** adds one, running or not, and it floats until you choose something else. The button beside an app removes it, so it is tiled again. Calculator, Digital Color Meter, Stickies and System Settings float by default. They have their own list, where you can tile them too.
 
 | Choice | What Azulejos does |
 | --- | --- |
@@ -244,7 +245,7 @@ Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so
 
 A float leaves the layout and stays where you put it, at any size. It belongs to the display its center is on. If that display is disconnected, the float moves to another one and returns later. macOS has no public way to keep another app's window above all others, so a float can be covered.
 
-Calculator, Digital Color Meter and Stickies float by default. Set any other app to float in **Settings → Apps** or with its button in the [menu](#menu-bar). This changes its open windows once and applies to those it opens later. You can still tile or float a single one with ⌃⌥⌘F. Apps without a bundle identifier cannot be set to float.
+Calculator, Digital Color Meter, Stickies and System Settings float by default. System Settings has a fixed width and could not fill a tile. If you tile it or another app like that, its neighbors take the space it leaves. Alone on a display it leaves the rest empty. Windows above or below it get the same width. Calculator cannot be resized at all, so it only floats. The shortcuts still take it to other displays. Set any other app to float in **Settings → Apps** or with its button in the [menu](#menu-bar). This changes its open windows once and applies to those it opens later. You can still tile or float a single one with ⌃⌥⌘F. Apps without a bundle identifier cannot be set to float.
 
 Drag a float to an edge of any display to snap it there. It uses the same edge and corner targets as a tile. It stays a float and the tiles do not change. Drag it away and it gets its previous size back unless you resized it meanwhile. An outline shows the result while you drag, and there is none where the float stays as you drop it.
 

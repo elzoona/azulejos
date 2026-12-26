@@ -491,6 +491,46 @@ func terminalsThatRoundTheirSizeSettle(_ width: Int, _ height: Int, _ gap: Int) 
   }
 }
 
+/// Reported with Firefox. It kept a height of 1399 points instead of 1393 for every width, until a
+/// layout with another height was shown in between.
+@Test func aWindowThatIgnoresSmallChangesGetsItsSize() throws {
+  let world = World()
+  world.displays.removeLast()
+  world.layout = .columns
+  let home = CGRect(x: 10, y: 2, width: 1100, height: 790)
+  world.open(11, in: one, at: home) { $0.ignoresLessThan = 10 }
+  try world.settle()
+  #expect(world.frame(11) == CGRect(x: 8, y: 8, width: 1184, height: 784))
+  world.open(21, in: two, at: place(20))
+  try world.settle()
+  #expect(world.frame(11)?.height == 784)
+  for _ in 0..<10 {
+    try world.pass()
+    #expect(world.writes.isEmpty)
+  }
+  world.check()
+  // Its original is as near as its tile.
+  #expect(try world.stop().isEmpty)
+  #expect(world.frame(11) == home && world.record.isEmpty)
+}
+
+/// A terminal keeps a few points for another reason, and would flicker at every change.
+@Test func aWindowThatHasToKeepAFewPointsIsAskedThatWayOnce() throws {
+  let world = World()
+  world.displays.removeLast()
+  world.layout = .columns
+  world.open(11, in: one, at: CGRect(x: 10, y: 2, width: 1100, height: 790)) {
+    $0.minimum.height = 790
+  }
+  try world.pass()
+  #expect(world.frame(11)?.height == 790)
+  #expect(world.writes == [11, 11, 11], "Away from its size and back")
+  world.open(21, in: two, at: place(20))
+  try world.pass()
+  #expect(world.writes.filter { $0 == 11 } == [11])
+  world.check()
+}
+
 /// Some apps accept a size and correct it a moment later.
 @Test func aLateAnswerIsLearnedAndNotFought() throws {
   let world = World()

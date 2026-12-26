@@ -260,6 +260,7 @@ public struct CommandQueue: Sendable {
     case nothingThere = "nothing is that way"
     case noDisplay = "no other display shows a desktop"
     case floating = "the window floats"
+    case fixedSize = "the window cannot be resized, so it only floats"
     case fullscreen = "the layout of this display is Fullscreen"
     case noMain = "the layout of this display has no main window"
     case stacked = "stacked windows all have the same size"

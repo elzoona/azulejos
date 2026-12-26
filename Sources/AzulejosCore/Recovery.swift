@@ -204,7 +204,14 @@ public protocol WindowConnection: WindowBackend {
   /// `.complete` or `.hidden`. A failed read throws instead, so it never looks like a closed or
   /// excluded window.
   var evidence: Evidence { get }
+  /// Windows that can be moved but not resized, like the one of Calculator. `evidence` has them as
+  /// `.fixed`, because they cannot be tiled. They can float.
+  var fixedSizes: [UInt32: CGRect] { get }
   func raise(_ id: UInt32) throws
+}
+
+extension WindowConnection {
+  public var fixedSizes: [UInt32: CGRect] { [:] }
 }
 
 /// Open the windows of exactly this launch, or throw.
@@ -240,6 +247,25 @@ public enum Moves {
     }
   }
 
+  /// Firefox keeps its width or height if that should change by a few points only. A size that is
+  /// clearly smaller in between makes it take the right one. Nil if the window did not keep an old
+  /// size, or if it is off by more. A change of
+  /// 16 points was seen to work.
+  static func detour(from old: CGRect, to target: CGRect, got frame: CGRect) -> CGRect? {
+    func shorter(_ length: KeyPath<CGRect, CGFloat>) -> CGFloat? {
+      let missing = abs(frame[keyPath: length] - target[keyPath: length])
+      guard frame[keyPath: length] == old[keyPath: length], missing > 2, missing <= 15 else {
+        return nil
+      }
+      return max(CGFloat(LayoutTree.leastExtent), target[keyPath: length] - 100)
+    }
+    let (width, height) = (shorter(\.width), shorter(\.height))
+    guard width != nil || height != nil else { return nil }
+    return CGRect(
+      origin: target.origin,
+      size: CGSize(width: width ?? target.width, height: height ?? target.height))
+  }
+
   /// Put back every window that can be reached, of one process or of all. A process that cannot be
   /// opened, or a window that fails, keeps its entries and does not stop the others. Excluded
   /// windows are left alone.
@@ -269,7 +295,7 @@ public enum Moves {
             guard display.showsDesktop else {
               throw MoveError.displayCovered(window.frame)
             }
-            try putBack(&window, backend, displays)
+            try putBack(&window, backend, displays, detours: true)
             remaining[session.process].removeAll { $0.id == window.id }
           } catch MoveError.misplaced(let wanted, let got, let area?, let steps)
             where isTallest(got, wanted, area)
@@ -301,7 +327,8 @@ public enum Moves {
   /// Returns only once a read confirms the frame. Clears the marker of `window` if a write that was
   /// under way has arrived. Once the window is home nothing could tell that any more.
   static func putBack(
-    _ window: inout WindowSample, _ backend: any WindowBackend, _ displays: [Display]
+    _ window: inout WindowSample, _ backend: any WindowBackend, _ displays: [Display],
+    detours: Bool = false
   ) throws {
     if let reason = try backend.exclusion(window.id) { throw MoveError.excluded(reason) }
     let current = try backend.frame(window.id)
@@ -315,7 +342,14 @@ public enum Moves {
     if !uncertain { window.clearMarker() }
     let area = displays.area(holding: window.frame)
     try backend.move(window.id, to: window.frame, within: area)
-    let frame = try backend.frame(window.id)
+    var frame = try backend.frame(window.id)
+    if detours, let detour = detour(from: current, to: window.frame, got: frame),
+      try backend.exclusion(window.id) == nil
+    {
+      try backend.move(window.id, to: detour, within: area)
+      try backend.move(window.id, to: window.frame, within: area)
+      frame = try backend.frame(window.id)
+    }
     // Put an earlier tile back even if the queued write never arrives.
     // Keep recovery until we see evidence that the outstanding move landed.
     if uncertain { throw MoveError.awaitingWrite }

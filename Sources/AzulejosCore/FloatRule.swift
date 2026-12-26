@@ -18,7 +18,7 @@ extension Arrangement {
         guard homes[slot.id] != nil else { continue }
         remove(slot.id)
         float(slot)
-      } else if let float = floats.removeValue(forKey: slot.id) {
+      } else if !fixed.contains(slot.id), let float = floats.removeValue(forKey: slot.id) {
         homes[slot.id] = home(of: float, in: slot.space)
       }
     }

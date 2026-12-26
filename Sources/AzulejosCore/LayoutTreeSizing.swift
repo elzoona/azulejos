@@ -107,13 +107,17 @@ extension LayoutTree {
     root.weigh(like: Dictionary(uniqueKeysWithValues: cells.map { ($0.slot, $0.cell) }))
   }
 
-  /// This tree with room made for windows that refuse to be smaller. Use it for display only: it is
-  /// derived again whenever tiles, sizes or the room change.
+  /// This tree with room made for windows that refuse to be smaller, and without the space that others
+  /// cannot fill. Use it for display only: it is derived again whenever tiles, sizes or the room
+  /// change.
   ///
   /// Siblings give up what they can spare. If the outermost split cannot hold its tiles side by
-  /// side, two neighbors are stacked. A split that still cannot fit stays as requested.
-  public func fitted(to minimums: [Int: CGSize], in room: Room) -> LayoutTree {
-    guard !minimums.isEmpty else { return self }
+  /// side, two neighbors are stacked. A split that still cannot fit stays as requested. What a
+  /// window leaves empty goes to siblings that can use it. Without any it stays empty.
+  public func fitted(
+    to minimums: [Int: CGSize], maximums: [Int: CGSize] = [:], in room: Room
+  ) -> LayoutTree {
+    guard !minimums.isEmpty || !maximums.isEmpty else { return self }
     var tree = self
     var tight = room.tightened(for: root)
     // A window that needs an empty place gets it.
@@ -124,7 +128,8 @@ extension LayoutTree {
     }
     let least = tight.least(minimums)
     tree.root.stackIfNeeded(in: tight.canvas, least: least)
-    tree.root.fit(in: tight.canvas, unit: tight.unit, least: least)
+    tree.root.fit(
+      in: tight.canvas, unit: tight.unit, least: least, most: tight.most(maximums))
     return tree
   }
 
@@ -165,6 +170,17 @@ extension Room {
       return max(LayoutTree.leastExtent, Int(points)) + gap
     }
   }
+
+  /// The largest cell that a tile's window can fill along an axis.
+  func most(_ maximums: [Int: CGSize]) -> (Int, Axis) -> Int {
+    { slot, axis in
+      let size = maximums[slot]
+      let known = (axis == .columns ? size?.width : size?.height) ?? .infinity
+      return known < Self.limit
+        ? max(LayoutTree.leastExtent, Int(known.rounded(.up))) + gap
+        : Int(Self.limit)
+    }
+  }
 }
 
 extension Node {
@@ -174,6 +190,13 @@ extension Node {
     case .split(let split): split.extent(along: axis, leaf)
     }
   }
+
+  func usable(along axis: Axis, _ leaf: (Int) -> Int) -> Int {
+    switch self {
+    case .leaf(let slot): leaf(slot)
+    case .split(let split): split.usable(along: axis, leaf)
+    }
+  }
 }
 
 extension Split {
@@ -181,6 +204,13 @@ extension Split {
   func extent(along axis: Axis, _ leaf: (Int) -> Int) -> Int {
     let extents = children.map { $0.node.extent(along: axis, leaf) }
     return axis == self.axis ? extents.reduce(0, +) : extents.max() ?? 0
+  }
+
+  /// What its tiles can fill along an axis. Across its own that is the least of them, because the
+  /// others can be as narrow but that one leaves a strip if it gets more.
+  func usable(along axis: Axis, _ leaf: (Int) -> Int) -> Int {
+    let extents = children.map { $0.node.usable(along: axis, leaf) }
+    return axis == self.axis ? extents.reduce(0, +) : extents.min() ?? 0
   }
 
   mutating func weigh(_ extents: [Int]) {
@@ -260,6 +290,27 @@ extension Split {
     let missing = raised.reduce(0, +) - extents.reduce(0, +)
     let taken = spread(missing, upTo: zip(raised, least).map { $0 - $1 })
     return zip(raised, taken).map { $0 - $1 }
+  }
+
+  /// Lower each extent that is larger than its window can fill, and give the difference to the others
+  /// in proportion to their extents. What nobody can use stays where it was. Nil if nothing changes.
+  static func lowered(_ extents: [Int], to most: [Int]) -> [Int]? {
+    let excess = zip(extents, most).map { max(0, $0 - $1) }
+    var result = zip(extents, most).map { min($0, $1) }
+    var left = excess.reduce(0, +)
+    while left > 0 {
+      let open = result.indices.filter { result[$0] < most[$0] }
+      let shares = spread(left, by: open.map { max(1, extents[$0]) })
+      // Each round uses up the points or fills one of them.
+      guard !open.isEmpty else { break }
+      for (index, share) in zip(open, shares) {
+        let given = min(share, most[index] - result[index])
+        result[index] += given
+        left -= given
+      }
+    }
+    for (index, share) in spread(left, upTo: excess).enumerated() { result[index] += share }
+    return result == extents ? nil : result
   }
 
   /// Divide points in proportion to what each can spare.
@@ -358,12 +409,21 @@ extension Split {
 
   // MARK: Fitting
 
-  mutating func fit(in cell: Cell, unit: Int, least: (Int, Axis) -> Int) {
+  /// A minimum counts more than a maximum.
+  mutating func fit(
+    in cell: Cell, unit: Int, least: (Int, Axis) -> Int, most: ((Int, Axis) -> Int)? = nil
+  ) {
     let required = children.map { $0.node.extent(along: axis) { least($0, axis) } }
     if let fitted = Self.raised(extents(in: cell, unit: unit), to: required) { weigh(fitted) }
+    if let most {
+      let usable = zip(children, required).map { child, required in
+        max(required, child.node.usable(along: axis) { max(least($0, axis), most($0, axis)) })
+      }
+      if let fitted = Self.lowered(extents(in: cell, unit: unit), to: usable) { weigh(fitted) }
+    }
     for (index, cell) in cells(in: cell, unit: unit).enumerated() {
       guard case .split(var split) = children[index].node else { continue }
-      split.fit(in: cell, unit: unit, least: least)
+      split.fit(in: cell, unit: unit, least: least, most: most)
       children[index].node = .split(split)
     }
   }

@@ -483,6 +483,32 @@ private func stackAfterClose(in area: Room) throws -> LayoutTree {
   #expect(tree.fitted(to: [:], in: area) == tree)
 }
 
+@Test func whatAWindowCannotFillGoesToTheOthers() throws {
+  let area = try room(rect(0, 0, 1200, 800))
+  func limited(
+    _ tree: LayoutTree, _ widths: [Int: CGFloat], minimums: [Int: CGFloat] = [:]
+  ) -> [CGFloat] {
+    func sizes(_ widths: [Int: CGFloat], _ height: CGFloat) -> [Int: CGSize] {
+      widths.mapValues { CGSize(width: $0, height: height) }
+    }
+    return tree.fitted(to: sizes(minimums, 0), maximums: sizes(widths, .infinity), in: area)
+      .frames(in: area).map(\.frame.width)
+  }
+  let row = opened(3, .columns, in: area)
+  #expect(limited(row, [2: 200]) == [500, 200, 500])
+  // The first one that takes something can reach its own limit.
+  #expect(limited(row, [1: 450, 2: 200]) == [450, 200, 550])
+  #expect(limited(row, [1: 300, 2: 300, 3: 300]) == [400, 400, 400], "Nobody can use the rest")
+  #expect(limited(row, [1: 300, 2: 300, 3: 420]) == [390, 390, 420])
+  #expect(limited(row, [2: 200], minimums: [2: 300]) == [450, 300, 450], "A minimum counts more")
+  // Tiles above each other have one width, that of the one with the least.
+  var nested = opened(3, .columns, in: area)
+  check(nested.nest(3, beside: 2, toward: .down))
+  #expect(limited(nested, [2: 200]) == [1000, 200, 200])
+  #expect(limited(nested, [2: 200], minimums: [3: 350]) == [850, 350, 350])
+  #expect(limited(nested, [2: 200, 3: 300]) == [1000, 200, 200])
+}
+
 @Test func balanceSharesWhatMinimumsLeave() throws {
   let area = try room(rect(0, 0, 1000, 800))
   var tree = opened(3, .columns, in: area)

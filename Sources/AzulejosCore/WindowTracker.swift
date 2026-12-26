@@ -104,6 +104,23 @@ public enum Evidence: Equatable, Sendable {
     if case .complete(_, let excluded, _, _, _, _, _) = self { excluded } else { [:] }
   }
 
+  /// The same with windows that cannot be resized as eligible ones. Only for an app whose windows
+  /// float, since they cannot be tiled.
+  func admitting(_ fixed: [UInt32: CGRect]) -> Evidence {
+    guard !fixed.isEmpty,
+      case .complete(
+        let windows, var excluded, let existing, let spaces, let focused, let allowsTabs,
+        let surfaces) = self
+    else { return self }
+    let admitted = fixed.filter { excluded[$0.key] == .fixed }
+    for id in admitted.keys { excluded[id] = nil }
+    return .complete(
+      windows: windows
+        + admitted.sorted { $0.key < $1.key }.map { WindowSample(id: $0.key, frame: $0.value) },
+      excluded: excluded, existing: existing, spaces: spaces, focused: focused,
+      allowsTabReplacement: allowsTabs, surfaces: surfaces)
+  }
+
   public var focused: UInt32? {
     if case .complete(_, _, _, _, let focused, _, _) = self { focused } else { nil }
   }

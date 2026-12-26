@@ -99,8 +99,9 @@ private func inspect(_ tree: LayoutTree, in room: Room, holding expected: Set<In
   try demand(try JSONDecoder().decode(LayoutTree.self, from: saved) == tree, "lost in saving")
 }
 
-/// The first 100 seeds are older than the Main layout and repeat what they were recorded for.
-@Test(arguments: 0..<200 as Range<UInt64>)
+/// The first 100 seeds are older than the Main layout, and the first 200 than windows with a largest
+/// size. They repeat what they were recorded for.
+@Test(arguments: 0..<300 as Range<UInt64>)
 func longRandomEditsKeepEveryInvariant(seed: UInt64) throws {
   var dice = Dice(state: seed)
   let rooms = try rooms()
@@ -190,6 +191,12 @@ func longRandomEditsKeepEveryInvariant(seed: UInt64) throws {
           actual.size.width += CGFloat(dice.roll(0...400))
           actual.size.height += CGFloat(dice.roll(-50...100))
           _ = tiling.learn(slot, asked: tile.frame, got: actual, in: room)
+          if seed >= 200 {
+            actual.size.width -= CGFloat(dice.roll(0...900))
+            actual.size.height -= CGFloat(dice.roll(0...300))
+            tiling.maximums[slot] =
+              tiling.limit(slot, asked: tile.frame, got: actual) ?? tiling.maximums[slot]
+          }
         }
       default:
         room = dice.pick(rooms)

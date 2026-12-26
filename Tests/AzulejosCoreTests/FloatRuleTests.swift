@@ -217,3 +217,64 @@ func aRuleChangedWhileTilingWasOffIsUsed(_ added: Bool) throws {
     displays: world.displays, settings: LayoutSettings(), bundles: world.bundles, floating: rule)
   #expect(engine.plan.map(\.window.id) == [11])
 }
+
+// MARK: Windows that cannot be resized
+
+/// Like Calculator: 21 can only be moved, and its app floats.
+private func calculator() throws -> World {
+  let world = World()
+  world.floating = rule
+  world.open(11, in: one, at: at(20))
+  world.open(21, in: two, at: at(100)) { $0.hasFixedSize = true }
+  world.focus(21, of: two)
+  try world.settle()
+  world.check()
+  return world
+}
+
+@Test func aFloatThatCannotBeResizedGoesToOtherDisplays() throws {
+  let world = try calculator()
+  #expect(world.floats == [21] && world.tiles == [11])
+  #expect(world.frame(21) == at(100), "It is not touched before")
+  try world.pass(commands: [.sendNext])
+  #expect(world.frame(21) == at(1300))
+  try world.settle()
+  world.check()
+  try world.pass(commands: [.move(.left)])
+  #expect(world.frame(21) == at(100))
+  try world.pass(commands: [.sendPrevious])
+  #expect(world.frame(21) == at(1300))
+  try world.settle()
+  #expect(try world.stop().isEmpty)
+  #expect(world.frame(21) == at(100) && world.record.isEmpty)
+}
+
+@Test func aFloatThatCannotBeResizedNeverGetsATile() throws {
+  let world = try calculator()
+  try world.pass(commands: [.float])
+  #expect(world.queue.entries.isEmpty)
+  #expect(world.floats == [21] && world.tiles == [11])
+  world.check()
+  // Without the rule it is left alone like any other window of its kind.
+  world.floating = []
+  try world.settle()
+  #expect(world.tiles == [11] && world.frame(21) == at(100))
+  try world.pass(commands: [.sendNext])
+  #expect(world.frame(21) == at(100))
+  world.check()
+  world.floating = rule
+  try world.settle()
+  try world.pass(commands: [.sendNext])
+  #expect(world.frame(21) == at(1300))
+}
+
+@Test func otherAppsKeepTheirFixedWindows() throws {
+  let world = try world()
+  world.open(12, in: one, at: at(200)) { $0.hasFixedSize = true }
+  world.focus(12, of: one)
+  try world.settle()
+  try world.pass(commands: [.sendNext])
+  #expect(world.frame(12) == at(200))
+  #expect(!world.engine.tracker.slots.contains { $0.lastSeen.id == 12 })
+  world.check()
+}

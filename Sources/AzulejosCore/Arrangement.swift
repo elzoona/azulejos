@@ -68,6 +68,12 @@ public struct Placement: Equatable, Sendable {
   public let display: UInt32
   public let window: WindowSample
   public let target: CGRect
+
+  func moved(from frame: CGRect, to target: CGRect) -> Placement {
+    Placement(
+      slot: slot, process: process, display: display,
+      window: WindowSample(id: window.id, frame: frame), target: target)
+  }
 }
 
 /// Which slot is tiled where, on every display.
@@ -85,6 +91,8 @@ public struct Arrangement: Sendable {
   public internal(set) var floats: [Int: FloatingWindow] = [:]
   /// Apps whose windows float, as of the latest update. See `follow`.
   var floating: Set<String> = []
+  /// Slots whose window cannot be resized. They only float.
+  var fixed: Set<Int> = []
   /// Where a slot stays while its home display is away. Kept, so that it does not wander.
   var hosts: [Int: Home] = [:]
   /// Desktops with guests that the user edited. See `reshape`.
@@ -151,7 +159,10 @@ public struct Arrangement: Sendable {
     if changed {
       keepEdits()
       // A size refused on one display says nothing about another one.
-      for id in tilings.keys { tilings[id]?.minimums = [:] }
+      for id in tilings.keys {
+        tilings[id]?.minimums = [:]
+        tilings[id]?.maximums = [:]
+      }
     }
     given = displays
     recognize(displays)
@@ -172,6 +183,7 @@ public struct Arrangement: Sendable {
     let present = Set(slots.map(\.id))
     homes = homes.filter { present.contains($0.key) }
     floats = floats.filter { present.contains($0.key) }
+    fixed.formIntersection(present)
     if changed { replaceFloats(slots) }
     follow(floating, slots, apps: apps)
     recency.removeAll { !present.contains($0) }
@@ -254,7 +266,10 @@ public struct Arrangement: Sendable {
       guard stacks[home] != stack else { continue }
       stacks[home] = stack
       for slot in view.tree.slots {
-        for id in tilings.keys { tilings[id]?.minimums[slot] = nil }
+        for id in tilings.keys {
+          tilings[id]?.minimums[slot] = nil
+          tilings[id]?.maximums[slot] = nil
+        }
       }
     }
   }
@@ -295,6 +310,7 @@ public struct Arrangement: Sendable {
             ?? shown.first { mainRules[$0] != nil } ?? shown.first)
         noteChoice(in: &tiling, before: nil)
         tiling.minimums = old.minimums
+        tiling.maximums = old.maximums
         all[id] = tiling
       }
       return all
@@ -446,6 +462,9 @@ public struct Arrangement: Sendable {
     view.minimums = tilings.values.reduce(into: [:]) { all, tiling in
       all.merge(tiling.minimums.filter { shown.contains($0.key) }) { own, _ in own }
     }
+    view.maximums = tilings.values.reduce(into: [:]) { all, tiling in
+      all.merge(tiling.maximums.filter { shown.contains($0.key) }) { own, _ in own }
+    }
     return view
   }
 
@@ -487,5 +506,25 @@ public struct Arrangement: Sendable {
     }
     tilings[home]?.minimums[slot] = after.minimums[slot]
     return true
+  }
+
+  /// The size that a window did not go above, or nil if it filled its tile or the limit is known. A
+  /// slow app or macOS can also leave a window short, so the caller makes sure before it is learned.
+  func limit(_ slot: Int, asked target: CGRect, got actual: CGRect) -> CGSize? {
+    guard let home = homes[slot], tilings[home] != nil else { return nil }
+    return view((hosts[slot] ?? home).display).limit(slot, asked: target, got: actual)
+  }
+
+  /// A window that is larger than its limit was only slow.
+  mutating func dropLimit(_ slot: Int, below size: CGSize) {
+    guard let home = homes[slot], let limit = tilings[home]?.maximums[slot],
+      size.width > limit.width || size.height > limit.height
+    else { return }
+    tilings[home]?.maximums[slot] = nil
+  }
+
+  mutating func learn(_ slot: Int, limit: CGSize) {
+    guard let home = homes[slot] else { return }
+    tilings[home]?.maximums[slot] = limit
   }
 }

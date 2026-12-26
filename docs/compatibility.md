@@ -70,11 +70,11 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 | Open new windows floating | `float_new_windows` | Planned | U1 | T2 has floats |
 | Reflow on close, minimize or hide | Immediate | Supported | B4, R2 | Minimize and hide reflow at once. A closed window needs a [second look](architecture.md#closed-windows) first, usually within half a second. `minimizedAndHiddenWindowsReturnAndSessionStaysQuiet`, `closingEveryWindowStillRetiresTheSlots` |
 | Native fullscreen | The slot retires after 2 seconds and the window returns to its old position | Supported | R2 | Siblings fill the space and the window returns to its place. Live check in P2. `excludedSlotLastsAsLongAsItsWindow` |
-| App refuses a size | The tile grows to its minimum and siblings shrink | Supported | T2 | `refusedSizesSettleWithinOnePass`, `terminalsThatRoundTheirSizeSettle`, `aLateAnswerIsLearnedAndNotFought` |
+| App refuses a size | The tile grows to its minimum and siblings shrink | Supported | T2 | Siblings also take what a window cannot fill. `refusedSizesSettleWithinOnePass`, `terminalsThatRoundTheirSizeSettle`, `aLateAnswerIsLearnedAndNotFought` |
 | Native tabs | A tab change keeps the slot, order and weight. Unclear changes wait. | Supported | B2, R2 | `ghosttyReplayPreservesSlot`, `ambiguityCanResolveBeforeExpiry`, `reportedCaseReplay`, `tabSwitchAfterADiscardedPassKeepsSlotAndFirstOriginal` |
 | Standard windows | Tiled by default | Supported | B4 | [Accessibility](../Sources/Azulejos/Accessibility.swift) requires a movable, resizable standard window |
-| Dialogs and fixed-size windows | Float on their workspace | Partial | T2 | Swift leaves them alone, so they stay where the app puts them. `reportedCaseReplay` |
-| Built-in floating utilities | A list of 20 bundle IDs floats by default | Supported | U1 | Only Calculator, Digital Color Meter and Stickies. The user decides about all others. `onlySmallUtilitiesFloatUntilTheUserDecides` |
+| Dialogs and fixed-size windows | Float on their workspace | Partial | T2 | Swift leaves them alone, so they stay where the app puts them. Fixed-size windows of apps that are set to float can be moved with the shortcuts, see `aFloatThatCannotBeResizedGoesToOtherDisplays`. `reportedCaseReplay` |
+| Built-in floating utilities | A list of 20 bundle IDs floats by default | Supported | U1 | Only Calculator, Digital Color Meter, Stickies and System Settings. The user decides about all others. `onlySmallUtilitiesFloatUntilTheUserDecides`, `aNewDefaultFloatReachesSavedSettingsOnce` |
 | Overlays, sheets and popovers | Never managed | Partial | R2, U1 | [Exclusion](../Sources/AzulejosCore/Exclusion.swift) skips other subroles and raised window levels. Popups that present as standard windows are tiled until U1 adds rules. |
 
 ## Workspaces
