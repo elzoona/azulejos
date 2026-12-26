@@ -92,7 +92,7 @@ struct GeneralPane: View {
           }
         }
       } footer: {
-        Text("Windows get their original size and position back when you turn this off or quit.")
+        Text("Windows get their original size and position back when you turn this off.")
       }
       if !model.automatic, !model.pending.isEmpty {
         Section("Recovery") {
@@ -108,6 +108,19 @@ struct GeneralPane: View {
         Toggle(isOn: Binding(get: { login.isOn }, set: { login.set($0) })) {
           Text("Open at login")
           if let note = login.note { Text(note) }
+        }
+      }
+      Section {
+        Picker(selection: $model.whenQuitting) {
+          Text("Restore windows").tag(QuitChoice.restore)
+          Text("Leave windows in place").tag(QuitChoice.leave)
+        } label: {
+          Text("When you quit Azulejos")
+          Text(
+            model.whenQuitting == .restore
+              ? "Windows get their original size and position back."
+              : "Windows stay in their tiles. You can still turn tiling off later to get the originals back."
+          )
         }
       }
       Section {

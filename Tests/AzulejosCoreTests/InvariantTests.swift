@@ -29,7 +29,11 @@ private func sequences<Event>(of events: [Event], upTo length: Int) -> [[Event]]
 enum Work: String, CaseIterable, Sendable { case tile, reflow, command, release, stop }
 
 /// How it goes on.
-enum Aftermath: String, CaseIterable, Sendable { case stop, goOn, startAgain }
+enum Aftermath: String, CaseIterable, Sendable {
+  case stop, goOn, startAgain
+  /// The app quits or dies with the windows in their tiles, and the next session takes over.
+  case leave
+}
 
 /// Four kinds of windows, by how they come back: as they were, one point short because they fill
 /// their display, on a character grid, and with a part below the usable area.
@@ -129,8 +133,8 @@ private func interruptEverywhere(
     switch work == .stop && aftermath == .goOn ? .startAgain : aftermath {
     case .stop: break
     case .goOn: for _ in 0..<2 { try world.survive { try world.pass() } }
-    case .startAgain:
-      try world.relaunch()
+    case .startAgain, .leave:
+      try world.relaunch(restores: aftermath != .leave)
       try world.survive { try world.pass() }
     }
     try world.expectHome()
@@ -165,7 +169,9 @@ private func interruptEverywhere(
 
 @Test(arguments: Work.allCases, [true, false])
 func everyInterruptionIsRecoverable(_ work: Work, inOrder: Bool) throws {
-  for aftermath in isStress ? Aftermath.allCases : inOrder ? [.goOn] : [.goOn, .stop] {
+  for aftermath in isStress
+    ? Aftermath.allCases : inOrder ? [.goOn, .leave] : [.goOn, .stop, .leave]
+  {
     try interruptEverywhere(work, aftermath, inOrder: inOrder)
   }
 }

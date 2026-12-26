@@ -83,11 +83,15 @@ final class Delegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    guard manager.busy || (!manager.pending.isEmpty && manager.restoreOnQuit && !manager.blocked)
+    let leaves = manager.leavesWindows
+    guard
+      manager.busy
+        || (!leaves && !manager.pending.isEmpty && manager.restoreOnQuit && !manager.blocked)
     else { return .terminateNow }
     manager.stopAutomatic()
     if manager.busy {
-      manager.quitting = { self.restoreAndQuit() }
+      // A running pass ends first, also if the windows stay where they are.
+      manager.quitting = { leaves ? self.reply(true) : self.restoreAndQuit() }
     } else {
       restoreAndQuit()
     }

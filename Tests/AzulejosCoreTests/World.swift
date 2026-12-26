@@ -403,12 +403,12 @@ final class World: Journal, @unchecked Sendable {
   }
 
   /// Start again after this process ended in any way, with what its files have. The host tries to
-  /// restore once before it tiles.
+  /// restore once before it tiles, unless the user wants windows to stay in their tiles.
   @discardableResult
-  func relaunch(whileOff change: () throws -> Void = {}) throws -> Bool {
+  func relaunch(restores: Bool = true, whileOff change: () throws -> Void = {}) throws -> Bool {
     (crashed, interruptions) = (false, [:])
     lease = PassLease()
-    try stop()
+    if restores { try stop() }
     let isRestored = record.isEmpty
     let places = try JSONDecoder().decode(
       SavedPlaces.self, from: JSONEncoder().encode(savedPlaces))
