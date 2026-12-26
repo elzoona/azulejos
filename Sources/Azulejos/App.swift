@@ -35,8 +35,7 @@ struct AzulejosApp: App {
 @MainActor
 final class Delegate: NSObject, NSApplicationDelegate {
   let manager: Manager
-  let menu: MenuState
-  private var panel: MenuPanel?
+  private var menu: StatusMenu?
   private let reply: (Bool) -> Void
   /// Where the app kept its files, the newest first. It moved to `~/.config` and was renamed before
   /// that, both on 2026-12-24.
@@ -52,26 +51,19 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
   init(manager: Manager, reply: @escaping (Bool) -> Void) {
     self.manager = manager
-    menu = MenuState(manager)
     self.reply = reply
     super.init()
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    panel = MenuPanel(menu, manager)
+    menu = StatusMenu(manager)
     NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
     ) { [weak self] _ in
       MainActor.assumeIsolated {
-        self?.manager.updateMenuFront(ownsKeyWindow: MenuPanel.ownsKeyWindow)
+        self?.manager.updateMenuFront(ownsKeyWindow: NSApp.keyWindow != nil)
       }
     }
-    NotificationCenter.default.addObserver(
-      self, selector: #selector(menuOpened(_:)), name: NSMenu.didBeginTrackingNotification,
-      object: nil)
-    NotificationCenter.default.addObserver(
-      self, selector: #selector(menuClosed(_:)), name: NSMenu.didEndTrackingNotification,
-      object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
     ) { [weak self] _ in
@@ -85,16 +77,6 @@ final class Delegate: NSObject, NSApplicationDelegate {
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
     manager.showSettings()
     return false
-  }
-
-  @objc private func menuOpened(_ notification: Notification) {
-    guard let menu = notification.object as? NSMenu, menu.supermenu == nil else { return }
-    self.menu.opened(menu)
-    manager.refreshMenuFocus(ownsKeyWindow: MenuPanel.ownsKeyWindow)
-  }
-
-  @objc private func menuClosed(_ notification: Notification) {
-    if let menu = notification.object as? NSMenu { self.menu.closed(menu) }
   }
 
   /// The menu bar item stays, and a running session must not end by closing a window.
@@ -133,6 +115,8 @@ struct LayoutChoices: Equatable {
   }
   let screens: [Screen]
   let layout: TileLayout
+  /// The name of the choice to follow the default.
+  var usual: String { "Default (\(layout.name))" }
 
   @MainActor init(_ model: Manager) {
     let names = Desktop.displayNames()
@@ -144,29 +128,19 @@ struct LayoutChoices: Equatable {
   }
 }
 
-struct LayoutPicker: View {
-  let screen: LayoutChoices.Screen
-  /// The default layout.
-  let usual: TileLayout
-  let perform: @MainActor (Command) -> Void
-  var body: some View {
-    Picker(
-      screen.name,
-      selection: Binding(
-        get: { screen.layout }, set: { perform(.displayLayout(screen.key, $0)) })
-    ) {
-      Text("Default (\(usual.name))").tag(TileLayout?.none)
-      ForEach(TileLayout.allCases, id: \.self) { Text($0.name).tag(TileLayout?.some($0)) }
-    }
-  }
-}
-
 struct LayoutPickers: View {
   let choices: LayoutChoices
   let perform: @MainActor (Command) -> Void
   var body: some View {
     ForEach(choices.screens) { screen in
-      LayoutPicker(screen: screen, usual: choices.layout, perform: perform)
+      Picker(
+        screen.name,
+        selection: Binding(
+          get: { screen.layout }, set: { perform(.displayLayout(screen.key, $0)) })
+      ) {
+        Text(choices.usual).tag(TileLayout?.none)
+        ForEach(TileLayout.allCases, id: \.self) { Text($0.name).tag(TileLayout?.some($0)) }
+      }
     }
     Picker(
       "Default layout",

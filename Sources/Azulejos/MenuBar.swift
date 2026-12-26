@@ -1,6 +1,5 @@
 import AppKit
 import AzulejosCore
-import Combine
 import SwiftUI
 import os
 
@@ -97,12 +96,14 @@ struct MenuWindow: Identifiable, Equatable {
   let process: ProcessIdentity
   let label: String
 
-  @MainActor var icon: Image {
+  @MainActor var icon: NSImage {
     guard let app = NSRunningApplication(processIdentifier: process.pid),
       ProcessIdentity(app) == process, let image = app.icon?.copy() as? NSImage
-    else { return Image(systemName: "macwindow") }
+    else {
+      return NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil) ?? NSImage()
+    }
     image.size = NSSize(width: 16, height: 16)
-    return Image(nsImage: image)
+    return image
   }
 }
 
@@ -135,8 +136,7 @@ extension Manager {
 struct MenuContent: Equatable {
   struct Screen: Equatable, Identifiable {
     let id: UInt32
-    let name: String
-    let isFullscreen: Bool
+    let title: String
     var rows: [MenuWindow]
   }
   struct Group: Equatable {
@@ -178,9 +178,10 @@ struct MenuContent: Equatable {
     canFloat = model.automatic && model.menuShows == .floats
     let windows = model.menuShows == .hidden ? [] : model.menuWindows
     screens = model.connected.map { display in
-      Screen(
-        id: display.id, name: names[display.id] ?? "Display",
-        isFullscreen: model.session.arrangement.view(display.id).isFullscreen,
+      let isFullscreen = model.session.arrangement.view(display.id).isFullscreen
+      let layout = isFullscreen ? "Fullscreen" : (model.ownLayout(of: display) ?? model.layout).name
+      return Screen(
+        id: display.id, title: "\(names[display.id] ?? "Display") · \(layout)",
         rows: windows.filter { $0.display == display.id })
     }
     empty = model.automatic || model.hasPreview ? "No managed windows" : "Not tiled"
@@ -210,74 +211,6 @@ struct MenuContent: Equatable {
             return Item(command: command, title: command.name + keys)
           })
       } : []
-  }
-
-  /// The same rows with the checkmark where it is in `new`.
-  func checked(as new: MenuContent) -> MenuContent {
-    let focused = Set(new.screens.flatMap(\.rows).filter(\.isFocused).map(\.key))
-    var next = self
-    for screen in next.screens.indices {
-      for row in next.screens[screen].rows.indices {
-        next.screens[screen].rows[row].isFocused = focused.contains(
-          next.screens[screen].rows[row].key)
-      }
-    }
-    return next
-  }
-}
-
-/// Publishes only what changes the panel. The manager announces changes at every pass. A menu that
-/// opens from the panel holds it still: at every update SwiftUI takes the submenu off each item and
-/// puts it back, even if nothing in it changed, and that closes an open one.
-@MainActor
-final class MenuState: ObservableObject {
-  @Published private(set) var content: MenuContent
-  private let model: Manager
-  private weak var open: NSMenu?
-  private var changes: AnyCancellable?
-  private var isDue = false
-
-  init(_ model: Manager) {
-    self.model = model
-    content = MenuContent(model)
-    // It is announced before the change, so look afterwards.
-    changes = model.objectWillChange.sink { [weak self] in
-      MainActor.assumeIsolated { self?.changed() }
-    }
-  }
-
-  private func changed() {
-    guard !isDue else { return }
-    isDue = true
-    Task { [weak self] in
-      self?.isDue = false
-      self?.refresh()
-    }
-  }
-
-  func opened(_ menu: NSMenu) {
-    open = nil
-    refresh()
-    open = menu
-  }
-
-  func closed(_ menu: NSMenu) {
-    guard menu === open else { return }
-    open = nil
-    // The click that closed it comes first.
-    changed()
-  }
-
-  /// While the menu is open its items stay where they are, also for the pointer. Only the checkmark
-  /// follows, because the focus is read when the menu opens. An update also takes the highlight away,
-  /// so it has to wait while there is one.
-  private func refresh() {
-    var next = MenuContent(model)
-    if let open {
-      guard open.highlightedItem == nil else { return }
-      next = content.checked(as: next)
-    }
-    if next != content { content = next }
   }
 }
 

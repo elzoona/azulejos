@@ -1095,79 +1095,56 @@ func menuChecksOnlyTheFrontAppsObservedWindowIncludingFloats() async throws {
   await session.stop()
 }
 
-/// The commands menu of the panel as SwiftUI builds it, with the pointer where a test puts it. It is never shown.
+/// The menu as the app builds it. It is never shown.
 @MainActor
 private final class HostedMenu {
-  final class Tracked: NSMenu {
-    var item: NSMenuItem?
-    override var highlightedItem: NSMenuItem? { item }
-  }
-  let state: MenuState
-  let menu: NSMenu
-  let tracked = Tracked()
-  /// How often an item lost its submenu, which closes that if it is open.
-  private(set) var detached = 0
-  private var watches: [NSKeyValueObservation] = []
-
-  /// The menu looks at the session once more after the last change, so it keeps the session.
+  let session: Session
+  let status: StatusMenu
   init(_ session: Session) {
-    state = MenuState(session.manager)
-    menu = NSHostingMenu(rootView: WindowCommands(state: state) { session.manager.perform($0) })
+    self.session = session
+    status = StatusMenu(session.manager, isShown: false)
   }
-
-  func item(_ title: String) throws -> NSMenuItem {
-    try #require(menu.items.first { $0.title == title })
+  func open() {
+    status.menuNeedsUpdate(status.menu)
+    status.menuWillOpen(status.menu)
   }
-  func watch() throws {
-    watches = try ["Focus", "Move Window", "Size"].map {
-      try item($0).observe(\.submenu, options: [.new]) { [weak self] _, change in
-        guard change.newValue == .some(nil) else { return }
-        MainActor.assumeIsolated { self?.detached += 1 }
-      }
-    }
+  func close() { status.menuDidClose(status.menu) }
+  /// The rows follow in a later turn.
+  func draw() async throws { try await Task.sleep(for: .milliseconds(50)) }
+  /// What the items say, with those of a submenu behind its title.
+  func titles(_ path: String...) throws -> [String] {
+    var menu = status.menu
+    for title in path { menu = try #require(menu.item(withTitle: title)?.submenu) }
+    return menu.items.map(\.title)
   }
-  /// SwiftUI updates the items in a later turn.
-  func draw() async throws { try await Task.sleep(for: .milliseconds(100)) }
-  var labels: [String] { state.content.screens.flatMap(\.rows).map(\.label) }
-  var checked: [UInt32] {
-    state.content.screens.flatMap(\.rows).filter(\.isFocused).map(\.window)
+  func click(_ path: String...) throws {
+    var menu = status.menu
+    for title in path.dropLast() { menu = try #require(menu.item(withTitle: title)?.submenu) }
+    let index = try #require(menu.items.firstIndex { $0.title.hasPrefix(path.last!) })
+    try #require(menu.items[index].isEnabled)
+    menu.performActionForItem(at: index)
   }
+  var rows: [WindowRow] { status.menu.items.compactMap { $0.view as? WindowRow } }
+  func row(_ label: String) throws -> WindowRow {
+    try #require(rows.first { $0.enclosingMenuItem?.title == label })
+  }
+  var checked: [String] { rows.filter(\.isFocused).compactMap { $0.enclosingMenuItem?.title } }
 }
 
-/// Each pass announces changes of the manager, also if nothing changed.
-@MainActor
-@Test(hostTestLimit, arguments: [true, false])
-func quietPassesLeaveTheMenuAlone(_ isOpen: Bool) async throws {
-  let session = try Session()
-  let manager = session.manager
-  try await session.start()
-  let hosted = HostedMenu(session)
-  if isOpen { hosted.state.opened(hosted.tracked) }
-  try await hosted.draw()
-  try hosted.watch()
-  var announced = 0
-  let count = manager.objectWillChange.sink { announced += 1 }
-  await session.advance(.seconds(10))
-  await manager.refreshMenuFocus()?.value
-  try await hosted.draw()
-  #expect(announced > 0 && hosted.detached == 0)
-  count.cancel()
-  await session.stop()
-}
-
+/// Each pass announces changes of the manager. Items that move or a submenu that is replaced would
+/// close what the user has open.
 @MainActor
 @Test(hostTestLimit)
-func anOpenSubmenuStaysWhileWindowsChange() async throws {
+func theItemsOfAnOpenMenuStayWhileWindowsChange() async throws {
   let session = try Session()
   let manager = session.manager
   try await session.start()
   let hosted = HostedMenu(session)
-  hosted.state.opened(hosted.tracked)
-  try await hosted.draw()
-  let before = hosted.state.content
-  let gone = try #require(before.screens.flatMap(\.rows).first { $0.window == 22 })
-  hosted.tracked.item = try hosted.item("Focus")
-  try hosted.watch()
+  hosted.open()
+  let items = hosted.status.menu.items
+  let commands = try #require(hosted.status.menu.item(withTitle: "Window Commands")?.submenu)
+  let gone = try hosted.row("Notes 2")
+  #expect(hosted.checked == ["Mail 1"])
 
   // A window opens, another one closes and the focus goes to another app.
   session.world.open(
@@ -1178,74 +1155,109 @@ func anOpenSubmenuStaysWhileWindowsChange() async throws {
   await session.advance(.seconds(3))
   await manager.refreshMenuFocus()?.value
   try await hosted.draw()
-  #expect(hosted.detached == 0 && hosted.state.content == before)
+  #expect(hosted.status.menu.items == items && hosted.rows.count == 6)
+  #expect(hosted.status.menu.item(withTitle: "Window Commands")?.submenu === commands)
+  #expect(hosted.checked == ["Notes 1"], "The checkmark follows")
   #expect(Set(manager.menuWindows.map(\.window)) == [11, 12, 13, 21, 31, 32])
 
   // A click acts on what is there now.
   let raised = session.world.raised
-  manager.focus(gone)
+  _ = gone.accessibilityPerformPress()
   await session.advance(.seconds(1))
   #expect(session.world.raised == raised)
 
-  hosted.state.closed(NSMenu())
-  #expect(hosted.state.content == before, "Another menu closed")
-  hosted.state.closed(hosted.tracked)
-  try await hosted.draw()
-  #expect(hosted.state.content == MenuContent(manager))
-  #expect(hosted.labels.count == 6 && hosted.checked == [21])
-  #expect(hosted.detached > 0, "Otherwise this test would not see an update")
+  hosted.close()
+  hosted.open()
+  #expect(hosted.rows.count == 6 && hosted.rows.allSatisfy { $0 !== gone })
+  hosted.close()
   await session.stop()
 }
 
 @MainActor
 @Test(hostTestLimit)
-func theCheckmarkFollowsInAnOpenMenuUntilAnItemIsHighlighted() async throws {
+func theItemsOfTheMenuDoWhatTheySay() async throws {
   let session = try Session()
   let manager = session.manager
   try await session.start()
   let hosted = HostedMenu(session)
-  hosted.state.opened(hosted.tracked)
-  #expect(hosted.checked == [11])
-  func focus(_ id: UInt32) async throws {
-    session.world.apps[mailApp.process]?.focused = id
-    await manager.refreshMenuFocus()?.value
-    try await hosted.draw()
-  }
-  try await focus(12)
-  #expect(hosted.checked == [12])
-  hosted.tracked.item = try hosted.item("Size")
-  try await focus(11)
-  #expect(hosted.checked == [12])
-  hosted.state.closed(hosted.tracked)
-  try await hosted.draw()
-  #expect(hosted.checked == [11])
-  await session.stop()
-}
+  hosted.open()
+  let screens = LayoutChoices(manager).screens
+  #expect(try hosted.titles("Window Commands") == ["Focus", "Move Window", "Size"])
+  #expect(try hosted.titles("Layout") == screens.map(\.name) + ["", "Default layout"])
 
-/// The menu can still say what was true when it opened.
-@MainActor
-@Test(hostTestLimit)
-func stopWorksInAMenuThatIsOutOfDate() async throws {
-  let session = try Session()
-  let manager = session.manager
-  try await session.start()
-  let hosted = HostedMenu(session)
-  hosted.state.opened(hosted.tracked)
-  try await hosted.draw()
-  hosted.tracked.item = try hosted.item("Focus")
+  try hosted.click("Layout", "Default layout", "Rows")
+  #expect(manager.layout == .rows)
+  try hosted.click("Window Commands", "Move Window", Command.float.name)
+  await session.advance(.seconds(1))
+  hosted.close()
+  hosted.open()
+  #expect(try hosted.row("Mail 1").isFloating && hosted.rows.filter(\.isFloating).count == 1)
+  #expect(
+    hosted.status.menu.item(withTitle: "Layout")?.submenu?.item(withTitle: "Default layout")?
+      .submenu?.item(withTitle: "Rows")?.state == .on)
+
+  // The menu can still say what was true when it opened.
   session.world.close(12, in: mailApp.process)
   await session.advance(.seconds(2))
-  try await hosted.draw()
-  #expect(hosted.state.content.main == .stop)
-  // What its item does. A menu that is not shown has no action to send.
-  manager.perform(.stop)
-  manager.perform(.stop)
+  try hosted.click("Stop Tiling")
+  try hosted.click("Stop Tiling")
   await session.idle()
   #expect(!manager.automatic && !manager.wantsTiling && manager.pending.isEmpty)
   #expect(session.frames(notesApp) == session.homes(notesApp))
-  hosted.state.closed(hosted.tracked)
-  try await hosted.draw()
-  #expect(hosted.state.content.main == .start && hosted.state.content.groups.isEmpty)
+  hosted.close()
+  hosted.open()
+  let titles = try hosted.titles()
+  #expect(titles.contains("Start Tiling") && !titles.contains("Window Commands"))
+  hosted.close()
+}
+
+/// The button is at the end of the row. The rest of it raises the window.
+@MainActor
+@Test(hostTestLimit)
+func aRowFloatsItsWindowWithTheButtonOrSpace() async throws {
+  var (focused, floated) = (0, [Bool]())
+  func make(_ hasButton: Bool) -> (WindowRow, NSWindow) {
+    let row = WindowRow(
+      label: "Notes", icon: NSImage(), focus: { focused += 1 },
+      float: hasButton ? { floated.append($0) } : nil)
+    let window = NSWindow(
+      contentRect: CGRect(x: -9000, y: -9000, width: 300, height: 24), styleMask: .borderless,
+      backing: .buffered, defer: false)
+    window.contentView = row
+    row.layoutSubtreeIfNeeded()
+    return (row, window)
+  }
+  func release(_ row: WindowRow, _ x: CGFloat) throws {
+    row.mouseUp(
+      with: try #require(
+        NSEvent.mouseEvent(
+          with: .leftMouseUp, location: CGPoint(x: x, y: 12), modifierFlags: [], timestamp: 0,
+          windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 0)))
+  }
+  func type(_ row: WindowRow, _ key: String) throws {
+    row.keyDown(
+      with: try #require(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+          context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+          keyCode: 0)))
+  }
+  let (row, window) = make(true)
+  try release(row, 280)
+  #expect(floated == [true] && focused == 0)
+  row.isFloating = true
+  try type(row, " ")
+  #expect(floated == [true, false] && focused == 0)
+  #expect(row.accessibilityLabel() == "Notes, floating")
+  try release(row, 60)
+  try type(row, "\r")
+  try release(row, 400)
+  #expect(focused == 2 && floated.count == 2, "Outside the row nothing happens")
+
+  let (plain, other) = make(false)
+  try release(plain, 280)
+  #expect(focused == 3 && floated.count == 2)
+  withExtendedLifetime((window, other)) {}
 }
 
 @MainActor
@@ -1301,98 +1313,5 @@ func theMenuShowsAsMuchOfTheWindowsAsTheUserWants() async throws {
   let hidden = MenuContent(manager)
   #expect(hidden.screens.count == names.screens.count && hidden.screens.allSatisfy(\.rows.isEmpty))
   #expect(hidden.main == .stop && !hidden.groups.isEmpty)
-  await session.stop()
-}
-
-@MainActor
-@Test(hostTestLimit)
-func thePanelDraws() async throws {
-  let session = try Session()
-  let manager = session.manager
-  try await session.start()
-  manager.float(try #require(manager.menuWindows.first { $0.window == 22 }), true)
-  await session.advance(.seconds(1))
-  let room = PanelRoom()
-  func draw(_ name: String) async throws -> CGFloat {
-    let view = NSHostingView(
-      rootView: panel(of: session, room: room)
-        .background(Color(nsColor: .windowBackgroundColor)))
-    let window = NSWindow(
-      contentRect: CGRect(origin: CGPoint(x: -9000, y: -9000), size: view.fittingSize),
-      styleMask: .borderless, backing: .buffered, defer: false)
-    window.contentView = view
-    try await Task.sleep(for: .milliseconds(200))
-    if let folder = ProcessInfo.processInfo.environment["PANEL_SHOTS"],
-      let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)
-    {
-      view.cacheDisplay(in: view.bounds, to: image)
-      try image.representation(using: .png, properties: [:])?.write(
-        to: URL(filePath: folder).appending(path: name + ".png"))
-    }
-    return view.fittingSize.height
-  }
-  let full = try await draw("floats")
-  room.height = 120
-  #expect(try await draw("short") < full - 50)
-  room.height = 600
-  manager.menuShows = .names
-  _ = try await draw("names")
-  manager.menuShows = .hidden
-  #expect(try await draw("hidden") < full - 100)
-  await session.stop()
-}
-
-/// The panel looks at the session once more after the last change, so it keeps the session.
-@MainActor
-private func panel(of session: Session, room: PanelRoom) -> PanelView {
-  PanelView(state: MenuState(session.manager), room: room, model: session.manager) { _ = session }
-}
-
-/// Closes the first menu that opens and keeps its titles.
-@MainActor
-private final class OpenedMenu: NSObject {
-  var titles: [String] = []
-  override init() {
-    super.init()
-    NotificationCenter.default.addObserver(
-      self, selector: #selector(opened(_:)), name: NSMenu.didBeginTrackingNotification, object: nil)
-  }
-  @objc private func opened(_ note: Notification) {
-    guard let menu = note.object as? NSMenu else { return }
-    titles = menu.items.map(\.title)
-    menu.cancelTracking()
-  }
-}
-
-/// `Window Commands` looks like the other items but opens a menu.
-@MainActor
-@Test(hostTestLimit)
-func aClickOnWindowCommandsOpensThem() async throws {
-  let session = try Session()
-  try await session.start()
-  let view = NSHostingView(
-    rootView: panel(of: session, room: PanelRoom()))
-  let window = NSWindow(
-    contentRect: CGRect(origin: CGPoint(x: -9000, y: -9000), size: view.fittingSize),
-    styleMask: .borderless, backing: .buffered, defer: false)
-  window.contentView = view
-  try await Task.sleep(for: .milliseconds(200))
-  // A menu opens only from a window that is shown. This one is beyond every display.
-  window.orderFrontRegardless()
-  defer { window.orderOut(nil) }
-  let opened = OpenedMenu()
-  // The third item from the bottom, below which are a divider and two more.
-  let point = CGPoint(x: 180, y: 6 + 24 * 2 + 11 + 12)
-  for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-    let event = try #require(
-      NSEvent.mouseEvent(
-        with: type, location: point, modifierFlags: [],
-        timestamp: ProcessInfo.processInfo.systemUptime,
-        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
-    )
-    window.sendEvent(event)
-  }
-  try await Task.sleep(for: .milliseconds(200))
-  #expect(opened.titles.starts(with: ["Focus", "Move Window", "Size"]))
   await session.stop()
 }

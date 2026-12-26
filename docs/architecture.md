@@ -260,9 +260,9 @@ The menu checks one row only when both the frontmost process launch and its obse
 
 ### Menu bar menu
 
-[`MenuPanel`](../Sources/Azulejos/MenuPanel.swift) owns the status item and a popover with SwiftUI content. A real menu cannot hold a button beside a title, and SwiftUI's `MenuBarExtra` [cannot be opened or closed by the app](macos-behavior.md#permission-signing-and-launching). The popover closes at a click elsewhere. Its items look like those of a menu but are buttons (`PanelItem`), and **Window Commands** opens a real menu at a click. The lists scroll once they are taller than the display with the panel. While the panel has the keyboard it does not count as a window of Azulejos, so the checkmark and the commands stay with the app before it.
+[`StatusMenu`](../Sources/Azulejos/StatusMenu.swift) owns the status item and an ordinary `NSMenu`. It is built from `MenuContent`, a value with everything the menu shows, each time it opens. Its items then stay as they are until it closes, so nothing moves under the pointer and no submenu closes by itself. Only the checkmarks and float buttons follow the manager.
 
-`MenuContent` is a value with everything the panel shows. `MenuState` makes a new one after the manager announces a change and publishes it only if it differs, because each update of a SwiftUI menu [closes an open submenu](macos-behavior.md#focus). While a menu of the panel is open, such as **Window Commands** or a layout, the content stays. Only the checkmark follows the focus, and only until an item is highlighted. When the menu closes, the content catches up after the click. The panel itself is always current.
+The items are standard ones except for the windows. [`WindowRow`](../Sources/Azulejos/WindowRow.swift) is the view of such an item. It looks like a standard item and has the button, for which that has no room. It draws the highlight itself, handles the click, Space and ↩, and offers the button to VoiceOver as an action. A panel with controls was tried first and did not look like a menu.
 
 A click can still be out of date, so none acts on the content. A window row is checked as described below. A layout does nothing while a preview or a restore keeps it fixed. Other commands go through `Manager.perform`, which ignores window commands once tiling is off. **Stop Tiling** is never disabled.
 

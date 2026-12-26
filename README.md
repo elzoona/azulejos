@@ -144,13 +144,13 @@ If you turn off Accessibility access, tiling stops and the original frames stay 
 
 Click the [monochrome tile](Sources/Azulejos/MenuTile.svg) in the menu bar to see each display’s layout and managed windows, including floats. Click a window to bring it forward. A checkmark shows which listed window has focus. If none has focus, no row is checked.
 
-The button at the end of a row floats its window or tiles it again. It is lit while the window floats. It changes only that window, brings nothing forward and leaves the menu open. It is there only while tiling is on.
+The button at the end of a row floats its window or tiles it again. It is lit while the window floats. It changes only that window, brings nothing forward and leaves the menu open. It is there only while tiling is on. With the keyboard, choose a row with ↑ and ↓, then press Space for the button or ↩ to bring the window forward.
 
-**Settings → General → Windows in the menu** has three choices: **With float buttons**, **Names only** and **Hidden**. The layouts, **Window Commands** and the items below stay in all three.
+**Settings → General → Windows in the menu** has three choices: **With float buttons**, **Names only** and **Hidden**. The displays with their layouts and all other items stay in all three.
 
 Rows show app icons and window titles shortened to 36 characters. A missing, blank or path-like title falls back to the app name and a number when needed. If the selected window closes or changes tabs, the click is ignored. Open the menu again and choose the new window.
 
-Use the pop-up button beside a display to change its layout. **Window Commands** acts on the window that had focus before you opened the menu. Use **Settings…** for everything else or **Review Recovery…** to resolve pending originals. **Quit Azulejos** attempts to restore the windows before the app exits.
+Use **Layout** to change the layout of a display or the default. **Window Commands** acts on the window that had focus before you opened the menu. Use **Settings…** for everything else or **Review Recovery…** to resolve pending originals. **Quit Azulejos** attempts to restore the windows before the app exits.
 
 **Stop Tiling** releases the shortcuts and attempts restoration. **Start Tiling** goes on with the saved [places](#after-a-restart). **Waiting to Tile…** appears while something keeps it from starting, and opens the reason.
 
