@@ -208,6 +208,7 @@ figcaption { margin-top: 0.85rem; font: 0.85rem/1.45 monospace; }
 .plan span:last-child { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .pane { grid-template-columns: 42% 50%; justify-content: space-between; align-items: center; }
 figure img { width: 100%; height: auto; display: block; background: white; }
+code { padding: 0.15em 0.4em; background: #133b9314; font-family: system-ui, sans-serif; white-space: nowrap; }
 dl { display: grid; grid-template-columns: auto 1fr; margin-top: 2rem; font-size: 0.97rem; }
 dt, dd { margin: 0; padding: 0.8rem 0; border-top: 1px solid; }
 dt { font-weight: 600; padding-right: 1em; white-space: nowrap; }
