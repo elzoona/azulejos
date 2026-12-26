@@ -249,8 +249,7 @@ public enum Moves {
 
   /// Firefox keeps its width or height if that should change by a few points only. A size that is
   /// clearly smaller in between makes it take the right one. Nil if the window did not keep an old
-  /// size, or if it is off by more. A change of
-  /// 16 points was seen to work.
+  /// size, or if it is off by more. A change of 16 points was seen to work.
   static func detour(from old: CGRect, to target: CGRect, got frame: CGRect) -> CGRect? {
     func shorter(_ length: KeyPath<CGRect, CGFloat>) -> CGFloat? {
       let missing = abs(frame[keyPath: length] - target[keyPath: length])
@@ -281,6 +280,8 @@ public enum Moves {
   ) throws -> [Unrestored] {
     guard try journal.load() == record else { throw MoveError.stale }
     var remaining = record
+    /// What is on disk.
+    var saved = record
     var unrestored: [Unrestored] = []
     for session in record.sessions where process == nil || session.process == process {
       var errors: [any Error] = []
@@ -295,7 +296,13 @@ public enum Moves {
             guard display.showsDesktop else {
               throw MoveError.displayCovered(window.frame)
             }
-            try putBack(&window, backend, displays, detours: true)
+            try putBack(&window, backend, displays) { marked in
+              guard let index = remaining[session.process].firstIndex(where: { $0.id == marked.id })
+              else { throw MoveError.invalid }
+              remaining[session.process][index] = marked
+              try journal.replace(saved, with: remaining)
+              saved = remaining
+            }
             remaining[session.process].removeAll { $0.id == window.id }
           } catch MoveError.misplaced(let wanted, let got, let area?, let steps)
             where isTallest(got, wanted, area)
@@ -316,9 +323,9 @@ public enum Moves {
         unrestored.append(Unrestored(process: session.process, errors: errors))
       }
     }
-    if remaining != record {
-      try journal.replace(record, with: remaining)
-    } else if try journal.load() != record {
+    if remaining != saved {
+      try journal.replace(saved, with: remaining)
+    } else if try journal.load() != saved {
       throw MoveError.stale
     }
     return unrestored
@@ -326,9 +333,12 @@ public enum Moves {
 
   /// Returns only once a read confirms the frame. Clears the marker of `window` if a write that was
   /// under way has arrived. Once the window is home nothing could tell that any more.
+  ///
+  /// A detour is the only write here that would do harm if it arrived late. `save` puts its marker
+  /// into the journal before it and takes it out after it. Without `save` there is none.
   static func putBack(
     _ window: inout WindowSample, _ backend: any WindowBackend, _ displays: [Display],
-    detours: Bool = false
+    save: ((WindowSample) throws -> Void)? = nil
   ) throws {
     if let reason = try backend.exclusion(window.id) { throw MoveError.excluded(reason) }
     let current = try backend.frame(window.id)
@@ -343,10 +353,26 @@ public enum Moves {
     let area = displays.area(holding: window.frame)
     try backend.move(window.id, to: window.frame, within: area)
     var frame = try backend.frame(window.id)
-    if detours, let detour = detour(from: current, to: window.frame, got: frame),
+    if let save, let detour = detour(from: current, to: window.frame, got: frame),
       try backend.exclusion(window.id) == nil
     {
-      try backend.move(window.id, to: detour, within: area)
+      // It can have the marker of an older write, which counts again afterwards.
+      let before = window
+      if backend.canQueueWrites {
+        var marked = window
+        (marked.pendingSource, marked.pendingTarget) = (frame, detour)
+        marked.awaitingWrite = true
+        try save(marked)
+        window = marked
+      }
+      do { try backend.move(window.id, to: detour, within: area) } catch {
+        if (error as? any WindowWriteError)?.mayApplyLater != true { window = before }
+        throw error
+      }
+      if backend.canQueueWrites {
+        window = before
+        try save(window)
+      }
       try backend.move(window.id, to: window.frame, within: area)
       frame = try backend.frame(window.id)
     }

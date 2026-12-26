@@ -63,6 +63,8 @@ struct NativeWrite {
   let source: CGRect
   /// Puts a window back, for a restore or the undo of a batch.
   let isReturn: Bool
+  /// Part of a restore, but with a size that is not the one of the original. See `Moves.detour`.
+  let isDetour: Bool
 }
 
 /// The knowledge itself. Only `World` changes it.
@@ -335,8 +337,8 @@ extension World {
     if late.isOverruled { return truth.limits.append("overruled") }
     // "A manual move or a partial AX update before delivery can look like completion, so a later write
     // could still arrive after recovery clears", docs/architecture.md#move-batches.
-    if write.index > 1, !write.isReturn { return truth.limits.append("partial") }
-    violate(.recovery, detail, known: write.isReturn ? .unmarkedReturn : nil)
+    if write.index > 1, !write.isReturn || write.isDetour { return truth.limits.append("partial") }
+    violate(.recovery, detail, known: write.isReturn && !write.isDetour ? .unmarkedReturn : nil)
   }
 
   /// Whoever changes a window beside us leaves it at a frame that we did not cause.
@@ -407,8 +409,12 @@ extension World {
       index += 1
       return NativeWrite(
         process: process, window: window, part: part, index: index, source: source,
-        isReturn: area != nil)
+        isReturn: area != nil, isDetour: isDetour)
     }
+    let home = apps[process]?.windows[window]?.home
+    let isDetour =
+      area != nil && home?.origin == frame.origin
+      && home.map { max($0.width - frame.width, $0.height - frame.height) > 50 } == true
     defer { join(window, in: process, meant: frame) }
     try Moves.place(
       frame, within: area,

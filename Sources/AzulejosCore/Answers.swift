@@ -38,15 +38,21 @@ public struct Answers: Sendable {
   }
 
   /// A window fits its target. If it refused another one before, it is asked again should that return.
+  /// If it got there by itself before it was asked once more, that is settled.
   mutating func fits(_ target: CGRect, _ slot: Int) {
-    if let answer = answers[slot], answer.target != target { answers[slot]?.isPast = true }
+    guard let answer = answers[slot] else { return }
+    if answer.target != target {
+      answers[slot]?.isPast = true
+    } else if answer.accepted == nil {
+      answers[slot]?.accepted = target
+    }
   }
 
   mutating func detourWasUseless(_ slot: Int) { direct.insert(slot) }
 
   /// Whether a slot needs another look soon.
   func isUnsettled(_ slot: Int) -> Bool {
-    guard let answer = answers[slot] else { return false }
+    guard let answer = answers[slot], !answer.isPast else { return false }
     return answer.accepted == nil && answer.writes < Self.attempts
   }
 
@@ -56,7 +62,7 @@ public struct Answers: Sendable {
   /// Whether a window had this size already the last time it was given this target. Then it is not
   /// just slow.
   func repeats(_ slot: Int, _ target: CGRect, got frame: CGRect) -> Bool {
-    answers[slot].map { $0.target == target && $0.got.size == frame.size } ?? false
+    answers[slot].map { !$0.isPast && $0.target == target && $0.got.size == frame.size } ?? false
   }
 
   /// `again` if the frame is not the app's own choice, so it should be asked once more.
@@ -64,7 +70,7 @@ public struct Answers: Sendable {
     _ slot: Int, _ target: CGRect, got frame: CGRect, again: Bool = false, now: Duration
   ) {
     let old = answers[slot].flatMap {
-      $0.target == target && now - $0.at <= Self.calm ? $0.writes : nil
+      !$0.isPast && $0.target == target && now - $0.at <= Self.calm ? $0.writes : nil
     }
     let writes = (old ?? 0) + 1
     answers[slot] = Answer(

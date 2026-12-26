@@ -30,6 +30,19 @@ extension Arrangement {
     closed.removeAll { isStale($0.place) }
   }
 
+  /// Float the tiles that cannot be resized any more, if their apps have a rule. The user tiled them
+  /// while they could be. The windows of other apps keep their tiles, because they are set aside.
+  mutating func floatFixed(_ slots: [Slot], apps: [ProcessIdentity: String]) {
+    for slot in slots where fixed.contains(slot.id) && homes[slot.id] != nil {
+      let frame = slot.lastSeen.frame
+      guard let app = apps[slot.process], floating.contains(app),
+        display(at: CGPoint(x: frame.midX, y: frame.midY)) != nil
+      else { continue }
+      remove(slot.id)
+      float(slot)
+    }
+  }
+
   /// Float the windows without a place that have a rule. They stay where they opened, unless they go
   /// to the display with focus.
   mutating func floatNew(

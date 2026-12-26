@@ -268,6 +268,22 @@ private func calculator() throws -> World {
   #expect(world.frame(21) == at(1300))
 }
 
+/// The user tiled it while it could be resized.
+@Test func aTileThatCannotBeResizedAnyMoreFloats() throws {
+  let world = try calculator()
+  world.apps[two]?.windows[21]?.hasFixedSize = false
+  try world.pass()
+  try world.pass(commands: [.float])
+  try world.settle()
+  #expect(world.tiles == [11, 21])
+  world.apps[two]?.windows[21]?.hasFixedSize = true
+  let frame = world.frame(21)
+  try world.settle()
+  #expect(world.floats == [21] && world.tiles == [11])
+  #expect(world.frame(21) == frame, "It stays where it is")
+  world.check()
+}
+
 @Test func otherAppsKeepTheirFixedWindows() throws {
   let world = try world()
   world.open(12, in: one, at: at(200)) { $0.hasFixedSize = true }

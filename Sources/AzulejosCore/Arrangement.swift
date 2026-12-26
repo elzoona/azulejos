@@ -186,6 +186,7 @@ public struct Arrangement: Sendable {
     fixed.formIntersection(present)
     if changed { replaceFloats(slots) }
     follow(floating, slots, apps: apps)
+    floatFixed(slots, apps: apps)
     recency.removeAll { !present.contains($0) }
     let known = Set(homes.keys).union(floats.keys)
     if let focused, known.contains(focused) { focus(on: focused) }

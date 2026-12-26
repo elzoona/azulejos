@@ -92,6 +92,37 @@ func theNeighborTakesWhatAWindowCannotFill(_ layout: TileLayout) throws {
   try expectQuiet(world)
 }
 
+/// It gets there by itself, before it is asked again.
+@Test func aSlowWindowThatFitsIsNotWatchedForever() throws {
+  let world = desk()
+  try world.pass()
+  #expect(world.engine.isSettling(one))
+  world.apps[one]?.windows[11]?.maximum.width = .infinity
+  world.apps[one]?.windows[11]?.frame.size.width = 600
+  for _ in 0..<3 { try world.pass() }
+  #expect(world.frame(11)?.width == 600)
+  #expect(!world.engine.isSettling(one))
+  try expectQuiet(world)
+}
+
+/// It settled with its limit, and a size that it refused long ago says nothing about now.
+@Test func anOldRefusalDoesNotCountAgainstANewRequest() throws {
+  let world = desk()
+  world.frontmost = one
+  world.apps[one]?.focused = 11
+  try world.settle()
+  try expectQuiet(world)
+  #expect(world.frame(11)?.width == 350)
+  try world.pass(commands: [.balance])
+  #expect(world.engine.plan.first { $0.window.id == 11 }?.target.width == 600)
+  #expect(world.engine.isSettling(one), "It is asked again before that counts")
+  // It was only slow this time.
+  world.apps[one]?.windows[11]?.maximum.width = .infinity
+  try world.settle()
+  #expect(world.frame(11)?.width == 600 && world.frame(21)?.width == 600)
+  try expectQuiet(world)
+}
+
 /// Some apps accept a size and correct it a moment later.
 @Test func aSizeThatIsCorrectedLaterIsALimit() throws {
   let world = desk()
