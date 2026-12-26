@@ -460,6 +460,11 @@ func missingNotificationsDegradeToPolling() async throws {
   _ = await session.time.idle()
   // Polling alone still notices the closed window.
   #expect(session.manager.tracker.slots.count == 2)
+  // The log tells that a notification was lost.
+  let closed = session.manager.activity.entries.filter { $0.line.contains("Closed window") }
+  #expect(closed.count == 1)
+  #expect(
+    closed.first?.line.contains("Fake App · noticed by a poll · certain after 1.20 s") == true)
   session.keys.action?(.stop)
   try await session.expectRestored(worker)
 }

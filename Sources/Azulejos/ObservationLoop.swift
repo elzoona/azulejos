@@ -74,6 +74,8 @@ final class ObservationLoop {
     let refused: [(command: Command, reason: CommandQueue.Refusal)]
     /// Commands that are dropped, see `CommandQueue.Outcome.givenUp`.
     let givenUp: [Command]
+    /// Windows that closed. A poll that notices one points to a notification that did not arrive.
+    let closed: [(process: ProcessIdentity, after: Duration, isPolled: Bool)]
   }
 
   enum End: Sendable {
@@ -126,6 +128,8 @@ final class ObservationLoop {
   private var subscribed = false
   /// Apps whose missing notifications were reported.
   private var polling: Set<ProcessIdentity> = []
+  /// Apps with a window that a poll found missing, and not an event.
+  private var polledMissing: Set<ProcessIdentity> = []
   private var commands = CommandQueue()
   /// As of the last command that counts.
   private var settings: LayoutSettings
@@ -399,9 +403,18 @@ final class ObservationLoop {
     }
     let before = engine.plan.map(\.target)
     let decision = schedule.finish(pass, outcome, at: time.now)
+    var closed: [(ProcessIdentity, Duration, Bool)] = []
     var refused: [(Command, CommandQueue.Refusal)] = []
     switch decision {
     case .commit:
+      closed = done.closed.map { ($0.process, $0.after, polledMissing.contains($0.process)) }
+      for process in result.engine.members.union(polledMissing) {
+        if !result.engine.tracker.isMissingWindows(of: process) {
+          polledMissing.remove(process)
+        } else if !engine.tracker.isMissingWindows(of: process), !pass.changed.contains(process) {
+          polledMissing.insert(process)
+        }
+      }
       engine = result.engine
       overview = false
       if done.hasRetirements {
@@ -437,7 +450,7 @@ final class ObservationLoop {
           failures: Dictionary(
             uniqueKeysWithValues: done.failures.keys.map { ($0, schedule.failures(of: $0)) }),
           changed: !done.wrote.isEmpty || engine.plan.map(\.target) != before,
-          refused: refused, givenUp: givenUp)))
+          refused: refused, givenUp: givenUp, closed: closed)))
     advance()
   }
 

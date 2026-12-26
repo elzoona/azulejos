@@ -296,6 +296,7 @@ final class World: Journal, @unchecked Sendable {
     let spaces = app.windows.compactMapValues { window in
       window.space.map { WindowSpace(id: $0, isShown: isShown(window)) }
     }
+    let hasSpaces = displays.contains { $0.space != 0 }
     let excluded = listed.reduce(into: [:]) { $0[$1] = app.windows[$1]?.exclusion }
     if !app.hidden { noteRead(process, app, listed: listed) }
     return Connection(
@@ -309,7 +310,9 @@ final class World: Journal, @unchecked Sendable {
           focused: app.focused.flatMap { listed.contains($0) ? $0 : nil },
           allowsTabReplacement: true,
           surfaces: app.windows.mapValues {
-            Surface(frame: $0.frame, isOnScreen: $0.onScreen && isShown($0))
+            Surface(
+              frame: $0.frame, isOnScreen: $0.onScreen && isShown($0),
+              isOnNoSpace: hasSpaces && !$0.onScreen && $0.space == nil)
           }))
   }
 

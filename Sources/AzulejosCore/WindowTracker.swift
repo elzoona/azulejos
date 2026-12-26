@@ -68,10 +68,14 @@ public struct WindowSpace: Equatable, Sendable {
 public struct Surface: Equatable, Sendable {
   public let frame: CGRect
   public let isOnScreen: Bool
+  /// The window server says that it is on no Space at all, like most windows that closed and tabs in
+  /// the background. False if it does not say.
+  public let isOnNoSpace: Bool
 
-  public init(frame: CGRect, isOnScreen: Bool) {
+  public init(frame: CGRect, isOnScreen: Bool, isOnNoSpace: Bool = false) {
     self.frame = frame
     self.isOnScreen = isOnScreen
+    self.isOnNoSpace = isOnNoSpace
   }
 }
 
@@ -123,6 +127,10 @@ public struct Slot: Identifiable, Equatable, Sendable {
   fileprivate var goneAt: Duration?
   /// The window server still shows it, as while a closed window fades out.
   fileprivate var isShown = false
+  /// The end of the first read that no longer listed the window, if nothing explains why.
+  fileprivate(set) var unlistedAt: Duration?
+  /// That was only a moment ago, and nothing tells yet whether it closed.
+  fileprivate var isLingering = false
 
   /// A missing or excluded slot keeps its place but has no target for native writes.
   public var binding: WindowSample? { listed && exclusion == nil ? lastSeen : nil }
@@ -134,7 +142,9 @@ public struct Slot: Identifiable, Equatable, Sendable {
   public var isSettling: Bool { misses > 0 }
 
   /// It has probably just closed, and a read in a moment can confirm that.
-  fileprivate var isClosing: Bool { isSettling && (goneAt != nil || isShown && misses == 1) }
+  fileprivate var isClosing: Bool {
+    isLingering || isSettling && (goneAt != nil || isShown && misses == 1)
+  }
 
   /// Measured from the end of one read to the start of the next, so slow reads never count early.
   fileprivate mutating func miss(during read: ClosedRange<Duration>?) {
@@ -147,12 +157,23 @@ public struct Slot: Identifiable, Equatable, Sendable {
     missedAt = read?.upperBound
   }
 
+  /// The app lists no window at all, and this one still exists. It may be on its way out, so it is
+  /// looked at again soon, but not for long.
+  fileprivate mutating func linger(during read: ClosedRange<Duration>?) {
+    let since = unlistedAt ?? read?.upperBound
+    setAside(exclusion, listed: false)
+    guard let since, let read else { return }
+    unlistedAt = since
+    isLingering = read.upperBound - since < WindowTracker.lingering
+  }
+
   fileprivate mutating func found(_ sample: WindowSample) {
     lastSeen = sample
     exclusion = nil
     listed = true
     misses = 0
     goneAt = nil
+    (unlistedAt, isLingering) = (nil, false)
   }
 
   /// Present without proof of closure, so nothing counts toward retirement.
@@ -161,6 +182,7 @@ public struct Slot: Identifiable, Equatable, Sendable {
     self.listed = listed
     misses = 0
     goneAt = nil
+    (unlistedAt, isLingering) = (nil, false)
   }
 
   /// Returns whether the window has been gone long enough. A tab that leaves can go a moment before
@@ -205,6 +227,9 @@ public struct WindowTracker: Sendable {
   public static let closeSpacing = Duration.milliseconds(75)
   /// The same while another tab may be about to take its place.
   static let tabSpacing = Duration.milliseconds(300)
+  /// How long the last window of an app is watched closely if it exists but is not listed. A closed
+  /// one needs a moment to leave the screen, and nothing else would ask for a read then.
+  static let lingering = Duration.seconds(1)
 
   /// Slots get numbers after `last`, which saved places may have used.
   public init(frameTolerance: CGFloat = 2, after last: Int = 0) {
@@ -215,12 +240,18 @@ public struct WindowTracker: Sendable {
 
   /// Whether another read of an app soon can decide something.
   public func isSettling(_ process: ProcessIdentity) -> Bool {
-    arrivals[process] != nil || slots.contains { $0.process == process && $0.isSettling }
+    arrivals[process] != nil
+      || slots.contains { $0.process == process && ($0.isSettling || $0.isLingering) }
   }
 
   /// Whether that should be very soon, because a window seems to have closed.
   public func isClosing(_ process: ProcessIdentity) -> Bool {
     slots.contains { $0.process == process && $0.isClosing }
+  }
+
+  /// Whether an app no longer lists a window, and nothing explains why.
+  public func isMissingWindows(of process: ProcessIdentity) -> Bool {
+    slots.contains { $0.process == process && $0.unlistedAt != nil }
   }
 
   /// The window of an app that had focus last, also if only a discarded pass saw that.
@@ -260,6 +291,9 @@ public struct WindowTracker: Sendable {
       slots[index].misses = 1
       slots[index].missedAt = now
       slots[index].goneAt = nil
+    }
+    for index in slots.indices where slots[index].unlistedAt != nil {
+      slots[index].unlistedAt = now
     }
     arrivals = arrivals.mapValues { $0.mapValues { _ in now } }
   }
@@ -338,6 +372,15 @@ public struct WindowTracker: Sendable {
     // Accessibility lists only the Spaces on screen. If macOS does not say where a window is and no
     // eligible one is listed, those that still exist may be on another Space.
     let elsewhere = windows.isEmpty
+    /// It exists, but is on no Space and not on screen, so it is not on another Space either. A tab
+    /// that took its place may be listed and not be ready yet.
+    func hasLeft(_ slot: Slot) -> Bool {
+      guard let surface = surfaces?[slot.lastSeen.id] else { return false }
+      return surface.isOnNoSpace && !surface.isOnScreen
+        && !excluded.keys.contains { id in
+          surfaces?[id].map { matches($0.frame, slot.lastSeen.frame) } ?? true
+        }
+    }
     var available = Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0) })
     var missing: [Int] = []
     var gone: Set<Int> = []
@@ -352,12 +395,16 @@ public struct WindowTracker: Sendable {
       } else if spaces[id]?.isShown == false {
         let reason = slots[index].keepsTile ? .elsewhere : slots[index].exclusion
         slots[index].setAside(reason, listed: false)
-      } else if existing.contains(id),
-        elsewhere || !slots[index].keepsTile && !slots[index].isSettling
+      } else if existing.contains(id), !slots[index].keepsTile,
+        elsewhere || !slots[index].isSettling
       {
         slots[index].setAside(slots[index].exclusion, listed: false)
+      } else if existing.contains(id), elsewhere, !hasLeft(slots[index]) {
+        slots[index].linger(during: read)
       } else {
         slots[index].listed = false
+        slots[index].isLingering = false
+        slots[index].unlistedAt = slots[index].unlistedAt ?? read?.upperBound
         slots[index].miss(during: read)
         missing.append(index)
         let corner = slots[index].lastSeen.frame.origin
@@ -367,7 +414,13 @@ public struct WindowTracker: Sendable {
               && abs(surface.frame.minX - corner.x) <= tolerance
               && abs(surface.frame.minY - corner.y) <= tolerance
           } ?? false
-        if slots[index].gone(surfaces, hasTab: hasTab, during: read) { gone.insert(index) }
+        // Without another window as evidence that the list works, one that still exists always gets the
+        // longer time, and four misses if a tab can take its place.
+        let isLast = elsewhere && existing.contains(id)
+        if slots[index].gone(surfaces, hasTab: hasTab || isLast, during: read), !(isLast && hasTab)
+        {
+          gone.insert(index)
+        }
       }
     }
 

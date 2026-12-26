@@ -80,39 +80,46 @@ enum Spaces {
       ?? (shown.count == 1 ? shown.first { $0.display == "Main" } : nil)
   }
 
-  /// Windows on every Space, and the only Space of all others. Windows on none are left out.
+  /// Windows on every Space, those on none, and the only Space of all others. A window of which that is
+  /// not known is in none of them.
+  typealias Locations = (
+    single: [UInt32: WindowSpace], everywhere: Set<UInt32>, nowhere: Set<UInt32>
+  )
+
   static func locate(
     _ windows: some Sequence<UInt32>, _ calls: Calls = .system
-  ) -> (single: [UInt32: WindowSpace], everywhere: Set<UInt32>) {
+  ) -> Locations {
     let shown = shown(calls)
     guard !shown.isEmpty, let connection = calls.connection, let ofWindows = calls.ofWindows
-    else { return ([:], []) }
+    else { return ([:], [], []) }
     // One call per window, because the answer for several does not say which is where.
-    let spaces = windows.map { window in
+    let spaces = windows.compactMap { window in
       let answer = ofWindows(connection, 7, [NSNumber(value: window)] as CFArray)
-      return (window, answer?.takeRetainedValue() as? [UInt64] ?? [])
+      return (answer?.takeRetainedValue() as? [UInt64]).map { (window, $0) }
     }
     return locate(spaces, shown)
   }
 
   static func locate(
     _ windows: [(window: UInt32, spaces: [UInt64])], _ shown: [Shown]
-  ) -> (single: [UInt32: WindowSpace], everywhere: Set<UInt32>) {
+  ) -> Locations {
     let current = Set(shown.map(\.current))
     let desktops = Set(shown.flatMap(\.desktops))
     // One that belongs to no display is unknown, as while a display comes back.
     let known = desktops.union(shown.flatMap(\.fullscreen))
     var single: [UInt32: WindowSpace] = [:]
-    var everywhere: Set<UInt32> = []
+    var (everywhere, nowhere): (Set<UInt32>, Set<UInt32>) = ([], [])
     for (window, spaces) in windows {
       if spaces.count > 1 {
         everywhere.insert(window)
+      } else if spaces.isEmpty {
+        nowhere.insert(window)
       } else if let space = spaces.first, known.contains(space) {
         single[window] = WindowSpace(
           id: desktops.contains(space) ? space : nil, isShown: current.contains(space))
       }
     }
-    return (single, everywhere)
+    return (single, everywhere, nowhere)
   }
 
   // MARK: Transitions

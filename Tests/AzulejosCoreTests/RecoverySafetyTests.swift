@@ -65,7 +65,10 @@ private let homeFrame = CGRect(x: 80, y: 90, width: 500, height: 400)
 @Test func writeChecksRespectSpaceMembershipEvenWithAnAXHandle() {
   let shown = Spaces.Shown(display: "Main", current: 1, desktops: [1, 2], fullscreen: [3])
   let located = Spaces.locate([(1, [1]), (2, [2]), (3, [3]), (4, [1, 2])], [shown])
-  let unknown: Accessibility.Locations = ([:], [])
+  // One on no Space is told apart from one whose Space belongs to no display.
+  let hidden = Spaces.locate([(5, []), (6, [99])], [shown])
+  #expect(hidden.nowhere == [5] && hidden.single.isEmpty && located.nowhere.isEmpty)
+  let unknown: Accessibility.Locations = ([:], [], [])
   for (id, expected) in [(UInt32(2), Exclusion.elsewhere), (3, .fullscreen), (4, .everywhere)] {
     #expect(
       Accessibility.writeExclusion(id, observed: located, current: unknown) { nil } == expected)

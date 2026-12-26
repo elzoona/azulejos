@@ -1276,6 +1276,12 @@ extension Manager {
         "Reflow · \(plan.count) windows · \(layouts.joined(separator: ", ")) · gap \(Int(update.settings.gap)) pt"
       )
     }
+    for window in update.closed {
+      let after = String(format: "%.2f s", window.after / .seconds(1))
+      activity.record(
+        "Closed window · \(name(window.process)) · noticed by "
+          + (window.isPolled ? "a poll" : "an event") + " · certain after \(after)")
+    }
     let screens = report.opened.isEmpty ? [:] : Desktop.displayNames()
     for window in report.opened {
       activity.record(

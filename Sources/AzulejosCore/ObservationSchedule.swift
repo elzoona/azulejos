@@ -62,6 +62,8 @@ public struct ObservationSchedule: Sendable {
     public let reads: Set<ProcessIdentity>
     /// Apps that failed a moment ago and should be left alone.
     public let resting: Set<ProcessIdentity>
+    /// Those of them that are read because of an event. The others are only polled.
+    public let changed: Set<ProcessIdentity>
   }
 
   /// What a pass that ran to its end did.
@@ -271,8 +273,9 @@ public struct ObservationSchedule: Sendable {
     displays = nil
     slide = nil
     command = false
+    let changed = reads.filter { apps[$0]?.changes != nil }
     for process in reads { apps[process]?.changes = nil }
-    return Pass(generation: generation, reads: reads, resting: resting)
+    return Pass(generation: generation, reads: reads, resting: resting, changed: changed)
   }
 
   public func isCurrent(_ pass: Pass) -> Bool { running && pass.generation == generation }

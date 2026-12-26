@@ -16,7 +16,29 @@ A new window that appears exactly on a managed one waits 400 ms, because an app 
 
 ### Closed windows
 
-A read also asks the window server which windows of the app are on screen, and where. If a missing window is still on screen, the app has only left it out, and it takes four misses. If it is gone or off screen, a second read that starts at least 75 ms after the first one ended confirms it, and its neighbors fill the space. It takes 300 ms if the app has another window off screen at the same corner that is not managed, because that can be a tab about to take its place. The loop repeats the read by itself without waiting for the settle period. See `ClosingTests.swift`.
+A read also asks the window server which windows of the app are on screen, and where. If a missing window is still on screen, the app has only left it out, and it takes four misses. If it is gone or off screen, a second read that starts at least 75 ms after the first one ended confirms it, and its neighbors fill the space. It takes 300 ms if the app has another window off screen at the same corner that is not managed, because that can be a tab about to take its place. The loop repeats the read by itself without waiting for the settle period.
+
+If the app lists no window at all, the list says less, because its windows can also be on another Space:
+
+| What the window server says of the last window | Effect |
+| --- | --- |
+| It does not exist any more | Confirmed after 75 ms, as above |
+| It exists, off screen and on no Space | Confirmed after 300 ms. With another window of the app off screen at the same corner, which can be its next tab, it takes four misses |
+| Anything else, such as still on screen, on a Space that no display names, or no answer about Spaces | The slot stays. The app is read every 75 ms for a second, and then only by the usual events and polls |
+
+A closed window fades out after its notification arrived, so the first read often still finds it on screen. Without the closer look nothing asked for another read, and the neighbors waited for the next poll, 2 to 5 s later. If the app kept the closed window, they waited until it opened another one (B35).
+
+From the close to the last write, simulated with reads and writes that take no time. A rest of up to 200 ms, or 400 ms after a write, can come first if a pass has just ended:
+
+| Situation | Time |
+| --- | --- |
+| The window is gone at the first read | 50 ms until the burst of events ends, then 75 ms |
+| It takes 200 ms to leave the screen | 275 ms |
+| The same for the last window of an app, which keeps it | 500 ms |
+| The notification is lost | Up to the next poll, 2 s with 8 apps and 5 s with 20 |
+| The neighbor does not answer | Its next [retry](#observation-loop), 400 ms later and then twice as long each time, up to 30 s |
+
+Clicking the close button delays passes only until 100 ms after the button is released. See `ClosingTests.swift`, `theNeighborFillsTheSpaceSoonAfterTheClose`.
 
 A window ID that returns within the settle period of the same process launch is treated as the same window. macOS offers nothing to tell a reused ID from a window that was briefly missing. After a confirmed close the ID gets a new slot. A saved original under that ID is kept, because a returning window is far more likely than a reused ID. A different launch never inherits slots.
 
@@ -37,7 +59,7 @@ A window ID that returns within the settle period of the same process launch is 
 
 A window that was never managed gets no slot, so dialogs do not disturb the tiles. A managed window that becomes excluded keeps its slot, home display and first original. Its tree position normally survives unless a later edit displaces it. For the last three reasons (auxiliary, modal and fixed) it is still visible in its tile, so siblings filling that space would cover it.
 
-The slot lasts as long as the window does, with no time limit. If the window then leaves every list, the usual settle period confirms the close. Accessibility lists only the current Space, so the adapter also asks the window server which windows exist (`CGWindowListCopyWindowInfo`, IDs, owners and levels only). It includes background tabs and closed windows that an app keeps, so it cannot prove a window is open. It is used in two cases: a hidden, minimized or fullscreen window, or one on another Space, that is not listed is kept, and when no eligible window is listed at all, no slot counts a miss. A window that an app keeps after closing it can therefore hold an unseen slot until another window appears.
+The slot lasts as long as the window does, with no time limit. If the window then leaves every list, the usual settle period confirms the close. Accessibility lists only the current Space, so the adapter also asks the window server which windows exist (`CGWindowListCopyWindowInfo`, IDs, owners and levels only). It includes background tabs and closed windows that an app keeps, so it cannot prove a window is open. It is used in two cases: a hidden, minimized or fullscreen window, or one on another Space, that is not listed is kept, and when no eligible window is listed at all, a slot counts a miss only if its window is on no Space, see [closed windows](#closed-windows). Without the private calls for Spaces, a window that an app keeps after closing it can still hold an unseen slot until another window appears.
 
 Excluded windows are omitted from tiling. Before a write the adapter rechecks AX eligibility using the window level from the snapshot. It checks both the observed and fresh Space membership, including for rollback and restoration. If a window becomes excluded during a pass, the writes to its app in that pass are undone and the app is read again soon. Restoration retains entries for exclusions the backend reports. Even a bound window waits if it belongs to multiple Spaces, a fullscreen Space or a desktop that is not showing. It never unminimizes a window or leaves fullscreen. The Activity Log records a count per reason.
 
@@ -338,7 +360,7 @@ Secure input is checked at every pass. While it is on, macOS may withhold keys, 
 
 ## Activity Log
 
-The manager sends events to a bounded main-actor log shared with a separate SwiftUI window. Failures name the app when known. A failing app is logged for its first four attempts and when it can be tiled again. AX failures retain the call name, requested attribute, symbolic status and raw code. A failed move gives the wanted frame, the actual frame and the usable area of the display. The log excludes window titles, process and window IDs, paths and arbitrary error descriptions. An error of an unknown kind gives only its type and code. Restore attempts all remaining windows, saves unresolved entries and then reports each window that failed, with its reason. Only an explicit copy action writes to the clipboard.
+The manager sends events to a bounded main-actor log shared with a separate SwiftUI window. Failures name the app when known. A failing app is logged for its first four attempts and when it can be tiled again. AX failures retain the call name, requested attribute, symbolic status and raw code. A closed window is logged with its app, whether an event or only a poll noticed it, and how long after that it was certain. The next **Reflow** line shows when its neighbors were written. A failed move gives the wanted frame, the actual frame and the usable area of the display. The log excludes window titles, process and window IDs, paths and arbitrary error descriptions. An error of an unknown kind gives only its type and code. Restore attempts all remaining windows, saves unresolved entries and then reports each window that failed, with its reason. Only an explicit copy action writes to the clipboard.
 
 ## Automatic sessions
 
@@ -433,7 +455,7 @@ An event reads only its app. This is safe because no app is written without a re
 | Rest after a pass | 200 ms | Constant events cause at most five passes a second |
 | Rest after a write | 400 ms | Our own writes send events. They cause one confirming pass, and an app that resists its frame is written no faster than by polling |
 | Settling or missing notifications | 400 ms | The settle period depends on it. Without notifications it grows by 250 ms for each such app after the first |
-| A window that is gone from the screen | 75 ms, or 300 ms if a tab can take its place | The second read confirms that it closed. The rests do not delay it |
+| A window that is gone from the screen | 75 ms, or 300 ms if a tab can take its place or it is the last one and still exists | The second read confirms that it closed. The rests do not delay it |
 | Retry | 400 ms, doubling to 30 s | A hung app costs one timeout for each try |
 | Fallback poll | 2 s, or 250 ms for each app if that is longer | Finds changes whose notification was lost, at a fifth of the previous idle cost |
 | Display settling | 500 ms, at most 2 s | Displays disappear and return in steps |
