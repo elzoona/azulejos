@@ -57,15 +57,23 @@ struct SettingsView: View {
   var body: some View {
     TabView(selection: $model.tab) {
       GeneralPane(model: model).frame(width: 560, height: 540)
-        .tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsTab.general)
+        .tabItem { label("General", "gearshape") }.tag(SettingsTab.general)
       LayoutPane(model: model).frame(width: 560, height: 540)
-        .tabItem { Label("Layout", systemImage: "rectangle.split.3x1") }.tag(SettingsTab.layout)
+        .tabItem { label("Layout", "rectangle.split.3x1") }.tag(SettingsTab.layout)
       AppsPane(model: model).frame(width: 560, height: 540)
-        .tabItem { Label("Apps", systemImage: "square.grid.2x2") }.tag(SettingsTab.apps)
+        .tabItem { label("Apps", "square.grid.2x2") }.tag(SettingsTab.apps)
       ShortcutsPane(model: model).frame(width: 560, height: 540)
-        .tabItem { Label("Shortcuts", systemImage: "keyboard") }.tag(SettingsTab.shortcuts)
+        .tabItem { label("Shortcuts", "keyboard") }.tag(SettingsTab.shortcuts)
       DeveloperPane(model: model).frame(width: 640, height: 700)
-        .tabItem { Label("Developer", systemImage: "hammer") }.tag(SettingsTab.developer)
+        .tabItem { label("Developer", "hammer") }.tag(SettingsTab.developer)
+    }
+  }
+
+  private func label(_ title: String, _ symbol: String) -> some View {
+    Label {
+      Text(title)
+    } icon: {
+      Image(nsImage: TabIcon.image(symbol))
     }
   }
 }
