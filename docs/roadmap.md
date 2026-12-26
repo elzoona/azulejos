@@ -63,6 +63,9 @@ These milestones record earlier versions. T1 replaced the single-app workflow, T
   - Fixed 2026-12-26. Evidence: `aRestoreThatFailsRemembersThatTheLateWriteArrived`, reduced from the random seeds 4880 and 5288 with the Main layout.
 - [x] B29 — Give a new window the original of another one only if it is where that one was put. One that opened within 2 points of where the other was before it was tiled, between the same two reads in which that one left, was taken for its tab and restored to the wrong place, up to 2 points off.
   - Fixed 2026-12-26. Evidence: `aNewWindowWhereAnotherOneWasBeforeItsMoveIsNoTabOfIt`, reduced from the random seed 6181.
+- [ ] B30 — Find out why an app is set aside, or a window gets the original of another one, although both windows were seen side by side. Found on 2026-12-26 by 29,000 further sessions of `runInterrupted`, `.withMain` with the seeds 3000 to 19999 and `.current` with 3000 to 14999. It is older than B28 and B29.
+  - The seeds 10249, 15827 and 19857 set an app aside after a window closed. In 13552 an app is ignored and then managed again while one of its windows still waits to be restored, and another window that stands within 2 points of that one gets its original. Keeping `Automatic.beside` in `release` was tried and changes none of them.
+- [ ] B31 — Find out why a command is about another window than the one with focus, or show that nothing could tell. The same sessions found it with the seeds 9280 (`.current`), 13201 (`.withMain`) and 13394 (both). It is not known yet whether the app or the simulation is wrong.
   - B20 to B29 broke the [invariants](architecture.md#invariants). B21 is still a case of `KnownBug` in `Truth.swift`, and `everyKnownBugIsStillThere` finds it. After a fix remove the case and run `AZULEJOS_STRESS=1 scripts/test --filter "InvariantTests|interruptedRandom|mixedRecovery"`.
 
 ## 1 · Qualify the preview
