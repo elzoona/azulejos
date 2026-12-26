@@ -19,7 +19,8 @@ header {
 
 header, section:not(:last-child) { border-bottom: 1px solid; }
 header a { display: grid; place-items: center; width: 44px; height: 44px; }
-header a:hover { opacity: 0.75; }
+header a:first-child { margin-left: -3px; }
+header a:hover, h1 a:hover { opacity: 0.75; }
 
 a {
   color: inherit;
@@ -42,6 +43,8 @@ h1 {
   font: normal min(11vw, 140px)/1 Georgia, serif;
   letter-spacing: -0.07em;
 }
+
+h1 a { text-decoration: none; }
 
 .intro p {
   max-width: 19em;
