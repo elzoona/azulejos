@@ -15,4 +15,4 @@
 
 ## Testing
 
-<!-- List exact commands and any manual macOS checks. -->
+<!-- Say how a reviewer can try the change, and which risks remain. CI already reports the checks. -->
