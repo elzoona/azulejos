@@ -76,6 +76,34 @@ private let homeFrame = CGRect(x: 80, y: 90, width: 500, height: 400)
   #expect(Accessibility.writeExclusion(1, observed: located, current: located) { .modal } == .modal)
 }
 
+/// A restore saw that the late write had arrived, and then a call of its own failed with the window
+/// already home. Nothing there could show it again, so the entry would stay until the window closes.
+@Test(arguments: 1...3, [.refused, .unanswered] as [Interruption])
+func aRestoreThatFailsRemembersThatTheLateWriteArrived(_ call: Int, _ failure: Interruption) throws
+{
+  let world = World()
+  let process = app(1)
+  let home = CGRect(x: 71, y: 55, width: 405, height: 304)
+  world.open(1, in: process, at: home)
+  world.apps[process]?.queuesMoves = true
+  world.beforeMove = { [unowned world] _, _ in
+    world.interruptions = [world.point + 3: .queued]
+  }
+  try world.pass()
+  world.beforeMove = nil
+  world.deliver()
+  #expect(world.record[process].first?.awaitingWrite == true)
+  #expect(world.frame(1) != home)
+
+  world.interruptions = [world.point + call: failure]
+  try world.stop()
+  #expect(world.record[process].first?.frame == home, "It is kept until a restore succeeds")
+  world.interruptions = [:]
+  try world.stop()
+  #expect(world.frame(1) == home)
+  #expect(world.record.isEmpty)
+}
+
 /// macOS keeps the last point of a window that fills its display. That is no sign that the write which
 /// timed out before has arrived.
 @Test func aRestoreThatEndsOnePointShortKeepsTheOriginalWhileAWriteIsOutstanding() throws {

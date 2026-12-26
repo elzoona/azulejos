@@ -80,9 +80,7 @@ public struct MoveBatch: Sendable {
         guard let index = saved[move.process].firstIndex(where: { $0.id == move.window.id }) else {
           throw MoveError.invalid
         }
-        saved[move.process][index].pendingTarget = nil
-        saved[move.process][index].pendingSource = nil
-        saved[move.process][index].awaitingWrite = nil
+        saved[move.process][index].clearMarker()
         var next = saved
         if backend.canQueueWrites {
           next[move.process][index].pendingSource = move.window.frame
@@ -178,13 +176,12 @@ public struct MoveBatch: Sendable {
       if let index = remaining[move.process].firstIndex(where: { $0.id == move.window.id }),
         move.window.frame != move.target
       {
-        remaining[move.process][index].pendingTarget = nil
-        remaining[move.process][index].pendingSource = nil
-        remaining[move.process][index].awaitingWrite = nil
+        remaining[move.process][index].clearMarker()
       }
       if started.contains(move) {
+        var window = move.window
         guard let backend = backends[move.process],
-          (try? Moves.putBack(move.window, backend, displays)) != nil
+          (try? Moves.putBack(&window, backend, displays)) != nil
         else { continue }
       }
       // An older entry holds the first original, which is not where this batch found the window.

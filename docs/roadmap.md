@@ -59,7 +59,11 @@ These milestones record earlier versions. T1 replaced the single-app workflow, T
   - Fixed 2026-12-25. Evidence: `aCommandBehindOneThatWasGivenUpIsDropped`, `aCommandGivenWhileThePassGivesUpTheOneBeforeIsDropped` and `aCommandBehindOneThatHadNothingToDoIsCarriedOut`.
 - [x] B27 — If a discarded pass was the only one that saw a focus change and the app then hangs, commands are about the window that had focus before. `Automatic.carry` does not keep the focus.
   - Fixed 2026-12-25. Evidence: `aCommandToASilentAppIsAboutTheFocusThatADiscardedPassSaw` through the loop, `theFocusThatAnAppHadInTheBackgroundCounts` and `theFocusFollowsATabAndEndsWithItsWindow`.
-  - B20 to B27 broke the [invariants](architecture.md#invariants). B21 is still a case of `KnownBug` in `Truth.swift`, and `everyKnownBugIsStillThere` finds it. After a fix remove the case and run `AZULEJOS_STRESS=1 scripts/test --filter "InvariantTests|interruptedRandom|mixedRecovery"`.
+- [x] B28 — Forget that a move may still arrive once a restore has seen it arrive, also if that restore fails. If its last call failed with the window already home, the entry stayed until the window closed, and the window got no tile meanwhile.
+  - Fixed 2026-12-26. Evidence: `aRestoreThatFailsRemembersThatTheLateWriteArrived`, reduced from the random seeds 4880 and 5288 with the Main layout.
+- [x] B29 — Give a new window the original of another one only if it is where that one was put. One that opened within 2 points of where the other was before it was tiled, between the same two reads in which that one left, was taken for its tab and restored to the wrong place, up to 2 points off.
+  - Fixed 2026-12-26. Evidence: `aNewWindowWhereAnotherOneWasBeforeItsMoveIsNoTabOfIt`, reduced from the random seed 6181.
+  - B20 to B29 broke the [invariants](architecture.md#invariants). B21 is still a case of `KnownBug` in `Truth.swift`, and `everyKnownBugIsStillThere` finds it. After a fix remove the case and run `AZULEJOS_STRESS=1 scripts/test --filter "InvariantTests|interruptedRandom|mixedRecovery"`.
 
 ## 1 · Qualify the preview
 
@@ -132,7 +136,7 @@ These milestones record earlier versions. T1 replaced the single-app workflow, T
 - [x] T15 — Add the Stacked layout: the window with focus in front and as large as possible, the others behind it, each with a strip to click. Requested on 2026-12-25.
   - Evidence: [Stacked layout](architecture.md#stacked-layout) and `StackedLayoutTests.swift`, among others `everyWindowShowsAPlaceToClickInEveryOrder`, `otherShapesHideAWindowInSomeOrder`, `aChangeOfFocusWritesNothing`, `manyWindowsNeverTakeMoreThanASixth`, `aNewWindowOnAnotherPlaceIsNoTabOfTheOneThere`, `aWindowThatNeedsMoreGivesAllTheSameSize` and `aStackHasNoParts`. `everyInterruptionOfAStackIsRecoverable`, `aStackedWindowKeepsItsOriginalToo` and the random sessions `longRandomSessionsWithStacksKeepEveryInvariant` and `interruptedRandomSessionsWithStacksKeepEveryInvariant` have the layout too. The older sessions draw from `Choices.recorded` and `Choices.withMain`.
   - The seeds of the new sessions found three gaps in the simulation, not in the app: a float that its app moves while the button is down, commands pressed before a pass that send a float away and back, and a layout command that stays with another window of the same display when the displays change.
-  - Open, in the older layouts and also before this change: `interruptedRandomSessionsWithMainKeepEveryInvariant` fails with the seeds 4880, 5288 and 6181, which are beyond the 3000 of the stress run. The first two leave an entry after everything arrived, and in the last a window gets the original of another one.
+  - Sessions beyond the 3000 of the stress run found B28 and B29 in the Main layout, both also there before this change. The seeds 4880, 5288 and 6181 are now part of `interruptedRandomSessionsWithMainKeepEveryInvariant`.
   - Not tried with real windows. Check in P2 that a click on each strip brings its window to the front and moves nothing.
 - [ ] T4 — Repeat P2 with two disposable processes and two displays. Verify manual changes settle without oscillation, inactive apps do not steal focus and disconnect/reconnect preserves placement. Record results in the compatibility matrix.
 

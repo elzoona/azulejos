@@ -260,7 +260,7 @@ public enum Moves {
       var errors: [any Error] = []
       do {
         let backend = try connect(session.process)
-        for window in session.originals {
+        for var window in session.originals {
           do {
             guard let display = displays.restorationDisplay(for: window.frame)
             else {
@@ -269,7 +269,7 @@ public enum Moves {
             guard display.showsDesktop else {
               throw MoveError.displayCovered(window.frame)
             }
-            try putBack(window, backend, displays)
+            try putBack(&window, backend, displays)
             remaining[session.process].removeAll { $0.id == window.id }
           } catch MoveError.misplaced(let wanted, let got, let area?, let steps)
             where isTallest(got, wanted, area)
@@ -278,7 +278,12 @@ public enum Moves {
               Shortened(
                 process: session.process, original: wanted, frame: got, steps: steps))
             remaining[session.process].removeAll { $0.id == window.id }
-          } catch { errors.append(error) }
+          } catch {
+            if let index = remaining[session.process].firstIndex(where: { $0.id == window.id }) {
+              remaining[session.process][index] = window
+            }
+            errors.append(error)
+          }
         }
       } catch { errors = [error] }
       if !errors.isEmpty {
@@ -293,9 +298,10 @@ public enum Moves {
     return unrestored
   }
 
-  /// Returns only once a read confirms the frame.
+  /// Returns only once a read confirms the frame. Clears the marker of `window` if a write that was
+  /// under way has arrived. Once the window is home nothing could tell that any more.
   static func putBack(
-    _ window: WindowSample, _ backend: any WindowBackend, _ displays: [Display]
+    _ window: inout WindowSample, _ backend: any WindowBackend, _ displays: [Display]
   ) throws {
     if let reason = try backend.exclusion(window.id) { throw MoveError.excluded(reason) }
     let current = try backend.frame(window.id)
@@ -306,6 +312,7 @@ public enum Moves {
     }
     // Reading the frame takes time, and nothing may come between this check and the write.
     if let reason = try backend.exclusion(window.id) { throw MoveError.excluded(reason) }
+    if !uncertain { window.clearMarker() }
     let area = displays.area(holding: window.frame)
     try backend.move(window.id, to: window.frame, within: area)
     let frame = try backend.frame(window.id)
