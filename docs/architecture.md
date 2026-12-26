@@ -266,7 +266,7 @@ The items are standard ones except for the windows. [`WindowRow`](../Sources/Azu
 
 A click can still be out of date, so none acts on the content. A window row is checked as described below. A layout does nothing while a preview or a restore keeps it fixed. Other commands go through `Manager.perform`, which ignores window commands once tiling is off. **Stop Tiling** is never disabled.
 
-The float button sends `floatWindow` with the window and the wanted state, not a request to change it. So a second click before the next pass does no harm. It is checked like a click on the title, never raises anything and does not depend on the focus.
+The float button makes or removes the [float rule](#float-rules) of the app. If the app already has the wanted rule or cannot have one, it sends `floatWindow` for the window alone. Both name the wanted state, not a change, so a second click before the next pass does no harm. `floatWindow` is checked like a click on the title, never raises anything and does not depend on the focus.
 
 A menu click identifies the session, the logical slot, the process launch and the physical window. Before tiling starts, the worker checks fresh eligibility and raises the window without arranging anything. During automatic tiling, the selection goes through the focus queue. A fresh read can transfer a slot to another tab. The queue drops a stale or unavailable selection without choosing another window. Titles and icons play no part in matching.
 

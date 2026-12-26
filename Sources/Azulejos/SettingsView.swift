@@ -117,7 +117,7 @@ struct GeneralPane: View {
           Text("Hidden").tag(MenuWindows.hidden)
         } label: {
           Text("Windows in the menu")
-          Text("A float button takes a window out of the layout or puts it back.")
+          Text("A float button sets an app to float or tiles it again, as in Apps.")
         }
       }
       Section {

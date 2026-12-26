@@ -124,7 +124,7 @@ Use an isolated desktop with disposable windows. For the sample app, run `open "
 3. In **Settings → Developer**, click **Include none**, then turn on two or three apps. The list shows how many windows of each will be tiled. Excluded apps are not read. **Include none** also turns off **Also tile apps that are opened later**.
 4. Click **Preview** if windows changed since. The diagram shows where they will go. Open the Azulejos menu, choose a window and verify it comes forward without moving or resizing.
 5. Confirm **Other window managers are off** and click **Start with these apps**. The windows of the listed apps are moved and resized now. If the set of included processes changed meanwhile, the list is shown again and needs another confirmation.
-6. Float a window with its button in the menu. Nothing should come forward, and the menu should stay open. Click its title and check that it comes forward and the menu closes. Click a tile outside the menu, on another display if available, then reopen the menu. Only that tile should have a checkmark. Focus an excluded app and verify that the checkmark disappears.
+6. Float an app with the button of its window in the menu. It should appear in **Settings → Apps**. Nothing should come forward, and the menu should stay open. Click its title and check that it comes forward and the menu closes. Click a tile outside the menu, on another display if available, then reopen the menu. Only that tile should have a checkmark. Focus an excluded app and verify that the checkmark disappears.
 7. Try several Spaces. Switch between them, drag a window to another one in Mission Control and play a video in fullscreen on one display. Each Space should keep its tiles, and nothing should move during a change.
 8. Click **Stop and restore** and check that every window is back, also those on other Spaces once you go there. Then choose **Include all**.
 
@@ -144,7 +144,7 @@ If you turn off Accessibility access, tiling stops and the original frames stay 
 
 Click the [monochrome tile](Sources/Azulejos/MenuTile.svg) in the menu bar to see each display’s layout and managed windows, including floats. Click a window to bring it forward. A checkmark shows which listed window has focus. If none has focus, no row is checked.
 
-The button at the end of a row floats its window or tiles it again. It is lit while the window floats. It changes only that window, brings nothing forward and leaves the menu open. It is there only while tiling is on. With the keyboard, choose a row with ↑ and ↓, then press Space for the button or ↩ to bring the window forward.
+The button at the end of a row sets its app to float, or tiles it again. This is the same as in [Settings → Apps](#apps): it lasts, the app appears in that list, and all its windows follow. The button is lit while the window floats. It brings nothing forward and leaves the menu open. To float a single window for now, use ⌃⌥⌘F. The button of a window that differs from its app changes only that window, and so does that of an app without a bundle identifier. It is there only while tiling is on. With the keyboard, choose a row with ↑ and ↓, then press Space for the button or ↩ to bring the window forward.
 
 **Settings → General → Windows in the menu** has three choices: **With float buttons**, **Names only** and **Hidden**. The displays with their layouts and all other items stay in all three.
 
@@ -196,7 +196,7 @@ Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so
 
 A float leaves the layout and stays where you put it, at any size. It belongs to the display its center is on. If that display is disconnected, the float moves to another one and returns later. macOS has no public way to keep another app's window above all others, so a float can be covered.
 
-Calculator, Digital Color Meter and Stickies float by default. Set any other app to float in **Settings → Apps**. This changes its open windows once and applies to those it opens later. You can still tile or float a single one with ⌃⌥⌘F. Apps without a bundle identifier cannot be set to float.
+Calculator, Digital Color Meter and Stickies float by default. Set any other app to float in **Settings → Apps** or with its button in the [menu](#menu-bar). This changes its open windows once and applies to those it opens later. You can still tile or float a single one with ⌃⌥⌘F. Apps without a bundle identifier cannot be set to float.
 
 Drag a float to an edge of any display to snap it there. It uses the same edge and corner targets as a tile. It stays a float and the tiles do not change. Drag it away and it gets its previous size back unless you resized it meanwhile. An outline shows the result while you drag, and there is none where the float stays as you drop it.
 
