@@ -91,6 +91,8 @@ public struct Automatic: Sendable {
     public var read: Set<ProcessIdentity> = []
     /// Windows that opened since the last pass and got a tile or float.
     public var opened: [Opened] = []
+    /// Windows that closed, and how long after the first read without them that was certain.
+    public var closed: [(process: ProcessIdentity, after: Duration)] = []
     public var wrote: Set<ProcessIdentity> = []
     /// Why a process could not be read or written this time.
     public var failures: [ProcessIdentity: any Error] = [:]
@@ -617,7 +619,7 @@ extension Automatic {
       let connection = try pass.open(process, false)
       let ended = max(started, pass.time())
       try pass.lease.check()
-      try observe(process, connection.evidence, during: started...ended, &pass)
+      try observe(process, connection.evidence, during: started...ended, &pass, &report)
       pass.connections[process] = (connection, LeasedBackend(connection, lease: pass.lease))
       report.read.insert(process)
       return true
@@ -633,7 +635,7 @@ extension Automatic {
   /// Take over one read. The record follows at once, so that both always name the same windows.
   private mutating func observe(
     _ process: ProcessIdentity, _ evidence: Evidence, during read: ClosedRange<Duration>,
-    _ pass: inout Pass
+    _ pass: inout Pass, _ report: inout Report
   ) throws {
     switch evidence {
     case .complete, .hidden: break
@@ -663,6 +665,7 @@ extension Automatic {
     find(changes, of: process, evidence, &pass, at: read.upperBound)
     for slot in before where !after.contains(where: { $0.id == slot.id }) {
       vacated[process, default: [:]][slot.lastSeen.id] = slot.lastSeen.frame
+      report.closed.append((process, read.upperBound - (slot.unlistedAt ?? read.upperBound)))
       if let place = place(of: slot) { arrangement.close(place, of: process, at: read.upperBound) }
     }
     var record = pass.record

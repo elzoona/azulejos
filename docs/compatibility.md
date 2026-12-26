@@ -68,7 +68,7 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 | Screen-edge gaps | `outer` plus a value per edge, 0 to 128 points | Partial | U1 | The edges use the inner gap. `displaysReconnectAndTabKeepsWeightedSlot` |
 | Lone-window size limit | `single_window_max_width` and `single_window_max_height` center one tile on wide displays | Unassigned | None | T2 covers minimum sizes, not this limit |
 | Open new windows floating | `float_new_windows` | Planned | U1 | T2 has floats |
-| Reflow on close, minimize or hide | Immediate | Supported | B4, R2 | Minimize and hide reflow at once. A closed window settles for four reads first. `minimizedAndHiddenWindowsReturnAndSessionStaysQuiet`, `closingEveryWindowStillRetiresTheSlots` |
+| Reflow on close, minimize or hide | Immediate | Supported | B4, R2 | Minimize and hide reflow at once. A closed window needs a [second look](architecture.md#closed-windows) first, usually within half a second. `minimizedAndHiddenWindowsReturnAndSessionStaysQuiet`, `closingEveryWindowStillRetiresTheSlots` |
 | Native fullscreen | The slot retires after 2 seconds and the window returns to its old position | Supported | R2 | Siblings fill the space and the window returns to its place. Live check in P2. `excludedSlotLastsAsLongAsItsWindow` |
 | App refuses a size | The tile grows to its minimum and siblings shrink | Supported | T2 | `refusedSizesSettleWithinOnePass`, `terminalsThatRoundTheirSizeSettle`, `aLateAnswerIsLearnedAndNotFought` |
 | Native tabs | A tab change keeps the slot, order and weight. Unclear changes wait. | Supported | B2, R2 | `ghosttyReplayPreservesSlot`, `ambiguityCanResolveBeforeExpiry`, `reportedCaseReplay`, `tabSwitchAfterADiscardedPassKeepsSlotAndFirstOriginal` |

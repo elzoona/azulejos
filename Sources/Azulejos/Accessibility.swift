@@ -60,8 +60,8 @@ final class Accessibility: WindowConnection {
   private let app: AXUIElement
   private var handles: [UInt32: AXUIElement] = [:]
   private var known: [UInt32: WindowList.Entry] = [:]
-  typealias Locations = (single: [UInt32: WindowSpace], everywhere: Set<UInt32>)
-  private var locations: Locations = ([:], [])
+  typealias Locations = Spaces.Locations
+  private var locations: Locations = ([:], [], [])
 
   private static func spaceExclusion(_ id: UInt32, in locations: Locations) -> Exclusion? {
     if locations.everywhere.contains(id) { return .everywhere }
@@ -242,7 +242,12 @@ final class Accessibility: WindowConnection {
         windows: samples, excluded: excluded, existing: Set(known.keys), spaces: located.single,
         focused: focused,
         allowsTabReplacement: true,
-        surfaces: known.filter { $0.value.level == 0 }.mapValues(\.surface))
+        surfaces: known.filter { $0.value.level == 0 }.reduce(into: [:]) { surfaces, window in
+          let surface = window.value.surface
+          surfaces[window.key] = Surface(
+            frame: surface.frame, isOnScreen: surface.isOnScreen,
+            isOnNoSpace: located.nowhere.contains(window.key))
+        })
     try validate()
   }
 
