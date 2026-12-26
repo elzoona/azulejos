@@ -591,6 +591,41 @@ func aWaitingCommandDoesNotFollowTheFocusWithinASilentApp(moves: Bool) throws {
     world.engine.arrangement.floats.keys.sorted() == (moves ? [] : [try slot(31, world)]))
 }
 
+/// A command behind one that waits was meant for the window that was in front then. The one before it
+/// can still find its own.
+@Test(arguments: [false, true])
+func aCommandBehindOneThatWaitsDoesNotFollowTheFocus(returns: Bool) throws {
+  let world = try desk()
+  let post = app(3)
+  for id in [31, 32] as [UInt32] {
+    world.open(id, in: post, at: CGRect(x: CGFloat(id), y: 40, width: 300, height: 200))
+  }
+  world.focus(31, in: post)
+  world.apps[post]?.hangs = true
+  world.now += .seconds(2)
+  try world.pass(commands: [.widerGap, .balance])
+  if returns { world.focus(32, in: post) }
+  try world.pass(commands: [.float])
+  world.focus(31, in: post)
+  world.apps[post]?.hangs = false
+  try world.pass()
+  #expect(world.queue.entries.isEmpty)
+  #expect(
+    world.engine.arrangement.floats.keys.sorted() == (returns ? [] : [try slot(31, world)]))
+}
+
+/// Nobody knows yet what a change of focus that waits will lead to.
+@Test func aCommandBehindAWaitingFocusChangeIsAboutWhatThatLeadsTo() throws {
+  let world = try desk()
+  try focus(12, world)
+  world.apps[two]?.hangs = true
+  try world.pass(commands: [.focus(.right), .float])
+  #expect(world.queue.entries.map(\.subject) == [try slot(12, world), nil])
+  world.apps[two]?.hangs = false
+  try world.pass()
+  #expect(world.engine.arrangement.floats.keys.sorted() == [try slot(21, world)])
+}
+
 // MARK: The focus of an app that does not answer
 
 @Test func theFocusThatOnlyADiscardedPassSawCounts() throws {
@@ -613,6 +648,22 @@ func aWaitingCommandDoesNotFollowTheFocusWithinASilentApp(moves: Bool) throws {
   world.now += .seconds(2)
   try world.pass(commands: [.float])
   #expect(world.engine.arrangement.floats.keys.sorted() == [try slot(12, world)])
+}
+
+/// The last read said that focus is in a dialog, so it is in none of the windows with a place.
+@Test func aCommandToASilentAppWithADialogIsNotAboutTheWindowBefore() throws {
+  let world = try desk()
+  world.open(19, in: one, at: CGRect(x: 80, y: 80, width: 200, height: 100))
+  world.apps[one]?.windows[19]?.exclusion = .modal
+  world.focus(19, in: one)
+  try world.pass()
+  world.apps[one]?.hangs = true
+  world.now += .seconds(2)
+  try world.pass(commands: [.float])
+  world.focus(12, in: one)
+  world.apps[one]?.hangs = false
+  try world.pass()
+  #expect(world.queue.entries.isEmpty && world.engine.arrangement.floats.isEmpty)
 }
 
 /// A new tab keeps the slot. A window that closed has none, and then the one before counts.

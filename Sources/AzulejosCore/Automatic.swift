@@ -1170,9 +1170,9 @@ extension Automatic {
       return raised.slot
     }
     if let focused = pass.focused { return focused }
-    guard let frontmost = pass.request.frontmost, pass.connections[frontmost] == nil else {
-      return nil
-    }
+    guard let frontmost = pass.request.frontmost, pass.connections[frontmost] == nil,
+      !tracker.hasFocusElsewhere(frontmost)
+    else { return nil }
     let last =
       tracker.focused(of: frontmost)
       ?? arrangement.recency.first { slot in

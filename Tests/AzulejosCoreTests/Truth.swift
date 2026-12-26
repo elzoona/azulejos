@@ -708,7 +708,8 @@ extension World {
           }
         }
       }
-      if outcome == .done || outcome == .waiting, let subject, let meant = press.window,
+      // A refused one counts too. If the pass is discarded, the queue remembers its window.
+      if !outcome.losesFollowers, let subject, let meant = press.window,
         !isSame(subject, meant, press.home)
       {
         if !isAboutDisplay(press, id, report) { judge(press, id, meant, subject, report) }
