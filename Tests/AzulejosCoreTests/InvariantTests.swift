@@ -474,3 +474,48 @@ func aNamedWindowFloatsWhateverHasFocus(isDiscarded: Bool) throws {
   try world.settle()
   #expect(Set(world.engine.arrangement.floats.keys) == [slot])
 }
+
+/// What happens between a shortcut and a reload, and between that and the pass after it.
+private enum Around: String, CaseIterable { case nothing, pass, discarded, hang, wait }
+
+/// Other settings take the place of all that waits to change the earlier ones, however long the apps
+/// are silent. The commands for windows keep theirs.
+@Test(arguments: [.float, .sendNext, .larger, .focusNext] as [Command])
+func aReloadReplacesEverySettingThatWaitsAndNoOtherCommand(_ command: Command) throws {
+  let new = LayoutSettings(layout: .rows, gap: 20)
+  for before in Around.allCases {
+    for after in Around.allCases {
+      let world = interruptible(inOrder: true)
+      world.clipsResizes = false
+      try world.settle()
+      world.label = "\(command.word), \(before), \(after)"
+      func happen(_ event: Around) throws {
+        switch event {
+        case .nothing: break
+        case .pass: try world.pass()
+        case .discarded: #expect(throws: Superseded.self) { try world.pass(isDiscarded: true) }
+        case .hang:
+          world.apps[one]?.hangs = true
+          try world.pass()
+        case .wait: world.now += CommandQueue.patience
+        }
+      }
+      for command in [.nextLayout, .gap(3), command, .widerGap, .layout(.main)] as [Command] {
+        world.press(command)
+      }
+      try happen(before)
+      world.reload(new, floating: ["test.app2"])
+      try happen(after)
+      // The rules and the layout do not wait for the app that is silent.
+      try world.pass()
+      #expect(world.settings == new, "\(world.label)")
+      let floats = Set(world.engine.arrangement.floats.keys)
+      let ruled = world.engine.tracker.slots.filter { $0.process == two }.map(\.id)
+      #expect(floats.isSuperset(of: ruled), "\(world.label)")
+      world.apps[one]?.hangs = false
+      try world.settle()
+      #expect(world.settings == new && world.queue.entries.isEmpty, "\(world.label)")
+      try world.expectHome()
+    }
+  }
+}

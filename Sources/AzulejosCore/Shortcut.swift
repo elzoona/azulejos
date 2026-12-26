@@ -295,7 +295,7 @@ public struct ShortcutSettings: Equatable, Sendable {
       .turn: Chord(more, .character("t")), .float: Chord(more, .character("f")),
       .nextLayout: Chord(more, .special(.space)),
       .widerGap: Chord(more, .character("=")), .narrowerGap: Chord(more, .character("-")),
-      .stop: Chord(more, .special(.escape)),
+      .reload: Chord(more, .character("r")), .stop: Chord(more, .special(.escape)),
     ]
     // Arrows move windows, as in Rectangle. Letters move focus, as in other tiling managers.
     let directions: [(Direction, SpecialKey, String)] = [

@@ -629,6 +629,22 @@ extension World {
     truth.presses[id] = press
   }
 
+  /// The user reloads other settings. What was to change the earlier ones means nothing any more, and
+  /// every other command goes on.
+  func reload(_ new: LayoutSettings, floating rules: Set<String>) {
+    (settings, floating) = (new, rules)
+    queue.discardSettings()
+    for (entry, press) in truth.presses {
+      switch press.command {
+      case .layout, .nextLayout, .displayLayout, .defaultLayout, .gap, .widerGap, .narrowerGap,
+        .mainApp:
+        truth.presses[entry] = nil
+      default: break
+      }
+    }
+    #expect(Set(queue.entries.map(\.id)) == Set(truth.presses.keys), "\(label)")
+  }
+
   /// The same window, or another tab of it.
   private func isSame(_ window: Key, _ other: Key, _ home: CGRect?) -> Bool {
     guard window != other else { return true }

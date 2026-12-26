@@ -203,6 +203,16 @@ final class ObservationLoop {
     return true
   }
 
+  /// All settings were replaced. Nothing that waits or runs may bring the earlier ones back, because
+  /// the host saves what a pass reports. The next pass asks for the apps and rules as they are now.
+  func replace(_ settings: LayoutSettings) {
+    guard !stopping, !ended else { return }
+    self.settings = settings
+    commands.discardSettings()
+    running?.lease.revoke()
+    receive(.command)
+  }
+
   /// A user exclusion takes effect before any further move in this pass.
   func membershipChanged() {
     running?.lease.revoke()

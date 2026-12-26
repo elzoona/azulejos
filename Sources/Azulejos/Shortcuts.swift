@@ -193,6 +193,7 @@ extension Command {
     case .gap: "Set the gap"
     case .widerGap: "Widen gaps"
     case .narrowerGap: "Narrow gaps"
+    case .reload: "Reload settings"
     case .stop: "Stop and restore"
     }
   }

@@ -1102,6 +1102,8 @@ private final class HostedMenu {
   let status: StatusMenu
   init(_ session: Session) {
     self.session = session
+    // A menu sends its actions through this, and a test process has none until something asks for it.
+    _ = NSApplication.shared
     status = StatusMenu(session.manager, isShown: false)
   }
   func open() {
@@ -1355,4 +1357,310 @@ func theMenuShowsAsMuchOfTheWindowsAsTheUserWants() async throws {
   #expect(hidden.screens.count == names.screens.count && hidden.screens.allSatisfy(\.rows.isEmpty))
   #expect(hidden.main == .stop && !hidden.groups.isEmpty)
   await session.stop()
+}
+
+// MARK: Reload
+
+extension Session {
+  fileprivate var settingsFile: URL { folder.appendingPathComponent("settings.json") }
+  fileprivate func type(_ text: String) throws { try Data(text.utf8).write(to: settingsFile) }
+  fileprivate var text: String? { try? String(contentsOf: settingsFile, encoding: .utf8) }
+  fileprivate var log: [String] { manager.activity.entries.map(\.line) }
+}
+
+private let otherSettings = """
+  {"version":1, "layout":"rows", "gap":20, "excluded":["test.Notes"], "floating":["test.mail"],
+  "layouts":{"away":"main"}, "mainApps":{"test.mail":60}, "shortcuts":{"float":"control+option+k"},
+  "menuWindows":"names", "whenQuitting":"leave"}
+  """
+
+/// A reload of another file: every key at once, with a pass before it, while one moves windows, and
+/// while the app in front does not answer.
+enum ReloadMoment: CaseIterable, Sendable { case betweenPasses, duringAPass, whileSilent }
+
+@MainActor
+@Test(hostTestLimit, arguments: ReloadMoment.allCases)
+func aReloadAppliesEveryKeyAndNeverWritesTheFile(_ moment: ReloadMoment) async throws {
+  let session = try Session()
+  let manager = session.manager
+  let mail = session.homes(mailApp)
+  func reload() throws {
+    // It waits for a pass, and would then change the layout and save that.
+    session.keys.action?(.nextLayout)
+    manager.perform(.widerGap)
+    try session.type(otherSettings)
+    session.keys.action?(.reload)
+    session.keys.action?(.reload)
+  }
+  var moves: [UInt32] = []
+  if moment == .duringAPass {
+    session.world.beforeMove = { [unowned session, world = session.world] _, id in
+      guard id == 12 else { return }
+      world.beforeMove = { _, id in moves.append(id) }
+      DispatchQueue.main.sync {
+        MainActor.assumeIsolated {
+          session.interrupted = true
+          try? reload()
+        }
+      }
+    }
+  }
+  try await session.start()
+  if moment != .duringAPass {
+    await session.advance(.seconds(3))
+    if moment == .whileSilent { session.world.apps[mailApp.process]?.hangs = true }
+    session.world.beforeMove = { _, id in moves.append(id) }
+    try reload()
+  }
+  await session.advance(.seconds(3))
+  #expect(session.interrupted == (moment == .duringAPass))
+  session.world.apps[mailApp.process]?.hangs = false
+  await session.advance(.seconds(20))
+
+  #expect(manager.automatic)
+  #expect(manager.layout == .rows && manager.gap == 20)
+  #expect(manager.mainPercent("test.mail") == 60)
+  #expect(manager.menuShows == .names && manager.whenQuitting == .leave)
+  #expect(manager.keys.chord(for: .float)?.symbols == "⌃⌥K")
+  #expect(session.keys.presses[.float]?.code == 0x28)
+  // The app that is ignored now got its originals back before anything else moved.
+  if moment != .duringAPass { #expect(Set(moves.prefix(2)) == [21, 22]) }
+  #expect(session.frames(notesApp) == session.homes(notesApp))
+  #expect(!session.world.record.sessions.contains { $0.process == notesApp.process })
+  #expect(session.plan == [31, 32])
+  #expect(Set(manager.menuWindows.filter(\.isFloating).map(\.window)) == [11, 12])
+  let tool = session.frames(toolApp)
+  #expect(tool[0].minX == tool[1].minX && tool[0].minX == session.displays[0].area.minX + 20)
+  #expect(session.text == otherSettings, "Nothing was saved, also not later")
+  #expect(session.log.count { $0.contains("Settings reloaded") } == 2)
+
+  // The rule was applied once, so a single window can still be tiled.
+  session.keys.action?(.float)
+  await session.advance(.seconds(3))
+  #expect(session.plan.count == 3)
+  // Without its keys the file means the defaults, as at launch.
+  try session.type(#"{"version":1,"layout":"dwindle","gap":8}"#)
+  manager.perform(.reload)
+  await session.advance(.seconds(10))
+  #expect(session.plan.count == 6)
+  #expect(manager.choice == AppChoice() && manager.keys == ShortcutSettings())
+  #expect(manager.menuShows == .floats && manager.whenQuitting == .restore)
+  #expect(manager.mainApps { _ in nil }.isEmpty)
+  await session.stop()
+  #expect(session.frames(mailApp) == mail && session.world.record.isEmpty)
+}
+
+@MainActor
+@Test(hostTestLimit)
+func reloadingAnUnchangedFileOnlySaysSo() async throws {
+  let session = try Session()
+  try session.type(
+    #"{"version":1,"layout":"rows","gap":12,"menuWindows":"odd","mainApps":{"test.a":7},"shortcuts":{"turn":"x y"}}"#
+  )
+  let manager = session.manager
+  try await session.start()
+  await session.advance(.seconds(3))
+  // The user tiled or floated single windows since.
+  session.keys.action?(.float)
+  await session.advance(.seconds(3))
+  let (text, plan, before) = (session.text, manager.plan, session.log)
+  let registrations = session.keys.registrations
+  var moves = 0
+  session.world.beforeMove = { _, _ in moves += 1 }
+  for _ in 0..<2 { session.keys.action?(.reload) }
+  #expect(session.log.count == before.count + 2)
+  #expect(session.log.prefix(2).allSatisfy { $0.contains("Settings reloaded · nothing changed") })
+  await session.advance(.seconds(10))
+  #expect(session.log.count == before.count + 2 && moves == 0 && manager.plan == plan)
+  #expect(session.keys.registrations == registrations && session.text == text)
+  // A command that waits is not lost to it.
+  session.keys.action?(.nextLayout)
+  manager.perform(.reload)
+  await session.advance(.seconds(3))
+  #expect(manager.connected.contains { manager.ownLayout(of: $0) != nil })
+  session.world.beforeMove = nil
+  await session.stop()
+}
+
+@MainActor
+@Test(hostTestLimit)
+func aBrokenFileStaysAndSoDoTheSettingsInForce() async throws {
+  let session = try Session()
+  let manager = session.manager
+  manager.setRule(.ignore, for: "test.notes")
+  try await session.start()
+  await session.advance(.seconds(3))
+  let plan = manager.plan
+  let broken = "{\"version\":1,\n\"layout\":\"rows\",\n\"gap\":oops}"
+  try session.type(broken)
+  session.keys.action?(.reload)
+  await session.advance(.seconds(3))
+  #expect(manager.automatic && manager.plan == plan && manager.settingsFailed)
+  #expect(manager.activity.latestError?.contains("line 3") == true)
+
+  // The user goes on here. That holds until the file is repaired, and never costs its text.
+  manager.gap = 30
+  manager.menuShows = .hidden
+  manager.whenQuitting = .leave
+  manager.setShortcut(nil, for: .float)
+  manager.setRule(.float, for: "test.mail")
+  session.keys.action?(.nextLayout)
+  await session.advance(.seconds(3))
+  #expect(session.text == broken && manager.gap == 30 && session.plan == [31, 32])
+  #expect(session.keys.presses[.float] == nil)
+
+  // Tiling can be turned off and on meanwhile, and what the user ignores stays ignored.
+  await session.stop()
+  try await session.start()
+  await session.advance(.seconds(3))
+  #expect(session.plan == [31, 32] && session.text == broken)
+
+  let repaired = broken.replacingOccurrences(of: "oops", with: "20")
+  try session.type(repaired)
+  manager.perform(.reload)
+  await session.advance(.seconds(3))
+  #expect(!manager.settingsFailed && manager.gap == 20 && manager.menuShows == .floats)
+  #expect(session.plan.count == 6 && session.text == repaired)
+  manager.gap = 24
+  #expect(try SettingsFile(directory: session.folder).load()?.arranged.gap == 24)
+  await session.stop()
+}
+
+/// Defaults would tile what the user ignores.
+@MainActor
+@Test(hostTestLimit)
+func withoutAFileTheSettingsInForceStayAndAreSavedWithTheNextChange() async throws {
+  let session = try Session()
+  let manager = session.manager
+  manager.setRule(.ignore, for: "test.notes")
+  try await session.start()
+  await session.advance(.seconds(3))
+  try FileManager.default.removeItem(at: session.settingsFile)
+  session.keys.action?(.reload)
+  await session.advance(.seconds(3))
+  #expect(session.plan == [11, 12, 31, 32] && session.text == nil)
+  #expect(manager.activity.latestError?.contains("no settings.json") == true)
+  manager.gap = 20
+  let saved = try SettingsFile(directory: session.folder).load()
+  #expect(saved?.arranged.gap == 20 && saved?.choice.excluded == ["test.notes"])
+  await session.stop()
+}
+
+enum Hold: CaseIterable, Sendable { case overview, lock, drag }
+
+@MainActor
+@Test(hostTestLimit, arguments: Hold.allCases)
+func aReloadWaitsWithItsMovesUntilTheDesktopIsReady(_ hold: Hold) async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  await session.advance(.seconds(3))
+  switch hold {
+  case .overview: session.transition = .overview
+  case .lock: session.locked = true
+  case .drag: session.held = true
+  }
+  var moves = 0
+  session.world.beforeMove = { _, _ in moves += 1 }
+  try session.type(otherSettings)
+  session.keys.action?(.reload)
+  session.time.advance(by: .seconds(20))
+  #expect(manager.gap == 20 && moves == 0)
+  session.world.beforeMove = nil
+  (session.transition, session.locked, session.held) = (nil, false, false)
+  await session.advance(.seconds(20))
+  #expect(session.plan == [31, 32] && session.frames(notesApp) == session.homes(notesApp))
+  #expect(session.text == otherSettings)
+  await session.stop()
+}
+
+@MainActor
+@Test(hostTestLimit)
+func aReloadWhileTilingEndsOnlyCountsForTheNextStart() async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  await session.advance(.seconds(3))
+  try session.type(otherSettings)
+  session.keys.action?(.stop)
+  manager.perform(.reload)
+  #expect(session.keys.action == nil, "The shortcuts stay released")
+  // Then again while the windows go back.
+  var restoring = false
+  session.world.beforeMove = { [unowned session, world = session.world] _, _ in
+    world.beforeMove = nil
+    DispatchQueue.main.sync {
+      MainActor.assumeIsolated {
+        restoring = !session.manager.automatic
+        session.manager.perform(.reload)
+      }
+    }
+  }
+  await session.idle()
+  #expect(restoring && !manager.automatic && session.world.record.isEmpty)
+  for app in [mailApp, notesApp, toolApp] { #expect(session.frames(app) == session.homes(app)) }
+  try await session.start()
+  await session.advance(.seconds(3))
+  #expect(session.plan == [31, 32] && session.text == otherSettings)
+  await session.stop()
+}
+
+@MainActor
+@Test(hostTestLimit)
+func aReloadChangesAPreview() async throws {
+  let session = try Session()
+  let manager = session.manager
+  await manager.preview()?.value
+  manager.confirmed = true
+  try session.type(otherSettings)
+  manager.perform(.reload)
+  #expect(session.plan == [31, 32] && !manager.confirmed && session.world.writes.isEmpty)
+  try session.type(#"{"version":1,"layout":"rows","gap":30}"#)
+  manager.perform(.reload)
+  await session.idle()
+  #expect(session.plan.count == 6 && manager.gap == 30)
+}
+
+/// The keys that the user is about to press must not act.
+@MainActor
+@Test(hostTestLimit)
+func aReloadWhileAShortcutIsRecordedRegistersNothing() async throws {
+  let session = try Session()
+  try await session.start()
+  let recorder = Recorder()
+  recorder.start(.turn, session.manager)
+  try session.type(otherSettings)
+  session.manager.perform(.reload)
+  #expect(session.keys.action == nil)
+  recorder.stop(session.manager)
+  #expect(session.keys.presses[.float]?.code == 0x28)
+  await session.stop()
+}
+
+@MainActor
+@Test(hostTestLimit)
+func theMenuCanAlwaysReloadTheSettings() async throws {
+  let session = try Session()
+  let manager = session.manager
+  let hosted = HostedMenu(session)
+  func reload(_ gap: Int) throws {
+    try session.type("{\"version\":1,\"layout\":\"rows\",\"gap\":\(gap)}")
+    hosted.open()
+    let titles = try hosted.titles()
+    #expect(titles.firstIndex(of: "Reload Settings") == titles.firstIndex(of: "Settings…")! + 1)
+    try hosted.click("Reload Settings")
+    hosted.close()
+    #expect(manager.gap == CGFloat(gap))
+  }
+  try reload(11)
+  session.locked = true
+  manager.begin()
+  #expect(MenuContent(manager).main == .waiting)
+  try reload(12)
+  manager.perform(.stop)
+  session.locked = false
+  try await session.start()
+  try reload(13)
+  await session.stop()
+  try reload(14)
 }

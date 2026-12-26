@@ -281,7 +281,7 @@ While tiling, shortcuts, the menu bar and the window all send a [Command](../Sou
 - A window command is given up 5 s after it was given, because a late effect would surprise. Time in which no pass runs counts too, as in Mission Control, while a button is held or while locked. The clock stops during sleep, so going to sleep drops them.
 - Window commands behind one that was given up or lost its window are dropped too, since nobody knows what they were meant for. Behind any other refusal they go on: `focus right` at the last window changes nothing, and the user sees which window the next key is about. Settings are never dropped.
 - At most 32 wait, and 8 of the same in a row, so a held key builds no backlog.
-- Explicit layout selections and gap changes update settings immediately. Layout shortcuts wait for a pass to identify the display with focus. Consecutive absolute gap values collapse to the last one. Stop bypasses the queue.
+- Explicit layout selections and gap changes update settings immediately. Layout shortcuts wait for a pass to identify the display with focus. Consecutive absolute gap values collapse to the last one. Stop and [Reload Settings](#reload-of-the-settings) are carried out by the host and never wait in the queue. A reload replaces the settings that wait.
 
 Commands about the current window need a managed window with focus. If the app that has the keyboard is not managed, or a dialog has focus, they do nothing and the log says why. Directions then bring focus back to the last managed window. While this app is in front, commands are about the app before it.
 
@@ -322,7 +322,7 @@ The menu lists bound slots by display, including floats. See `menuListsManagedWi
 | No other app that arranges all windows runs, see `Desktop.rival` | Looks every 2 s |
 | The session is unlocked, displays are present and no transition or overview is detected | Checks again after 2 s before attempting recovery. A session that ends then, such as by lost access, waits here too |
 | Restoration of an earlier session was tried once, unless windows are to stay in place when the app quits. Entries of exited apps are dropped first | Goes on when the attempt ends. What could not be put back is [taken over](#take-over-an-earlier-session). A journal that cannot be read or written still blocks |
-| Settings loaded successfully or no file existed | Stops automatic startup so defaults cannot override exclusions. Recovery above still runs |
+| Settings loaded successfully or no file existed | Stops automatic startup so defaults cannot override exclusions. Recovery above still runs. A [reload](#reload-of-the-settings) of a repaired file starts tiling, unless the user chose Stop meanwhile |
 | The included apps were read | Reads them again after 2 s |
 
 It then starts without confirmation. The Developer pane keeps the manual way, with a preview and explicit consent for its set of apps. Losing access during a session ends it but not the wish, so it goes on once access is back. A session that ends because its recovery record is gone or unusable also ends the wish. See `StartTests.swift`.
@@ -458,7 +458,28 @@ The files were in Application Support until 2026-12-24, in `Azulejos Swift Previ
 
 A record without a version is the earlier format with one process at the top level. It is still read, and only the next ordinary save rewrites it. An earlier preview refuses the new format.
 
-Azulejos keeps `settings.json` beside the recovery record. `places.json` has the [remembered places](#remembered-places). Only the copy holding the session lock writes them, and an invalid file is never overwritten. The keys added for app choices are optional, so files of earlier previews still load. `included` and `excluded` hold decisions of the user. Changing `newApps` adds one only for a running app whose state would otherwise change, see `AppChoice.setDefault`. Without `floating`, the small utilities in `AppChoice.utilities` float. Once saved, the list is complete, even if it is empty. So a default that the user turned off does not return, and one that a later version adds does not change a saved choice.
+Azulejos keeps `settings.json` beside the recovery record. `places.json` has the [remembered places](#remembered-places). Only the copy holding the session lock writes them, and an invalid file is never overwritten. The keys added for app choices are optional, so files of earlier previews still load. `included` and `excluded` hold decisions of the user. Changing `newApps` adds one only for a running app whose state would otherwise change, see `AppChoice.setDefault`. Without `floating`, the small utilities in `AppChoice.utilities` float. Once saved, the list is complete, even if it is empty. So a default that the user turned off does not return, and one that a later version adds does not change a saved choice. Entries that mean nothing stay in the file as text until the user changes them.
+
+### Reload of the settings
+
+`Manager.loadSettings` reads the file at launch and for `Command.reload`. Both put it in force and follow it with the same code. At launch there is neither a preview nor a session to follow.
+
+- Nothing in it saves. `savesSettings` is off while the values are replaced, because some of them save when they change.
+- A running session gets all changes in one step, `ObservationLoop.replace`. It replaces the layout settings of the session, drops the commands that wait to change the earlier ones, revokes the pass that runs and asks for another one. The host saves what a pass reports as wanted, so a value that stayed in the loop would come back and overwrite the file. `layout` and `nextLayout` are dropped too, although only a pass can resolve them. Window commands stay.
+- That pass finds the ignored apps and float rules as it always does. It releases apps before it moves other windows, applies a rule once, and waits for the lock, displays, Spaces, Mission Control and the mouse button. No app has to answer first.
+- If the file says what is in force already, nothing happens beyond a line in the log, and waiting commands stay.
+- Shortcuts are not registered while the session ends or while the user records one. Either end registers what is right then.
+
+Two flags keep a broken file and unknown settings apart:
+
+| | `savesSettings` | `knowsSettings` |
+| --- | --- | --- |
+| Meaning | The file is the one in force, or there is none, so it may be replaced | Valid settings are in force, so tiling may start |
+| The file cannot be loaded at launch | Off | Off |
+| It cannot be loaded by a reload | Off, so later changes cannot destroy what the user is repairing | Stays as it was |
+| It is missing at a reload | On. The next change writes it | On. What is in force stays, because defaults would tile apps that the user ignores |
+
+A copy that could not open its files at launch reloads nothing. See `aReloadAppliesEveryKeyAndNeverWritesTheFile`, `aBrokenFileStaysAndSoDoTheSettingsInForce`, `reloadingAnUnchangedFileOnlySaysSo` and `aReloadReplacesEverySettingThatWaitsAndNoOtherCommand`. A file that the user edited and did not reload is still overwritten by the next change.
 
 Both files are written through a link, because an atomic write would replace it and cut it off from a dotfile manager. `places.json` has mode 0600, since something else may have made `~/.config/azulejos` readable for others. The recovery record replaces a link, because it belongs to this Mac.
 
@@ -489,7 +510,7 @@ Four rules hold whatever is interrupted. The tests judge every fake native write
 
 - **A. Originals.** A window never gets the original of another one that was seen separately from it. That is two windows on screen at once, or on different Spaces. An app is not set aside for a doubt that such evidence settles.
 - **B. Recovery.** Until a window is back, and no write that would move it away can still arrive, its first original stays on disk. This holds if any native write or save is lost, late, refused, unanswered or the last thing before the process dies.
-- **C. Commands.** A command acts on the window it was given for or on none. That is the window that had the keyboard when a pass first got to its app. It is not carried out more than 5 s after it was given, and not without the command before it that led to its window. A choice of a setting is never dropped.
+- **C. Commands.** A command acts on the window it was given for or on none. That is the window that had the keyboard when a pass first got to its app. It is not carried out more than 5 s after it was given, and not without the command before it that led to its window. A choice of a setting is never dropped, unless a reload replaces all settings.
 - **D. Lease.** After a lease is revoked, the move under way may end, and its original is already on disk. No other move starts.
 
 [Truth.swift](../Tests/AzulejosCoreTests/Truth.swift) knows where every fake window came from, which writes have yet to arrive and which window had the keyboard at a key press. It never takes this from the state under test. [World.swift](../Tests/AzulejosCoreTests/World.swift) uses it in every test. Each fake move goes through `Moves.place`, so it consists of the same three or four calls as a real one, and each of these and each save has a number.

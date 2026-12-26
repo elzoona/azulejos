@@ -34,11 +34,20 @@ final class Manager: ObservableObject {
   private var badMainApps: [String: String] = [:]
   /// What the menu shows of the windows.
   @Published var menuShows = MenuWindows.floats {
-    didSet { if menuShows != oldValue, savesSettings { saveSettings() } }
+    didSet {
+      guard menuShows != oldValue else { return }
+      badWords["menuWindows"] = nil
+      saveSettings()
+    }
   }
   @Published var whenQuitting = QuitChoice.restore {
-    didSet { if whenQuitting != oldValue, savesSettings { saveSettings() } }
+    didSet {
+      guard whenQuitting != oldValue else { return }
+      badWords["whenQuitting"] = nil
+      saveSettings()
+    }
   }
+  private var badWords: [String: String] = [:]
   /// The user turned tiling off and the session is about to end.
   private var isStopping = false
   /// Whether a quit now leaves the windows in their tiles. After Stop they are restored anyway.
@@ -124,8 +133,16 @@ final class Manager: ObservableObject {
   private let journal: FileJournal
   private let settings: SettingsFile
   let settingsURL: URL
-  /// Off until loading succeeds, so an invalid file or a second copy never overwrites settings.
+  /// Off while the file is not the one in force, because it could not be loaded, so nothing overwrites
+  /// what the user is repairing. A second copy never saves.
   private(set) var savesSettings = false
+  /// Valid settings are in force, or no file existed. Without them no app may be tiled, because the
+  /// user may have excluded it.
+  private(set) var knowsSettings = false
+  /// Tiling was to start, but only the settings were missing.
+  private var startsOnceLoaded = false
+  /// Off if another copy has the files, or the recovery record blocks everything since the launch.
+  private var opensSettings = false
   private let placesFile: PlacesFile
   /// The same for the places of windows.
   private var savesPlaces = false
@@ -229,7 +246,8 @@ final class Manager: ObservableObject {
       message = Self.explain(error)
     }
     if !blocked {
-      loadSettings()
+      opensSettings = true
+      loadSettings(isReload: false)
       loadPlaces()
       updateShortcuts()
     }
@@ -255,42 +273,121 @@ final class Manager: ObservableObject {
     }
   }
 
-  private func loadSettings() {
-    do {
-      let saved = try settings.load()
-      if let saved {
-        arranged = saved.arranged
-        choice = saved.choice
-        keys = saved.shortcuts
-        badMainApps = saved.badMainApps
-        menuShows = saved.menuWindows
-        whenQuitting = saved.whenQuitting
-        for app in badMainApps.keys.sorted() {
-          activity.record(
-            "Load settings — the main app “\(app)” needs a whole number from 50 to 90. It is ignored.",
-            isError: true)
-        }
-        for word in keys.unknown {
-          activity.record("Load settings — no command is called “\(word)”", isError: true)
-        }
-      }
-      savesSettings = true
-      if saved == nil { saveSettings() }
-    } catch {
-      settingsFailed = true
-      activity.record(
-        "Load settings — settings.json is invalid or unreadable. Using defaults and leaving it unchanged.",
+  // MARK: Settings file
+
+  private var inForce: SavedSettings {
+    SavedSettings(
+      arranged, choice: choice, shortcuts: keys, badMainApps: badMainApps,
+      menuWindows: menuShows, whenQuitting: whenQuitting, badWords: badWords)
+  }
+
+  /// Put the settings file in force again, as if the user had made its changes here. This never
+  /// writes the file.
+  private func reloadSettings() {
+    guard opensSettings else {
+      return activity.record(
+        "Reload settings — Azulejos could not open its files when it started. See Settings → General.",
         isError: true)
     }
+    loadSettings(isReload: true)
+    guard knowsSettings, startsOnceLoaded else { return }
+    startsOnceLoaded = false
+    begin()
+  }
+
+  private func loadSettings(isReload: Bool) {
+    let operation = isReload ? "Reload settings" : "Load settings"
+    let saved: SavedSettings?
+    do { saved = try settings.load() } catch {
+      // Changes stay in this session from now on. Saving them would destroy what the user typed.
+      savesSettings = false
+      settingsFailed = true
+      return activity.record(
+        "\(operation) — settings.json was not loaded: \(Self.reason(error)). It stays as it is. \(knowsSettings ? "The settings in force stay too" : "Using defaults"), and changes are not saved until you repair it and choose Reload Settings.",
+        isError: true)
+    }
+    guard let saved else { return startWithoutFile(isReload) }
+    let before = inForce
+    putInForce(saved)
+    if isReload {
+      activity.record("Settings reloaded" + (saved == before ? " · nothing changed" : ""))
+    }
+    guard saved != before else { return }
+    reportMistakes(operation)
+    follow(since: before)
+  }
+
+  private static func reason(_ error: any Error) -> String {
+    switch error as? SettingsError {
+    case .wrong(let reason): reason
+    case .unreadable: "it cannot be read"
+    case .invalid, nil: "it is invalid"
+    }
+  }
+
+  /// Nothing is left that a change could overwrite.
+  ///
+  /// Defaults would tile apps that the user excluded, and a dotfile manager may just be replacing the
+  /// file. So settings that are in force stay, and only a first start uses defaults.
+  private func startWithoutFile(_ isReload: Bool) {
+    if isReload {
+      activity.record(
+        "Reload settings — there is no settings.json. \(knowsSettings ? "The settings in force stay" : "Using defaults"), and the next change saves it again.",
+        isError: true)
+    }
+    (savesSettings, knowsSettings, settingsFailed) = (true, true, false)
+    if !isReload { saveSettings() }
+  }
+
+  private func putInForce(_ saved: SavedSettings) {
+    // Not even the observers of a property may save now.
+    savesSettings = false
+    if saved != inForce {
+      arranged = saved.arranged
+      choice = saved.choice
+      keys = saved.shortcuts
+      badMainApps = saved.badMainApps
+      menuShows = saved.menuWindows
+      whenQuitting = saved.whenQuitting
+      badWords = saved.badWords
+    }
+    (savesSettings, knowsSettings, settingsFailed) = (true, true, false)
+  }
+
+  /// Those in `shortcuts` are reported when the keys are resolved.
+  private func reportMistakes(_ operation: String) {
+    for app in badMainApps.keys.sorted() {
+      activity.record(
+        "\(operation) — the main app “\(app)” needs a whole number from 50 to 90. It is ignored.",
+        isError: true)
+    }
+    for (key, word) in badWords.sorted(by: { $0.key < $1.key }) {
+      activity.record(
+        "\(operation) — “\(key)” cannot be “\(word)”. Its default is used.", isError: true)
+    }
+    for word in keys.unknown {
+      activity.record("\(operation) — no command is called “\(word)”", isError: true)
+    }
+  }
+
+  /// Let a preview or a running session follow what changed. At launch there is neither.
+  private func follow(since before: SavedSettings) {
+    if arranged != before.arranged || choice != before.choice {
+      // A pass also releases apps and applies float rules, so one is enough for everything.
+      loop?.replace(arranged)
+      if choice != before.choice {
+        previewChoice()
+      } else if !automatic, hasPreview {
+        replan()
+      }
+    }
+    if keys != before.shortcuts { updateShortcuts() }
   }
 
   private func saveSettings() {
     guard savesSettings else { return }
     do {
-      try settings.save(
-        SavedSettings(
-          arranged, choice: choice, shortcuts: keys, badMainApps: badMainApps,
-          menuWindows: menuShows, whenQuitting: whenQuitting))
+      try settings.save(inForce)
       settingsFailed = false
     } catch {
       settingsFailed = true
@@ -338,6 +435,7 @@ final class Manager: ObservableObject {
   /// Everything that shortcuts, the menu bar and the window ask for goes through here.
   func perform(_ command: Command) {
     if command == .stop { return stopAutomatic() }
+    if command == .reload { return reloadSettings() }
     var next = arranged
     if next.apply(command) {
       guard next != arranged else { return }
@@ -398,7 +496,8 @@ final class Manager: ObservableObject {
 
   private func pressed(_ command: Command) {
     guard automatic else { return }
-    activity.record("Shortcut · \(command.name)")
+    // A reload has a line of its own.
+    if command != .reload { activity.record("Shortcut · \(command.name)") }
     perform(command)
   }
 
@@ -460,16 +559,21 @@ final class Manager: ObservableObject {
     updateShortcuts()
   }
 
+  private var recordsShortcut = false
+
   /// While a new shortcut is recorded, the old ones must not act on it.
   func recordShortcut(_ isRecording: Bool) {
+    recordsShortcut = isRecording
     if isRecording { shortcuts.stop() } else { updateShortcuts() }
   }
 
   /// Find the keys on the current keyboard, and register them while tiling is on.
   private func updateShortcuts() {
+    // This runs again once the recording ends.
+    guard !recordsShortcut else { return }
     let (presses, found) = keys.resolve(on: keyboard.read())
     var problems = found
-    if automatic {
+    if automatic, !isStopping {
       problems.merge(shortcuts.register(presses) { [weak self] in self?.pressed($0) }) { $1 }
     }
     guard problems != shortcutProblems else { return }
@@ -687,6 +791,10 @@ final class Manager: ObservableObject {
     // Revoke before saving settings, which can take time.
     if automatic { loop?.membershipChanged() }
     saveSettings()
+    previewChoice()
+  }
+
+  private func previewChoice() {
     confirmed = false
     guard !automatic, hasPreview else { return }
     // An app that was excluded so far has not been read yet.
@@ -1014,7 +1122,7 @@ final class Manager: ObservableObject {
 
 extension Manager {
   var canStart: Bool {
-    savesSettings && !busy && !blocked && !automatic && (pending.isEmpty || triedRestore)
+    knowsSettings && !busy && !blocked && !automatic && (pending.isEmpty || triedRestore)
       && hasPreview
       && confirmed && !included.isEmpty && previewed == Set(included)
   }
@@ -1058,9 +1166,9 @@ extension Manager {
     }
     // A broken settings file must not turn excluded apps into automatic tiles.
     // Pending restoration above remains available even without preferences.
-    guard savesSettings else {
-      wantsTiling = false
-      message = "Tiling is off. Repair settings.json and reopen Azulejos."
+    guard knowsSettings else {
+      (wantsTiling, startsOnceLoaded) = (false, true)
+      message = "Tiling is off. Repair settings.json, then choose Reload Settings in the menu."
       return
     }
     refreshApps()
@@ -1131,6 +1239,7 @@ extension Manager {
 
   func stopAutomatic() {
     wantsTiling = false
+    startsOnceLoaded = false
     needsAccess = false
     cancelWait?()
     cancelWait = nil

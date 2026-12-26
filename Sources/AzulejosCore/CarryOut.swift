@@ -83,8 +83,8 @@ extension Automatic {
       pass.request.settings.apply(command)
       arrange(pass)
       return .done
-    // The host stops the session itself.
-    case .stop: return .done
+    // The host does these itself.
+    case .reload, .stop: return .done
     default: break
     }
     guard let subject, let display = arrangement.shownDisplay(of: subject) else {
