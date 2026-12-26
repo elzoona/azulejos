@@ -763,7 +763,7 @@ final class Manager: ObservableObject {
         }
       }
       for item in evidence { menuFocus.record(item.evidence.focused, for: item.process) }
-      updateMenuFront(ownsKeyWindow: MenuPanel.ownsKeyWindow)
+      updateMenuFront(ownsKeyWindow: NSApp?.keyWindow != nil)
       displays = screens()
       hasPreview = true
       let windows = evidence.reduce(0) { $0 + $1.evidence.windows.count }
@@ -1200,7 +1200,7 @@ extension Manager {
         aside.isEmpty
           ? "No managed windows set aside" : "Set aside · " + aside.joined(separator: " · "))
     }
-    updateMenuFront(ownsKeyWindow: MenuPanel.ownsKeyWindow)
+    updateMenuFront(ownsKeyWindow: NSApp?.keyWindow != nil)
     menuFocus.retain(update.engine.members)
     for process in failing.keys { menuFocus.record(nil, for: process) }
     menuTitles.retain(Set(update.engine.members))
