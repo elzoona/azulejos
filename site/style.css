@@ -60,7 +60,7 @@ fieldset {
   border: none;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
 }
 
 legend, input {
@@ -113,10 +113,25 @@ fieldset:has([value="main"]:checked) .tiles {
 fieldset:has([value="main"]:checked) .tiles div { background-size: 100% 100%; }
 fieldset:has([value="main"]:checked) .tiles div:first-child { background-size: 33.333% 25%; }
 
+/* Like the app: one size, and the three steps together take a sixth of the display. */
+fieldset:has([value="stacked"]:checked) .tiles { display: block; position: relative; }
+
+fieldset:has([value="stacked"]:checked) .tiles div {
+  position: absolute;
+  width: 83.333%;
+  height: 83.333%;
+  background-size: 50% 50%;
+  box-shadow: 0 0 0 clamp(2px, 0.25vw, 4px) var(--paper);
+}
+
+fieldset:has([value="stacked"]:checked) .tiles div:nth-child(2) { top: 5.556%; left: 5.556%; }
+fieldset:has([value="stacked"]:checked) .tiles div:nth-child(3) { top: 11.111%; left: 11.111%; }
+fieldset:has([value="stacked"]:checked) .tiles div:nth-child(4) { top: 16.667%; left: 16.667%; }
+
 label {
   cursor: pointer;
   text-align: center;
-  font: 1rem/44px "Courier New", monospace;
+  font: min(1rem, 1.6vw)/44px "Courier New", monospace;
   border: 1px solid;
 }
 
@@ -146,7 +161,7 @@ label:has(:focus-visible) {
   .intro { grid-template-columns: 100%; gap: 2.5rem; padding: 2rem 0; }
   h1 { font-size: min(21vw, 116px); }
   .intro p { margin-right: 0; }
-  label { font-size: 0.875rem; }
+  label { font-size: min(0.875rem, 3.6vw); }
 }
 
 section:not(.intro) { padding: clamp(2.5rem, 6vw, 5rem) 0; }
