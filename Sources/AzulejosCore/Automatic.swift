@@ -1006,6 +1006,8 @@ extension Automatic {
     }
     for (window, frame) in backend.frames {
       tracker.moved(window, of: process, to: frame)
+      // Another window that opens where this one was before is no tab of it.
+      if beside[process]?.open[window] != nil { beside[process]?.open[window] = frame }
       for slot in tracker.slots where slot.process == process && slot.lastSeen.id == window {
         frames[slot.id] = frame
       }
