@@ -70,42 +70,85 @@ struct PanelView: View {
 
   var body: some View {
     let content = state.content
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: 0) {
       ViewThatFits(in: .vertical) {
         PanelScreens(content: content, model: model, close: close)
         ScrollView { PanelScreens(content: content, model: model, close: close) }
       }.frame(maxHeight: room.height)
-      Divider()
+      PanelDivider()
       if content.isInputSecure {
-        Label("Secure input is on. Shortcuts may not work.", systemImage: "lock").font(.callout)
+        Label("Secure input is on. Shortcuts may not work.", systemImage: "lock")
+          .modifier(PanelItem.Inset())
       }
-      HStack {
-        switch content.main {
-        // Always enabled. The manager is busy during a whole session.
-        case .stop: Button("Stop Tiling") { model.perform(.stop) }
-        case .review: Button("Review Recovery…") { settings(.general) }
-        case .waiting: Button("Waiting to Tile…") { settings(.general) }
-        case .start: Button("Start Tiling") { model.begin() }.disabled(!content.canStart)
-        }
-        if !content.groups.isEmpty {
-          Menu("Commands") {
-            WindowCommands(state: state) {
-              close()
-              model.perform($0)
-            }
-          }.fixedSize()
-        }
-        Spacer()
-        Button("Settings…") { settings() }
-        Button("Quit") { NSApp.terminate(nil) }.accessibilityLabel("Quit Azulejos")
-      }.controlSize(.small)
-    }.padding(12).frame(width: 360)
+      switch content.main {
+      // Always enabled. The manager is busy during a whole session.
+      case .stop: Button("Stop Tiling") { model.perform(.stop) }
+      case .review: Button("Review Recovery…") { settings(.general) }
+      case .waiting: Button("Waiting to Tile…") { settings(.general) }
+      case .start: Button("Start Tiling") { model.begin() }.disabled(!content.canStart)
+      }
+      if !content.groups.isEmpty {
+        Menu {
+          WindowCommands(state: state) {
+            close()
+            model.perform($0)
+          }
+        } label: {
+          HStack {
+            Text("Window Commands")
+            Spacer()
+            Image(systemName: "chevron.right").fontWeight(.semibold).imageScale(.small)
+              .accessibilityHidden(true)
+          }
+        }.menuStyle(.button).menuIndicator(.hidden)
+      }
+      PanelDivider()
+      Button("Settings…") { settings() }
+      Button("Quit Azulejos") { NSApp.terminate(nil) }
+    }.buttonStyle(PanelItem()).font(Font(NSFont.menuFont(ofSize: 0)))
+      .padding(6).frame(width: 360)
   }
 
   private func settings(_ tab: SettingsTab? = nil) {
     close()
     model.showSettings(tab)
   }
+}
+
+/// Looks like an item of a menu: as wide as the panel, and lit under the pointer.
+private struct PanelItem: ButtonStyle {
+  /// Where the text of an item starts and how tall it is.
+  struct Inset: ViewModifier {
+    func body(content: Content) -> some View {
+      content.lineLimit(1).padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+    }
+  }
+  @MainActor final class Pointer: ObservableObject { @Published var isOver = false }
+  private struct Item: View {
+    let configuration: Configuration
+    @Environment(\.isEnabled) private var isEnabled
+    /// `@State` is a macro that the Command Line Tools cannot expand.
+    @StateObject private var pointer = Pointer()
+
+    var body: some View {
+      let isLit = isEnabled && (pointer.isOver || configuration.isPressed)
+      configuration.label.modifier(Inset()).contentShape(Rectangle())
+        .foregroundStyle(
+          isLit
+            ? Color(nsColor: .selectedMenuItemTextColor)
+            : Color(nsColor: isEnabled ? .labelColor : .disabledControlTextColor)
+        ).background(
+          RoundedRectangle(cornerRadius: 5)
+            .fill(isLit ? Color(nsColor: .controlAccentColor) : .clear)
+        ).onHover { pointer.isOver = $0 }
+    }
+  }
+  func makeBody(configuration: Configuration) -> some View { Item(configuration: configuration) }
+}
+
+private struct PanelDivider: View {
+  var body: some View { Divider().padding(.horizontal, 10).padding(.vertical, 5) }
 }
 
 /// Every display with its layout and, if the user wants them, its windows.
@@ -115,23 +158,25 @@ private struct PanelScreens: View {
   let close: () -> Void
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: 0) {
       ForEach(content.screens) { screen in
-        if screen.id != content.screens.first?.id, content.shows != .hidden { Divider() }
-        VStack(alignment: .leading, spacing: 2) {
+        if screen.id != content.screens.first?.id, content.shows != .hidden { PanelDivider() }
+        VStack(alignment: .leading, spacing: 0) {
           HStack {
-            Text(screen.name).font(.headline).lineLimit(1)
+            Text(screen.name).fontWeight(.semibold).lineLimit(1)
             if screen.isFullscreen { Text("Fullscreen").foregroundStyle(.secondary) }
             Spacer()
             if let choice = content.layouts.screens.first(where: { $0.id == screen.id }) {
               LayoutPicker(screen: choice, usual: content.layouts.layout) { command in
                 // This may have changed since it was drawn.
                 if !model.fixesLayout { model.perform(command) }
-              }.labelsHidden().fixedSize().controlSize(.small).disabled(content.isLayoutFixed)
+              }.labelsHidden().fixedSize().disabled(content.isLayoutFixed)
             }
-          }.padding(.bottom, 2)
+          }.padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 3)
           if content.shows != .hidden {
-            if screen.rows.isEmpty { Text(content.empty).foregroundStyle(.secondary) }
+            if screen.rows.isEmpty {
+              Text(content.empty).foregroundStyle(.secondary).modifier(PanelItem.Inset())
+            }
             ForEach(screen.rows, id: \.key) { row in
               PanelRow(row: row, floats: content.canFloat) {
                 close()
@@ -148,37 +193,30 @@ private struct PanelScreens: View {
 }
 
 private struct PanelRow: View {
-  @MainActor final class Pointer: ObservableObject { @Published var isOver = false }
   let row: MenuWindow
   /// Whether it has the button.
   let floats: Bool
   let focus: () -> Void
   let float: (Bool) -> Void
-  /// `@State` is a macro that the Command Line Tools cannot expand.
-  @StateObject private var pointer = Pointer()
 
   var body: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: 6) {
       Button(action: focus) {
         HStack(spacing: 6) {
           Image(systemName: "checkmark").fontWeight(.semibold).imageScale(.small)
             .opacity(row.isFocused ? 1 : 0).frame(width: 12).accessibilityHidden(true)
           row.icon.accessibilityHidden(true)
           Text(verbatim: row.label).lineLimit(1)
-          Spacer(minLength: 0)
-        }.contentShape(Rectangle())
-      }.buttonStyle(.plain).accessibilityAddTraits(row.isFocused ? .isSelected : [])
+        }
+      }.accessibilityAddTraits(row.isFocused ? .isSelected : [])
       if floats {
         Toggle(isOn: Binding(get: { row.isFloating }, set: float)) {
           Image(systemName: "macwindow.on.rectangle")
-        }.toggleStyle(.button).controlSize(.small)
+        }.toggleStyle(.button).buttonStyle(.automatic).controlSize(.small)
           .help(row.isFloating ? "Floats. Click to tile it" : "Tiled. Click to float it")
           .accessibilityLabel(Text(verbatim: "Float \(row.label)"))
       }
-    }.padding(.horizontal, 4).padding(.vertical, 3)
-      .background(
-        RoundedRectangle(cornerRadius: 6).fill(.primary.opacity(pointer.isOver ? 0.08 : 0))
-      ).onHover { pointer.isOver = $0 }
+    }.padding(.trailing, floats ? 6 : 0)
   }
 }
 
