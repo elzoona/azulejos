@@ -301,8 +301,7 @@ public struct SettingsFile: Sendable {
   }
 
   public func save(_ settings: SavedSettings) throws {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    let encoder = JSONEncoder.forFiles
     let arranged = settings.arranged
     let mainApps = settings.badMainApps.merging(arranged.mainApps.mapValues(String.init)) { $1 }
     var before = arranged.before
@@ -325,5 +324,14 @@ public struct SettingsFile: Sendable {
         : Entry(settings.whenQuitting.rawValue))
     // An atomic write replaces a link, which would cut the file off from a dotfile manager.
     try encoder.encode(contents).write(to: file.resolvingSymlinksInPath(), options: .atomic)
+  }
+}
+
+extension JSONEncoder {
+  /// For every file that we write. People read them, so they have lines and a fixed order.
+  static var forFiles: JSONEncoder {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    return encoder
   }
 }

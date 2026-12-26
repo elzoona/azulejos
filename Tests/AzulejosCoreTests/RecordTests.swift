@@ -51,6 +51,30 @@ private struct Folder: ~Copyable {
   #expect(record == RecoveryRecord())
 }
 
+/// People read these files. One written on a single line by an earlier version is formatted by the
+/// next save.
+@Test func everyFileIsFormatted() throws {
+  let folder = try Folder()
+  try folder.write(
+    #"{"version":2,"processes":[{"process":{"pid":7,"launchedAt":300},"originals":[{"id":9,"frame":[[1,1],[300,200]]}]}]}"#
+  )
+  let journal = FileJournal(directory: folder.url)
+  #expect(try journal.load()[third.process].map(\.id) == [9])
+  try journal.save(RecoveryRecord([first, second]))
+  try PlacesFile(directory: folder.url).save(SavedPlaces())
+  try SettingsFile(directory: folder.url).save(SavedSettings())
+  let files = try folder.contents()
+  #expect(files == ["places.json", "restore.json", "settings.json"])
+  for name in files {
+    let data = try Data(contentsOf: folder.url.appendingPathComponent(name))
+    let formatted = try JSONSerialization.data(
+      withJSONObject: JSONSerialization.jsonObject(with: data),
+      options: [.prettyPrinted, .sortedKeys])
+    #expect(data == formatted, "\(name)")
+    #expect(data.contains(UInt8(ascii: "\n")), "\(name)")
+  }
+}
+
 @Test func severalProcessesSurviveARelaunch() throws {
   let folder = try Folder()
   let record = RecoveryRecord([first, second, third])
@@ -58,7 +82,7 @@ private struct Folder: ~Copyable {
   #expect(try FileJournal(directory: folder.url).load() == record)
   #expect(try folder.contents() == ["restore.json"])
   let text = try String(contentsOf: folder.file, encoding: .utf8)
-  #expect(text.contains(#""version":2"#))
+  #expect(text.contains(#""version" : 2"#))
   let attributes = try FileManager.default.attributesOfItem(atPath: folder.file.path)
   #expect(attributes[.posixPermissions] as? Int == 0o600)
 }
@@ -71,7 +95,7 @@ private struct Folder: ~Copyable {
   #expect(record == RecoveryRecord([first]))
   #expect(try String(contentsOf: folder.file, encoding: .utf8) == old)
   try journal.save(record)
-  #expect(try String(contentsOf: folder.file, encoding: .utf8).contains(#""version":2"#))
+  #expect(try String(contentsOf: folder.file, encoding: .utf8).contains(#""version" : 2"#))
   #expect(try journal.load() == record)
 }
 

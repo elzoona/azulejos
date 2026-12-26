@@ -69,7 +69,7 @@ public struct FileJournal: Journal, Sendable {
       guard try load() == saved else { throw MoveError.stale }
     }
     if !record.isEmpty {
-      try replace(with: JSONEncoder().encode(Contents(record)), verify: verify)
+      try replace(with: JSONEncoder.forFiles.encode(Contents(record)), verify: verify)
     } else if !saved.isEmpty {
       try before(.remove)
       try verify()

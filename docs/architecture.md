@@ -122,7 +122,7 @@ Frames are whole points and neighbors share exact seams. The sum of tiles and ga
 | A window is floated, or sent to another display | It is no longer the main one. It joins the stack when it returns by a command |
 | The outermost split is turned | The main tile keeps its share of that split |
 
-The stack is what shares a split with the main tile: the innermost one along the longer side of the display, or after a turn the innermost of all. `places.json` has the tile as `"main":{"slot":7,"share":0.75}` in `tiles`. A share outside 0 to 1 or a slot that is not in the tree makes the file invalid. See `MainLayoutTests.swift`, where `newWindowsNeverTouchMain` edits 100 random trees.
+The stack is what shares a split with the main tile: the innermost one along the longer side of the display, or after a turn the innermost of all. `places.json` has the tile as `"main": {"slot": 7, "share": 0.75}` in `tiles`. A share outside 0 to 1 or a slot that is not in the tree makes the file invalid. See `MainLayoutTests.swift`, where `newWindowsNeverTouchMain` edits 100 random trees.
 
 #### Main apps
 
@@ -302,9 +302,36 @@ If the tiles of a desktop changed between such a late close and the exit, the wi
 `Automatic.places` holds the places of all windows, also of those that are here. It changes only with a pass that counts, and waits while a window has just closed. The host saves it when it differs from the last one, on the serial worker. The [file](../Sources/AzulejosCore/SavedPlaces.swift) is `places.json` beside the settings:
 
 ```json
-{"version":1,
- "displays":[{"uuid":"…","area":[[0,25],[1440,815]],"layout":"dwindle","desktops":[{"uuid":"…","tiles":{},"floats":[7]}]}],
- "windows":[{"slot":7,"app":"com.example.app","frames":[[[80,90],[600,400]]],"float":{"offset":[80,65],"size":[600,400]}}]}
+{
+  "version": 1,
+  "displays": [
+    {
+      "uuid": "…",
+      "area": [[0, 25], [1440, 815]],
+      "layout": "dwindle",
+      "desktops": [
+        {
+          "uuid": "…",
+          "tiles": {},
+          "floats": [7]
+        }
+      ]
+    }
+  ],
+  "windows": [
+    {
+      "slot": 7,
+      "app": "com.example.app",
+      "frames": [
+        [[80, 90], [600, 400]]
+      ],
+      "float": {
+        "offset": [80, 65],
+        "size": [600, 400]
+      }
+    }
+  ]
+}
 ```
 
 `tiles` is the tree with its weights. `layout` is the one that the tree is made for, so it is never `fullscreen`. Files from before 2026-12-26 can have a `fullscreen` flag at `tiles`, which is ignored. `slot` is a number of our own, not a window ID. `floating`, if present, lists the apps with a [float rule](#float-rules) at that time. New slots are numbered after the saved ones. The file has no titles, document paths or process IDs. Display and Space IDs can change after a restart, so both are named by their UUIDs. Without UUIDs for desktops their order is used. A display that is not connected keeps its places.
@@ -531,12 +558,28 @@ Azulejos holds an exclusive session lock in `~/.config/azulejos/`. The private `
 The files were in Application Support until 2026-12-24, in `Azulejos Swift Preview` and before that in `Spacegaucho Swift Preview`, the earlier name. At launch, [EarlierFolder](../Sources/AzulejosCore/EarlierFolder.swift) goes through both, the newest first. It creates each folder if needed, takes the lock there and moves over the files that the current folder does not have, `restore.json` first. The locks are kept until the app quits, so an earlier copy never manages windows at the same time. If a second folder has originals too, its record stays there and the app stays blocked. See `EarlierFolderTests.swift`.
 
 ```json
-{"version":2,"processes":[{"process":{"pid":42,"launchedAt":100},"originals":[{"id":1,"frame":[[0,0],[600,400]]}]}]}
+{
+  "version": 2,
+  "processes": [
+    {
+      "process": {
+        "pid": 42,
+        "launchedAt": 100
+      },
+      "originals": [
+        {
+          "id": 1,
+          "frame": [[0, 0], [600, 400]]
+        }
+      ]
+    }
+  ]
+}
 ```
 
 A record without a version is the earlier format with one process at the top level. It is still read, and only the next ordinary save rewrites it. An earlier preview refuses the new format.
 
-Azulejos keeps `settings.json` beside the recovery record. `places.json` has the [remembered places](#remembered-places). Only the copy holding the session lock writes them, and an invalid file is never overwritten. The keys added for app choices are optional, so files of earlier previews still load. `included` and `excluded` hold decisions of the user. Changing `newApps` adds one only for a running app whose state would otherwise change, see `AppChoice.setDefault`. Without `floating`, the small utilities in `AppChoice.utilities` float. Once saved, the list is complete for the defaults in `knownFloats`, even if it is empty. So a default that the user turned off does not return. One that a later version adds is not in `knownFloats`. At launch it is added and the file is saved at once, unless the user decided about that app, so the file always says what is in force. Files without the key know `AppChoice.firstUtilities`. A reload takes the file as it is. See `aNewDefaultFloatReachesSavedSettingsOnce`. Entries that mean nothing stay in the file as text until the user changes them.
+Azulejos keeps `settings.json` beside the recovery record. `places.json` has the [remembered places](#remembered-places). All three are written with indentation and sorted keys. A file from before 2026-12-26 with everything on one line is still read, and the next save formats it. Only the copy holding the session lock writes them, and an invalid file is never overwritten. The keys added for app choices are optional, so files of earlier previews still load. `included` and `excluded` hold decisions of the user. Changing `newApps` adds one only for a running app whose state would otherwise change, see `AppChoice.setDefault`. Without `floating`, the small utilities in `AppChoice.utilities` float. Once saved, the list is complete for the defaults in `knownFloats`, even if it is empty. So a default that the user turned off does not return. One that a later version adds is not in `knownFloats`. At launch it is added and the file is saved at once, unless the user decided about that app, so the file always says what is in force. Files without the key know `AppChoice.firstUtilities`. A reload takes the file as it is. See `aNewDefaultFloatReachesSavedSettingsOnce`. Entries that mean nothing stay in the file as text until the user changes them.
 
 ### Reload of the settings
 

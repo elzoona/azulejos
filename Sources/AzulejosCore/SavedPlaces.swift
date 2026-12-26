@@ -179,10 +179,8 @@ public struct PlacesFile: Sendable {
   }
 
   public func save(_ places: SavedPlaces) throws {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .sortedKeys
     let target = file.resolvingSymlinksInPath()
-    try encoder.encode(Contents(places)).write(to: target, options: .atomic)
+    try JSONEncoder.forFiles.encode(Contents(places)).write(to: target, options: .atomic)
     // The folder may be one that others can read, unlike the one in Application Support.
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
   }

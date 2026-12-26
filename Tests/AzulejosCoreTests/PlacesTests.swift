@@ -760,7 +760,7 @@ private func withFolder(_ body: (URL, URL) throws -> Void) throws {
     #expect(try places.load() == world.engine.places)
     // The private window and process numbers of macOS are not in it.
     let text = try String(contentsOf: file, encoding: .utf8)
-    let words = Set(text.matches(of: /"([a-z]+)":/).map { String($0.1) })
+    let words = Set(text.matches(of: /"([a-z]+)" *:/).map { String($0.1) })
     #expect(
       words == [
         "app", "area", "automatic", "axis", "children", "desktops", "displays", "float", "floats",
