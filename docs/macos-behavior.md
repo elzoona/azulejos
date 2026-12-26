@@ -179,7 +179,7 @@ With `pipefail`, `ps | grep -q` can fail although it found a match. `grep` leave
 
 A menu bar app without a Dock icon (`LSUIElement`) opens its first SwiftUI scene at launch, also if that is `Settings`. With `defaultLaunchBehavior(.suppressed)` on every scene no window opens, and each still opens on request. `openSettings` works from any SwiftUI view that exists, also one of zero size inside the button of a status item. The window gets the keyboard only after `NSApp.activate`. Measured on 27.2 with a small app of its own. [MenuPanel](../Sources/Azulejos/MenuPanel.swift) and [App](../Sources/Azulejos/App.swift) rely on it.
 
-A `MenuBarExtra` with the window style has no way for the app to open it, and the button of its status item has no action. An `NSStatusItem` with a transient `NSPopover` opens and closes from code, grows with its SwiftUI content and gets the keyboard. Measured on 27.2 with the same app. That a click elsewhere closes the popover is documented by Apple and was not measured.
+A `MenuBarExtra` with the window style has no way for the app to open it, and the button of its status item has no action. An `NSStatusItem` with a transient `NSPopover` opens and closes from code, grows with its SwiftUI content and gets the keyboard. Measured on 27.2 with the same app. A SwiftUI `Menu` opens at a click only while its window is on screen, also beyond every display, as `aClickOnWindowCommandsOpensThem` showed. That a click elsewhere closes the popover is documented by Apple and was not measured.
 
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
