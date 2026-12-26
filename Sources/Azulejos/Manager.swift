@@ -374,9 +374,15 @@ final class Manager: ObservableObject {
     }
   }
 
-  /// Float or tile a window of the menu. It does not get the focus.
+  /// Float or tile the app of a window in the menu from now on, as in the settings. Only the window
+  /// changes if its app cannot have a rule or already has this one. It does not get the focus.
   func float(_ row: MenuWindow, _ floats: Bool) {
     guard automatic, row.generation == menuGeneration else { return }
+    if let app = apps.first(where: { $0.process == row.process }), canFloat(app),
+      self.floats(app) != floats
+    {
+      return float(app, floats)
+    }
     perform(.floatWindow(slot: row.id, process: row.process, window: row.window, floats: floats))
   }
 

@@ -1262,39 +1262,80 @@ func aRowFloatsItsWindowWithTheButtonOrSpace() async throws {
 
 @MainActor
 @Test(hostTestLimit)
-func theMenuFloatsAndTilesAWindowWithoutFocusingIt() async throws {
+func theFloatButtonIsAboutTheAppFromThenOn() async throws {
   let session = try Session()
-  let manager = session.manager
+  // Not kept in a variable, because it holds the lock until it is gone.
+  var manager: Manager { session.manager }
   try await session.start()
   func row(_ window: UInt32) throws -> MenuWindow {
     try #require(manager.menuWindows.first { $0.window == window })
   }
+  func floating() -> Set<UInt32> { Set(manager.menuWindows.filter(\.isFloating).map(\.window)) }
+  func listed() -> [String] { manager.exceptions(installed: { _ in nil }).map(\.bundle) }
   let raised = session.world.raised
   let old = try row(22)
-  #expect(!old.isFloating)
   manager.float(old, true)
   await session.advance(.seconds(1))
-  #expect(try row(22).isFloating && !row(21).isFloating && !row(11).isFloating)
+  #expect(floating() == [21, 22] && manager.floats(notesApp))
+  #expect(listed().map { $0.lowercased() } == ["test.notes"])
   // A row that is out of date says what the user wants, so it changes nothing.
   manager.float(old, true)
   await session.advance(.seconds(1))
-  #expect(try row(22).isFloating)
+  #expect(floating() == [21, 22])
   #expect(
     session.world.raised == raised && manager.menuWindows.first(where: \.isFocused)?.window == 11)
-  manager.float(try row(22), false)
-  await session.advance(.seconds(1))
-  #expect(try !row(22).isFloating)
 
-  // Its place now has another window.
-  let gone = try row(22)
-  session.world.close(22, in: notesApp.process)
+  // A new window of the app floats too, and so do all of them after the next launch.
+  session.world.open(
+    23, in: notesApp.process, at: CGRect(x: 300, y: 90, width: 400, height: 300))
   await session.advance(.seconds(3))
-  manager.float(gone, true)
-  await session.advance(.seconds(1))
-  #expect(manager.session.arrangement.floats.isEmpty)
+  #expect(floating() == [21, 22, 23])
   await session.stop()
-  manager.float(old, true)
-  #expect(manager.menuWindows.allSatisfy { !$0.isFloating })
+  session.relaunch()
+  #expect(manager.floats(notesApp))
+  try await session.start()
+  let floats = manager.menuWindows.filter(\.isFloating)
+  #expect(Set(floats.map(\.window)) == [21, 22, 23])
+
+  manager.float(try #require(floats.first), false)
+  await session.advance(.seconds(1))
+  #expect(manager.menuWindows.allSatisfy { !$0.isFloating } && !manager.floats(notesApp))
+  #expect(manager.exceptions(installed: { _ in nil }).isEmpty)
+  await session.stop()
+  manager.float(floats[0], true)
+  #expect(!manager.floats(notesApp), "Nothing is tiled")
+}
+
+/// The shortcut is about one window, and the button then puts that back in line with its app. An app
+/// without a bundle identifier can only have single floats.
+@MainActor
+@Test(hostTestLimit)
+func theFloatButtonIsAboutOneWindowThatDiffersFromItsApp() async throws {
+  let session = try Session()
+  let manager = session.manager
+  try await session.start()
+  func click(_ window: UInt32, _ floats: Bool) async throws {
+    manager.float(try #require(manager.menuWindows.first { $0.window == window }), floats)
+    await session.advance(.seconds(1))
+  }
+  func floating() -> Set<UInt32> { Set(manager.menuWindows.filter(\.isFloating).map(\.window)) }
+  manager.perform(.float)
+  await session.advance(.seconds(1))
+  #expect(floating() == [11] && !manager.floats(mailApp))
+  try await click(11, false)
+  #expect(floating().isEmpty && !manager.floats(mailApp))
+
+  try await click(12, true)
+  #expect(floating() == [11, 12])
+  manager.perform(.float)
+  await session.advance(.seconds(1))
+  #expect(floating() == [12] && manager.floats(mailApp))
+  try await click(11, true)
+  #expect(floating() == [11, 12] && manager.floats(mailApp))
+
+  try await click(31, true)
+  #expect(floating() == [11, 12, 31])
+  await session.stop()
 }
 
 @MainActor

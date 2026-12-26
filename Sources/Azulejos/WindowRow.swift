@@ -1,7 +1,7 @@
 import AppKit
 
 /// The view of a menu item for a window: what a normal item with a checkmark and an icon looks like,
-/// and a button at the end that floats the window. A normal item has no room for a button.
+/// and a button at the end that floats it. A normal item has no room for a button.
 final class WindowRow: NSView {
   private static let height: CGFloat = 24
   private let label: String
@@ -88,7 +88,7 @@ final class WindowRow: NSView {
         isOverButton ? text.withAlphaComponent(isLit ? 0.25 : 0.12).cgColor : nil
     }
     let action = isFloating ? "Tile" : "Float"
-    toolTip = isOverButton ? "\(action) this window" : nil
+    toolTip = isOverButton ? action : nil
     setAccessibilityLabel(isFloating ? label + ", floating" : label)
     setAccessibilityValue(isFocused ? "Focused" : nil)
     guard float != nil else { return }
