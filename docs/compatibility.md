@@ -1,6 +1,6 @@
 # Rust to Swift compatibility
 
-This is a draft for roadmap item P3. It maps every user-facing feature in the Rust [controls](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/controls.md), [configuration](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/configuration.md) and [limitations](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/limitations.md) to the Swift code or a [roadmap](roadmap.md) ID. Swift behavior was reviewed on 2026-12-24. The links go to Spaceman at the commit the Rust app was forked from. What the fork added, such as one workspace per display, is only in its local copy. The [decisions](#decisions) section records the choices for 1.0. The unassigned features still need an answer.
+This is a draft for roadmap item P3. Apart from the experimental Labs, it maps every user-facing feature in the Rust [controls](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/controls.md), [configuration](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/configuration.md) and [limitations](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/limitations.md) to the Swift code or a [roadmap](roadmap.md) ID. Swift behavior was reviewed on 2026-12-24. The links go to Spaceman at the commit the Rust app was forked from. What the fork added, such as one workspace per display, is only in its local copy. The [decisions](#decisions) section records the choices for 1.0. The unassigned features still need an answer.
 
 | Status | Meaning |
 | --- | --- |
@@ -157,21 +157,6 @@ Azulejos has no user CLI, socket or URL scheme. Its `--check-accessibility` argu
 | `snapshot`, `retile`, `watch`, `watch-window`, `run` and `replay` | Developer probes, some with `--apply` | Proposed drop | None | Swift replays fixtures in tests. `ghosttyReplayPreservesSlot`. `--apply` would bypass the app's consent. |
 | `spacegaucho://` links | Open a Settings pane, feature or Lab and change nothing | Deferred | U3 | |
 | Web links | `https://anoma.ly/spacegaucho/…` redirects to the app | Unassigned | None | Depends on who runs that domain and on the new website in Q5 |
-
-## Labs
-
-All eight are off by default in Rust.
-
-| Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
-| --- | --- | --- | --- | --- |
-| Scratchpad (`scratchpad`) | Hides a window and summons it on the focused display | Deferred | None | Needs parking |
-| Window Overlay (`window_overlay`) | Holding Option+Shift shows an action card on a window | Deferred | None | |
-| ⌘Tab Switcher (`command_tab`) | Replaces the Dock's ⌘Tab across workspaces, with a watchdog | Deferred | None | `ctl restore-command-tab` goes with it |
-| Interactive swipe picker (`swipe_scrub`) | The HUD marker follows the fingers | Deferred | None | Needs swipes and the HUD |
-| Focus follows mouse (`focus_follows_mouse`) | Focuses the tile under a resting pointer | Deferred | None | |
-| Focus border (`focus_border`) | Draws a ring around the focused window | Deferred | None | |
-| Dim inactive displays (`dim_inactive_displays`) | Darkens the other displays | Deferred | None | |
-| Activity pane (`activity`) | Shows the arrangement log, health and process vitals in Settings | Deferred | None | Swift's Activity Log is separate and always available |
 
 ## Platform limits
 
