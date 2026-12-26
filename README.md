@@ -1,6 +1,6 @@
 # <img src="site/tile.svg" width="38" height="38" alt=""> Azulejos
 
-Azulejos is a Swift 6 window manager for macOS 15 and later, now in beta. It lives in the menu bar and tiles the windows of all apps on every display as soon as it is open. You can set an app to float or be ignored. When you stop, it attempts to restore the original frames. Quitting does the same unless you [choose otherwise](#when-you-quit). Each display keeps a separate arrangement for each macOS Space. Azulejos never parks windows offscreen.
+Azulejos is a Swift 6 window manager for macOS 15 and later, now in beta, and yes, it is _vibecoded_ (I have zero experience with Swift). It lives in the menu bar and tiles the windows of all apps on every display as soon as it is open. You can set an app to float or be ignored. When you stop, it attempts to restore the original frames. Quitting does the same unless you [choose otherwise](#when-you-quit). Each display keeps a separate arrangement for each macOS Space. Azulejos never parks windows offscreen.
 
 It is written from scratch and inspired by some features of [Spaceman](https://github.com/anomalyco/spaceman). See the [history](#history).
 
