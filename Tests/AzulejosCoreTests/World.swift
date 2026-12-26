@@ -245,6 +245,7 @@ final class World: Journal, @unchecked Sendable {
       guard let outcome = report.outcomes[entry.id], outcome != .waiting else { continue }
       settings.apply(report.resolved[entry.id] ?? entry.command)
     }
+    for command in report.dropped { settings.apply(command) }
     givenUp += queue.settle(report, isDiscarded: false)
     judgeQueue(report)
     savedPlaces = engine.places
@@ -462,6 +463,12 @@ final class World: Journal, @unchecked Sendable {
     #expect(Set(arrangement.recency).isSubset(of: slots.map(\.id)), label)
     let stacked = Set(displays.map(\.id).filter { arrangement.view($0).hasOverlaps })
     for display in displays { checkStack(on: display, sourceLocation: sourceLocation) }
+    // What covers a display is always a layout that the settings show.
+    for display in arrangement.displays {
+      #expect(
+        arrangement.view(display.id).isFullscreen == (settings.layout(of: display) == .fullscreen),
+        label, sourceLocation: sourceLocation)
+    }
     for (index, tile) in plan.enumerated() {
       let area = displays.first { $0.id == tile.display }?.area
       #expect(area?.contains(tile.target.origin) == true, label, sourceLocation: sourceLocation)

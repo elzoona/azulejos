@@ -182,7 +182,7 @@ extension Command {
     case .smaller: "Make tile smaller"
     case .balance: "Balance the split"
     case .turn: "Turn the outermost split"
-    case .fullscreen: "Fullscreen Layout on or off"
+    case .fullscreen: "Fullscreen layout on or off"
     case .makeMain: "Make Main"
     case .float: "Float or return to the layout"
     case .layout(let layout): "\(layout.name) layout on this display"

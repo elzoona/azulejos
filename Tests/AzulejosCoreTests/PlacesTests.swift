@@ -536,7 +536,7 @@ private func showNextTab(_ delay: Int, _ space: UInt64?, closes: Bool) throws {
   #expect(world.engine.plan.map(\.target) == frames)
 }
 
-@Test func fullscreenLayoutAndAppsThatAreAwaySurviveANewSession() throws {
+@Test func theFullscreenLayoutAndAppsThatAreAwaySurviveANewSession() throws {
   let world = try start()
   let frames = world.engine.plan.map(\.target)
   try world.pass(commands: [.fullscreen])
@@ -556,6 +556,13 @@ private func showNextTab(_ delay: Int, _ space: UInt64?, closes: Bool) throws {
   world.check()
   #expect(world.engine.plan.map(\.window.id) == [11, 31, 32, 33])
   #expect(world.engine.plan.map(\.target) == frames)
+}
+
+/// Before Fullscreen was a layout it was a flag in this file, which no setting showed.
+@Test func theFullscreenFlagOfEarlierFilesIsIgnored() throws {
+  let tiles = #"{"fullscreen":true,"tree":{"axis":"columns","children":[{"slot":1,"weight":1}]}}"#
+  let tiling = try JSONDecoder().decode(Tiling.self, from: Data(tiles.utf8))
+  #expect(tiling.tree.slots == [1] && !tiling.isFullscreen)
 }
 
 @Test func aLayoutChosenWhileTilingWasOffIsUsed() throws {

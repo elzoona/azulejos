@@ -222,6 +222,11 @@ final class ObservationLoop {
   func receive(_ event: ObservationEvent) {
     guard !stopping, !ended else { return }
     let now = time.now
+    // These come fast, and the button is all they are about.
+    if event == .drag {
+      if cancelDrag == nil { _ = isHeld(at: now) }
+      return
+    }
     if event == .apps, rival() != nil {
       commands.discardWindowCommands()
       running?.lease.revoke()
@@ -415,6 +420,7 @@ final class ObservationLoop {
         settings.apply(done.resolved[entry.id] ?? entry.command)
         if case .refused(let reason) = outcome { refused.append((entry.command, reason)) }
       }
+      for command in done.dropped { settings.apply(command) }
     case .discard: engine.carry(result.engine, at: time.now)
     }
     running = nil

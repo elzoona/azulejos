@@ -518,7 +518,10 @@ private struct Simulation {
           "Float \(slot) is written without a reason: \(log.suffix(12))")
       }
     }
-    (dragged, moved) = ([], [])
+    // The drag of a window whose app was not read is found by a later pass.
+    let unread = world.all.filter { !world.reads.contains($0) }
+    dragged = dragged.filter { id in unread.contains { world.apps[$0]?.windows[id] != nil } }
+    moved = []
     lastDisplays = world.displays
     world.overview = false
     world.check("After \(log.suffix(10).joined(separator: ", "))")
@@ -666,6 +669,12 @@ func interruptedRandomSessionsWithMainKeepEveryInvariant(seed: UInt64) throws {
 /// The same with the Stacked layout too, and often.
 @Test(arguments: 0..<(isStress ? 3000 : 60) as Range<UInt64>)
 func interruptedRandomSessionsWithStacksKeepEveryInvariant(seed: UInt64) throws {
+  try runInterrupted(seed: seed, choices: .withStacked)
+}
+
+/// The same with the Fullscreen layout too, and often.
+@Test(arguments: 0..<(isStress ? 3000 : 60) as Range<UInt64>)
+func interruptedRandomSessionsWithFullscreenKeepEveryInvariant(seed: UInt64) throws {
   try runInterrupted(seed: seed, choices: .current)
 }
 
@@ -688,6 +697,12 @@ func longRandomSessionsWithMainKeepEveryInvariant(seed: UInt64) throws {
 /// All of these with the Stacked layout too, and often.
 @Test(arguments: 0..<300 as Range<UInt64>)
 func longRandomSessionsWithStacksKeepEveryInvariant(seed: UInt64) throws {
+  try runLong(seed: seed, choices: .withStacked)
+}
+
+/// All of these with the Fullscreen layout too, and often.
+@Test(arguments: 0..<300 as Range<UInt64>)
+func longRandomSessionsWithFullscreenKeepEveryInvariant(seed: UInt64) throws {
   try runLong(seed: seed, choices: .current)
 }
 

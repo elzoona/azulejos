@@ -110,6 +110,9 @@ public struct Automatic: Sendable {
     public var subjects: [UInt64: Int] = [:]
     /// What commands for the display with focus came to, with that display named.
     public var resolved: [UInt64: Command] = [:]
+    /// The layouts of displays where a window was dropped so that it changed. They hold after all
+    /// commands of the pass.
+    public var dropped: [Command] = []
 
     public init() {}
   }
@@ -367,6 +370,8 @@ struct Pass {
   /// seen down, and floats that are elsewhere.
   var gestures: [Gesture] = []
   var floats: [Int: CGRect] = [:]
+  /// Keys of displays whose layout was changed by a drop.
+  var dropped: Set<String> = []
 
   mutating func save(_ changed: RecoveryRecord) throws {
     guard changed != record else { return }
@@ -480,6 +485,9 @@ extension Automatic {
       if report.read != known { try write(&pass, &report) }
     }
     answers.keep(tracker.slots.map(\.id))
+    report.dropped = pass.dropped.sorted().map {
+      .displayLayout($0, pass.request.settings.layouts[$0])
+    }
     report.opened = tracker.slots.compactMap { slot in
       guard let opening = openings[slot.id],
         arrangement.homes[slot.id] != nil || arrangement.floats[slot.id] != nil,
@@ -531,7 +539,15 @@ extension Automatic {
     }
     (pass.gestures, pass.floats) = ([], [:])
     arrange(pass)
-    if let gesture { apply(gesture) }
+    guard let gesture else { return }
+    apply(gesture)
+    // Taking a tile to the top and away from there chooses a layout.
+    for display in arrangement.displays {
+      let isCovered = pass.request.settings.layout(of: display) == .fullscreen
+      guard arrangement.covered.contains(display.id) != isCovered else { continue }
+      pass.request.settings.apply(pass.request.settings.resolve(.fullscreen, on: display))
+      pass.dropped.insert(display.key)
+    }
   }
 
   /// A dragged edge moves the split there. A tile dropped on another one, or on another display,

@@ -104,8 +104,11 @@ public struct Arrangement: Sendable {
   private(set) var aside: Set<Int> = []
   /// Slots that are set aside and lost their place in the tree. See `rearrange`.
   public internal(set) var unplaced: Set<Int> = []
-  /// How the tiles of each display are arranged. One that is away keeps what it had.
+  /// How the tiles of each display are arranged. One that is away keeps what it had. In the Fullscreen
+  /// layout it is the one before, see `LayoutSettings.beneath`.
   var layouts: [UInt32: TileLayout] = [:]
+  /// Connected displays with the Fullscreen layout.
+  private(set) var covered: Set<UInt32> = []
   /// The windows of each stack and its room, as its sizes were asked for. See `forgetSizes`.
   private var stacks: [Home: Stack] = [:]
   private struct Stack: Equatable {
@@ -158,9 +161,10 @@ public struct Arrangement: Sendable {
       if let room { rooms[display.id] = room }
       return room != nil
     }
+    covered = Set(self.displays.filter { settings.layout(of: $0) == .fullscreen }.map(\.id))
     var changedLayouts: [UInt32] = []
     for display in self.displays {
-      let layout = settings.layout(of: display)
+      let layout = settings.beneath(display)
       if let old = layouts.updateValue(layout, forKey: display.id), old != layout {
         changedLayouts.append(display.id)
       }
@@ -268,7 +272,13 @@ public struct Arrangement: Sendable {
     edited = [:]
   }
 
+  /// The one that its tree is made for, so never Fullscreen.
   func layout(on display: UInt32) -> TileLayout { layouts[display] ?? .dwindle }
+
+  /// The user took a tile to an edge. The session then changes the setting too.
+  mutating func cover(_ display: UInt32, _ isCovered: Bool) {
+    if isCovered { covered.insert(display) } else { covered.remove(display) }
+  }
 
   /// Arrange every desktop of a display again in its current order.
   private mutating func rebuild(_ display: UInt32) {
@@ -276,7 +286,6 @@ public struct Arrangement: Sendable {
       var all = all
       for (id, old) in all where id.display == display {
         guard let room = rooms[id.display] else { continue }
-        // This leaves Fullscreen Layout, where the choice could not be seen.
         var tiling = Tiling()
         // The Main layout is chosen for the window with focus.
         let shown = old.tree.slots.filter { !aside.contains($0) }
@@ -415,6 +424,12 @@ public struct Arrangement: Sendable {
 
   /// The tiles on a connected display.
   public func view(_ display: UInt32) -> Tiling {
+    var view = tiles(on: display)
+    view.isFullscreen = covered.contains(display)
+    return view
+  }
+
+  private func tiles(on display: UInt32) -> Tiling {
     let home = self.home(on: display)
     let own = tilings[home] ?? Tiling()
     let slots = shown(on: home)

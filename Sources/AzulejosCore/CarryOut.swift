@@ -43,7 +43,7 @@ extension Automatic {
     }
     switch entry.command {
     // They are about the display, which stays the same while its window is minimized.
-    case .layout, .nextLayout: return arrangement.shownDisplay(of: slot) == nil
+    case .layout, .nextLayout, .fullscreen: return arrangement.shownDisplay(of: slot) == nil
     default: return !stops.contains { $0.slot == slot }
     }
   }
@@ -69,7 +69,7 @@ extension Automatic {
     case .focusNext: return try cycle(from: subject, by: 1, &pass, &report)
     case .focusPrevious: return try cycle(from: subject, by: -1, &pass, &report)
     case .focus(let direction): return try focus(direction, from: subject, &pass, &report)
-    case .layout, .nextLayout:
+    case .layout, .nextLayout, .fullscreen:
       // Without a focused window it is about the display that had one last.
       let slot = subject ?? arrangement.recency.first(where: isPresent)
       let id = slot.flatMap(arrangement.shownDisplay)
@@ -92,14 +92,14 @@ extension Automatic {
       let front = pass.request.frontmost
       return front.map { report.failures[$0] != nil } == true ? .waiting : .refused(.noWindow)
     }
-    let refusal =
+    let refusal: CommandQueue.Refusal? =
       switch command {
-      case .turn where arrangement.view(display).isStacked: CommandQueue.Refusal.stacked
+      case .turn where arrangement.view(display).isFullscreen: .fullscreen
+      case .turn where arrangement.view(display).isStacked: .stacked
       case .move(let direction): move(subject, on: display, toward: direction, &pass)
       case .sendNext: send(subject, from: display, by: 1, &pass)
       case .sendPrevious: send(subject, from: display, by: -1, &pass)
       case .turn: done(edit { $0.turn(display) })
-      case .fullscreen: done(edit { $0.toggleFullscreen(display) })
       case .makeMain: makeMain(subject, on: display)
       case .float: float(subject)
       default: size(subject, on: display, command)
@@ -237,7 +237,7 @@ extension Automatic {
     switch edit({ $0.move(slot, toward: direction) }) {
     case .swapped, .docked: return nil
     case .edge, .unavailable:
-      // Fullscreen Layout has no neighbors to pass, but other displays are still that way.
+      // The Fullscreen layout has no neighbors to pass, but other displays are still that way.
       guard let landing = navigation.landing(from: slot, toward: direction) else {
         return arrangement.view(display).isFullscreen ? .fullscreen : .nothingThere
       }
@@ -295,8 +295,8 @@ extension Automatic {
     _ slot: Int, on display: UInt32, _ command: Command
   ) -> CommandQueue.Refusal? {
     guard arrangement.floats[slot] == nil else { return .floating }
-    guard !arrangement.view(display).isStacked else { return .stacked }
     guard !arrangement.view(display).isFullscreen else { return .fullscreen }
+    guard !arrangement.view(display).isStacked else { return .stacked }
     return done(
       edit { arrangement in
         arrangement.resize(display) { tiling, room in

@@ -8,6 +8,11 @@ public enum Opening: Equatable, Sendable {
   /// The others stay where their app opened them.
   case background, dragged, severalAtLaunch, unknownFocus
 
+  /// How long after the button was last seen down a new window under the pointer still counts as
+  /// dropped there. Longer than `Gesture.memory`, because the app first has to open the window, and
+  /// then to answer a read, which can fail while it is busy.
+  static let memory = Duration.seconds(3)
+
   var display: UInt32? {
     if case .followsFocus(let display) = self { display } else { nil }
   }
@@ -35,7 +40,7 @@ extension Automatic {
       // It restores what it had, and knows better where.
       if unseen == nil, new.count > 1 { return .severalAtLaunch }
       // A tab that was dragged out is under the pointer. A menu or the Dock is not in the window.
-      if let heldAt = request.heldAt, now - heldAt <= Gesture.memory,
+      if let heldAt = request.heldAt, now - heldAt <= Opening.memory,
         let pointer = request.pointer, window.frame.contains(pointer)
       {
         return .dragged

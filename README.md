@@ -32,8 +32,9 @@ Everything is saved in `~/.config/azulejos/settings.json`, created on first laun
 | Key | Value |
 | --- | --- |
 | `version` | 1 |
-| `layout` | The default layout: `dwindle`, `columns`, `rows`, [`main`](#main) or [`stacked`](#stacked). Displays without one of their own use it, also those you connect later |
+| `layout` | The default layout: `dwindle`, `columns`, `rows`, [`main`](#main), [`stacked`](#stacked) or [`fullscreen`](#fullscreen). Displays without one of their own use it, also those you connect later |
 | `layouts` | The layout of each display you chose one for, by the UUID that macOS gives the display. Choose them in the window, the menu bar or Settings. It is kept while a display is disconnected |
+| `beforeFullscreen` | What the displays with the [`fullscreen`](#fullscreen) layout had before, by the same UUIDs, and the default layout before it under `default`. ⌃⌥↩ goes back to it |
 | `gap` | 0 to 48 points between tiles and around the edges, default 8 |
 | `newApps` | Whether apps you did not decide about are tiled. True by default. If false, they are [ignored](#apps) |
 | `included`, `excluded` | Bundle identifiers of the apps you decided to manage or to ignore |
@@ -43,7 +44,7 @@ Everything is saved in `~/.config/azulejos/settings.json`, created on first laun
 | `whenQuitting` | What happens to your windows [when you quit](#when-you-quit): `restore` or `leave`. If the key is missing or wrong, it is `restore` |
 | `mainApps` | The [main apps](#main-apps) by bundle identifier with their percent, such as `"org.mozilla.firefox": 75` |
 
-Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. The same goes for an entry of `mainApps` that is no whole number from 50 to 90. So does a wrong `menuWindows` or `whenQuitting`. The log names each mistake. Versions before the Main layout do not know `main`, and those before the Stacked layout do not know `stacked`. They treat a file that has a layout they do not know as invalid. Before you go back to one, choose another layout for every display and as the default. The Rust app's configuration is never read.
+Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. The same goes for an entry of `mainApps` that is no whole number from 50 to 90. So does a wrong `menuWindows` or `whenQuitting`. The log names each mistake. Versions before the Main layout do not know `main`, and those before the Stacked layout do not know `stacked`. Those before 2026-12-26 do not know `fullscreen`. They treat a file that has a layout they do not know as invalid. Before you go back to one, choose another layout for every display and as the default. The Rust app's configuration is never read.
 
 ### Edit the file
 
@@ -89,9 +90,18 @@ The **Stacked** layout puts the windows of a display on top of each other. The o
 - macOS decides which of the windows behind is further in front. A window always shows its top right and bottom left corner, and usually a whole strip at the top and the left, or at the bottom and the right.
 - The buttons to close, minimize and zoom work in windows behind too. Click beside them.
 - New windows go to the last place. ⌃⌥← and ⌃⌥↑ move a window one place back, ⌃⌥→ and ⌃⌥↓ one further. At the ends they lead to the next display. HJKL move the focus the same way.
-- Sizes, Balance, Turn and Make Main do nothing here, and the log says why. A window that you drag or resize goes back to its place, unless you take it to another display or to the middle of the top edge for Fullscreen Layout.
+- Sizes, Balance, Turn and Make Main do nothing here, and the log says why. A window that you drag or resize goes back to its place, unless you take it to another display or to the middle of the top edge for the [Fullscreen](#fullscreen) layout.
 - The gap applies to the edges of the display.
 - If a window needs more than five sixths of the display, all windows get that size and the steps get smaller. A window that stays smaller than the others can be hidden completely while one before it is in front.
+
+### Fullscreen
+
+With the **Fullscreen** layout every window of a display covers all of it, up to the gap. The one with focus is in front. Choose it like any other layout, press ⌃⌥↩, or drag a window to the middle of the top edge. It is not the fullscreen mode of macOS, which gives a window a Space of its own.
+
+- It holds for all Spaces of the display, and for windows that open there or that you take there. It stays until you choose another layout, also when all windows close or after a restart.
+- ⌃⌥↩ again goes back to the layout before, with the same tiles and sizes. So does taking a window to another edge or a corner, which then gets that part. Behind Fullscreen new windows get tiles too. If you go on to a different layout, that arranges the windows anew.
+- Focus and Focus next go through the windows. Sizes, Balance, Turn and Make Main do nothing here, and the log says why.
+- The menu, **Settings → Layout** and `settings.json` all show it. Until 2026-12-26 it was a switch beside the layout, which the settings did not show. The update turns it off everywhere.
 
 ### Apps
 
@@ -212,11 +222,11 @@ Shortcuts work only during automatic tiling. Change, clear or reset each one in 
 | ⌃⌥⌘← / ⌃⌥⌘→ | Send the window to the previous or next display. Focus goes with it, the pointer stays |
 | ⌃⌥= / ⌃⌥- | Make the tile 50 points larger or smaller |
 | ⌃⌥⌫ | Balance the split |
-| ⌃⌥↩ | Fullscreen Layout on and off. Every tile of the display covers it |
+| ⌃⌥↩ | Give the display with focus the [Fullscreen](#fullscreen) layout, or the one it had before that |
 | ⌃⌥⌘↩ | Make the window the [main](#main) one of its display |
 | ⌃⌥⌘T | Turn the outermost split of the display |
 | ⌃⌥⌘F | Float the window, which takes it out of the layout, or put it back |
-| ⌃⌥⌘Space | Switch the display with focus between dwindle, columns, rows, main and stacked. This arranges its windows again, on all its Spaces |
+| ⌃⌥⌘Space | Switch the display with focus between dwindle, columns, rows, main, stacked and fullscreen. This arranges its windows again, on all its Spaces |
 | ⌃⌥⌘= / ⌃⌥⌘- | Widen or narrow the gap by 2 points, from 0 to 48 |
 | ⌃⌥⌘R | [Reload the settings file](#edit-the-file) |
 | ⌃⌥⌘⎋ | Stop and restore original frames |
@@ -240,7 +250,7 @@ Drag a float to an edge of any display to snap it there. It uses the same edge a
 
 ### Pointer
 
-Drag the edge of a tile to resize the split. Drop a tile in the middle of another one to swap them, or near one of its sides to put it there. Drop it on another display to move it there. The center of the dragged window decides there, not the pointer. In the [Stacked](#stacked) layout tiles have no sides, sizes or parts of the display, so there only other displays and Fullscreen Layout count. Any other move snaps back when you release the button. An outline shows where the window will go when you release the button. On macOS 15 and later, turn off tiling by dragging to a screen edge in System Settings under **Desktop & Dock**, or macOS also moves the window. It has one switch for all windows, so it cannot be on for floats only. Turn off dragging windows to the top of the screen to enter Mission Control there too.
+Drag the edge of a tile to resize the split. Drop a tile in the middle of another one to swap them, or near one of its sides to put it there. Drop it on another display to move it there. The center of the dragged window decides there, not the pointer. In the [Stacked](#stacked) layout tiles have no sides, sizes or parts of the display, so there only other displays and the middle of the top count. Any other move snaps back when you release the button. An outline shows where the window will go when you release the button. On macOS 15 and later, turn off tiling by dragging to a screen edge in System Settings under **Desktop & Dock**, or macOS also moves the window. It has one switch for all windows, so it cannot be on for floats only. Turn off dragging windows to the top of the screen to enter Mission Control there too.
 
 At a display edge, the last pointer position sampled with the button down decides where a tile or float goes. The top includes the menu bar.
 
@@ -249,7 +259,7 @@ At a display edge, the last pointer position sampled with the button down decide
 | The left or right edge | That half |
 | The bottom edge | The lower half |
 | The top edge or the menu bar | The upper half |
-| The middle third of the top | The whole display, in Fullscreen Layout. Take it to another edge or press ⌃⌥↩ to leave that |
+| The middle third of the top | The whole display, with the [Fullscreen](#fullscreen) layout. Take it to another edge or press ⌃⌥↩ to go back to the layout before |
 | A corner | That quarter |
 
 The other tiles share the rest. If there are not enough of them, the rest stays empty and the next window goes there. You can also drop a tile on an empty place or move it there with ⌃⌥ and an arrow. When all tiles beside an empty place close, it closes too. To let a lone tile fill the display again, take it to the middle of the top. Choosing another layout also removes empty places.
@@ -287,7 +297,7 @@ Those changes raised the question of whether to keep the fork or start over. Run
 What came from Spaceman is mostly knowledge. It had already found out how macOS and apps misbehave, and its regression cases were translated into Swift tests. Some features carried over as ideas:
 
 - Tiles that stay in place when a native tab changes
-- Dwindle and columns layouts, floats and Fullscreen Layout
+- Dwindle and columns layouts, floats and the Fullscreen layout
 - Original frames that are saved before anything moves, so that windows come back even after a crash
 
 The rest follows a few choices made along the way:

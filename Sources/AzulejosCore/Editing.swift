@@ -17,7 +17,10 @@ extension Arrangement {
     let home = self.home(on: display)
     var tiling = isTemporary(display) ? view(display) : tilings[home] ?? Tiling()
     let main = tiling.main?.slot
+    tiling.isFullscreen = covered.contains(display)
     guard !tiling.tree.isEmpty, change(&tiling) else { return false }
+    // The display has that, not one of its trees.
+    tiling.isFullscreen = false
     noteChoice(in: &tiling, before: main)
     if isTemporary(display) { edited[home] = tiling } else { tilings[home] = tiling }
     shareMain()
@@ -74,19 +77,11 @@ extension Arrangement {
   }
 
   mutating func turn(_ display: UInt32) -> Bool {
-    guard !view(display).isStacked else { return false }
+    guard !view(display).hasOverlaps else { return false }
     let visible = Set(view(display).tree.slots)
     guard visible.count > 1 || !view(display).tree.vacancies.isEmpty else { return false }
     return reshape(display) { tiling in
       tiling.toggleAxis(among: visible)
-      return true
-    }
-  }
-
-  mutating func toggleFullscreen(_ display: UInt32) -> Bool {
-    guard !view(display).tree.isEmpty else { return false }
-    return reshape(display) { tiling in
-      tiling.isFullscreen.toggle()
       return true
     }
   }
@@ -148,18 +143,23 @@ extension Arrangement {
   }
 
   /// The user took a tile to the edge of a display and gets that part of it, also if nothing else is
-  /// there. A stack has no parts, so there it only goes back to its place. Returns false if the
-  /// pointer was at no edge.
+  /// there. All of it is the Fullscreen layout, and any other part leaves that. A stack has no parts,
+  /// so there it only goes back to its place. Returns false if the pointer was at no edge.
   mutating func snap(_ slot: Int, at pointer: CGPoint) -> Bool {
     guard homes[slot] != nil, let source = shownDisplay(of: slot),
       let display = displays.first(where: { $0.bounds.contains(pointer) }), display.showsDesktop,
       let part = Gesture.snap(at: pointer, of: display)
     else { return false }
     if display.id != source { place(slot, on: display.id, beside: nil) }
-    if part == .whole, view(display.id).tree.slots.count == 1 {
-      // Alone it only has to lose the empty places. Fullscreen Layout would cover later windows.
-      _ = reshape(display.id) { $0.fill() }
-    } else {
+    if part == .whole {
+      if view(display.id).tree.slots.count == 1, !covered.contains(display.id) {
+        // Alone it only has to lose the empty places. The Fullscreen layout would cover later windows.
+        _ = reshape(display.id) { $0.fill() }
+      } else {
+        cover(display.id, true)
+      }
+    } else if !view(display.id).isStacked {
+      cover(display.id, false)
       _ = rearrange(slot, on: display.id) { $0.snap(slot, to: part) }
     }
     return true

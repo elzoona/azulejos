@@ -1392,6 +1392,7 @@ extension TileLayout {
     case .rows: "Rows"
     case .main: "Main"
     case .stacked: "Stacked"
+    case .fullscreen: "Fullscreen"
     }
   }
 }

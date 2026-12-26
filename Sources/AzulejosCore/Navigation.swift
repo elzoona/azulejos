@@ -46,7 +46,7 @@ public struct Navigation: Equatable, Sendable {
   public var tiles: [Tile]
   /// Slots by last focus, the most recent first.
   public var recency: [Int]
-  /// Displays in Fullscreen Layout, where all tiles share one frame, or with the Stacked layout, where
+  /// Displays with the Fullscreen layout, where all tiles share one frame, or with Stacked, where
   /// they nearly do.
   public var stacked: Set<UInt32>
 

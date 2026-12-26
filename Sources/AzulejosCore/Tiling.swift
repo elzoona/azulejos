@@ -1,12 +1,13 @@
 import CoreGraphics
 
-/// The tree of one display area with what is set beside it: Fullscreen Layout, the Stacked layout and the sizes windows
-/// refused. The tree stays as the user requested it, so turning these off returns to it.
+/// The tree of one display area with what is set beside it: whether the Fullscreen or the Stacked
+/// layout shows it, and the sizes windows refused. The tree stays as the user requested it, so leaving
+/// Fullscreen returns to it.
 public struct Tiling: Equatable, Sendable {
   public private(set) var tree: LayoutTree
   /// The large tile, only in the Main layout.
   public private(set) var main: MainTile?
-  /// Every tile covers the whole area.
+  /// Every tile covers the whole area. `Arrangement.view` sets it from the layout of the display.
   public var isFullscreen = false
   /// The tiles lie on each other, see `Cascade`. The tree then only has their order.
   var isStacked = false
@@ -28,7 +29,7 @@ public struct Tiling: Equatable, Sendable {
     self.main = main
   }
 
-  /// The tree on screen when Fullscreen Layout is off. It differs from the requested one while
+  /// The tree on screen in any layout but Fullscreen. It differs from the requested one while
   /// minimum sizes do not fit that.
   public func shown(in room: Room) -> LayoutTree {
     // `Cascade` makes room for them.
@@ -65,7 +66,7 @@ public struct Tiling: Equatable, Sendable {
     hasOverlaps ? frames(in: room) : shown(in: room).places(in: room)
   }
 
-  /// See `LayoutTree.sync`. New tiles keep Fullscreen Layout on. It ends when no tile is left.
+  /// See `LayoutTree.sync`.
   ///
   /// `seen` is the tree the user looks at, if it is not this one, because tiles are set aside or
   /// belong to another display. `lead` becomes the main tile if there is none yet.
@@ -85,7 +86,6 @@ public struct Tiling: Equatable, Sendable {
     if layout != .main { main = nil }
     let kept = Set(slots)
     minimums = minimums.filter { kept.contains($0.key) }
-    if tree.isEmpty { isFullscreen = false }
     return true
   }
 
@@ -127,7 +127,7 @@ public struct Tiling: Equatable, Sendable {
     case docked
     /// Nothing lies that way here. `Navigation.landing` says where it goes on another display.
     case edge
-    /// Fullscreen Layout is on, or the slot is not here.
+    /// The layout is Fullscreen, or the slot is not here.
     case unavailable
   }
 
@@ -185,16 +185,13 @@ public struct Tiling: Equatable, Sendable {
     !hasOverlaps && tree.dock(slot, toward: direction)
   }
 
-  /// See `LayoutTree.snap`. All of the display is Fullscreen Layout.
+  /// See `LayoutTree.snap`. All of the display is a layout, see `Arrangement.snap`.
   @discardableResult
   public mutating func snap(_ slot: Int, to part: Snap) -> Bool {
-    guard tree.slots.contains(slot), part == .whole || !isStacked else { return false }
-    isFullscreen = part == .whole
-    return isFullscreen || tree.snap(slot, to: part)
+    !hasOverlaps && tree.snap(slot, to: part)
   }
 
   mutating func fill() -> Bool {
-    isFullscreen = false
     tree.removeVacancies()
     return true
   }
@@ -209,7 +206,7 @@ public struct Tiling: Equatable, Sendable {
     return true
   }
 
-  /// The same for a listed app. Fullscreen Layout does not matter, because nobody asked.
+  /// The same for a listed app. The Fullscreen layout does not matter, because nobody asked.
   mutating func lead(_ slot: Int) {
     guard let old = main?.slot else { return }
     tree.trade(slot, old)
@@ -239,11 +236,10 @@ public struct Tiling: Equatable, Sendable {
     return true
   }
 
-  /// Flip the outermost split. This leaves Fullscreen Layout, where it could not be seen.
+  /// Flip the outermost split.
   ///
   /// `visible` are the tiles on screen, if some are set aside. Then it is their outermost split.
   public mutating func toggleAxis(among visible: Set<Int>? = nil) {
-    isFullscreen = false
     tree.toggleAxis(among: visible)
   }
 
@@ -299,11 +295,11 @@ public struct Tiling: Equatable, Sendable {
   }
 }
 
-/// Minimum sizes belong to running windows and are learned again.
+/// Minimum sizes belong to running windows and are learned again. Files of earlier versions can also
+/// have `fullscreen`, from before that was a layout. It is ignored.
 extension Tiling: Codable {
   private enum CodingKeys: String, CodingKey {
     case tree, main
-    case isFullscreen = "fullscreen"
   }
 
   public init(from decoder: any Decoder) throws {
@@ -314,13 +310,11 @@ extension Tiling: Codable {
       throw DecodingError.dataCorruptedError(
         forKey: .main, in: values, debugDescription: "The main tile is not in the tree")
     }
-    isFullscreen = try values.decodeIfPresent(Bool.self, forKey: .isFullscreen) ?? false
   }
 
   public func encode(to encoder: any Encoder) throws {
     var values = encoder.container(keyedBy: CodingKeys.self)
     try values.encode(tree, forKey: .tree)
     try values.encodeIfPresent(main, forKey: .main)
-    if isFullscreen { try values.encode(true, forKey: .isFullscreen) }
   }
 }

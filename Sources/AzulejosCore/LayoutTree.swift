@@ -10,6 +10,9 @@ public enum TileLayout: CaseIterable, Sendable {
   case main
   /// Every window in front of or behind the others, each with a strip that shows. See `Cascade`.
   case stacked
+  /// Every window covers the display. It has no tree: `Arrangement` keeps the one of the layout
+  /// before, so that returning to that finds the same tiles.
+  case fullscreen
 }
 
 public struct TileFrame: Equatable, Sendable {
@@ -66,6 +69,7 @@ public struct LayoutTree: Equatable, Sendable {
     _ slots: [Int], beside focused: Int?, layout: TileLayout, in room: Room,
     shown: LayoutTree? = nil
   ) -> Bool {
+    let layout = layout == .fullscreen ? .dwindle : layout
     if layout == .main {
       // `Tiling` keeps the main tile. On its own a tree takes the first one.
       var main: MainTile?

@@ -121,6 +121,7 @@ extension TileLayout {
     case .rows: "rows"
     case .main: "main"
     case .stacked: "stacked"
+    case .fullscreen: "fullscreen"
     }
   }
 
@@ -138,6 +139,8 @@ public struct SettingsFile: Sendable {
     var layout: String
     /// By the UUID of the display.
     var layouts: [String: String]?
+    /// What displays had before Fullscreen, and the default under `default`.
+    var beforeFullscreen: [String: Entry]?
     var gap: CGFloat
     var newApps: Bool?
     var included: [String]?
@@ -191,6 +194,8 @@ public struct SettingsFile: Sendable {
   private let file: URL
   public init(directory: URL) { file = directory.appendingPathComponent("settings.json") }
 
+  private static let usual = "default"
+
   private static func layout(_ name: String) throws -> TileLayout {
     guard let layout = TileLayout(word: name) else {
       throw SettingsError.wrong("no layout is called “\(name)”")
@@ -222,14 +227,20 @@ public struct SettingsFile: Sendable {
     }
     let menuWindows = contents.menuWindows.flatMap { MenuWindows(rawValue: $0.text) }
     let whenQuitting = contents.whenQuitting.flatMap { QuitChoice(rawValue: $0.text) }
+    var arranged = LayoutSettings(
+      layout: try Self.layout(contents.layout),
+      layouts: try (contents.layouts ?? [:]).mapValues(Self.layout), gap: contents.gap,
+      mainApps: percents)
+    // Only ⌃⌥↩ needs these, so a mistake there costs no more than that.
+    arranged.before = (contents.beforeFullscreen ?? [:]).compactMapValues {
+      TileLayout(word: $0.text)
+    }.filter { $0.value != .fullscreen }
+    arranged.usualBefore = arranged.before.removeValue(forKey: Self.usual)
     var badWords: [String: String] = [:]
     if menuWindows == nil { badWords["menuWindows"] = contents.menuWindows?.text }
     if whenQuitting == nil { badWords["whenQuitting"] = contents.whenQuitting?.text }
     return SavedSettings(
-      LayoutSettings(
-        layout: try Self.layout(contents.layout),
-        layouts: try (contents.layouts ?? [:]).mapValues(Self.layout), gap: contents.gap,
-        mainApps: percents),
+      arranged,
       choice: AppChoice(
         newApps: contents.newApps ?? true, included: contents.included ?? [],
         excluded: contents.excluded ?? [],
@@ -268,9 +279,12 @@ public struct SettingsFile: Sendable {
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     let arranged = settings.arranged
     let mainApps = settings.badMainApps.merging(arranged.mainApps.mapValues(String.init)) { $1 }
+    var before = arranged.before
+    before[Self.usual] = arranged.usualBefore
     let contents = Contents(
       layout: arranged.layout.word,
       layouts: arranged.layouts.isEmpty ? nil : arranged.layouts.mapValues(\.word),
+      beforeFullscreen: before.isEmpty ? nil : before.mapValues { Entry($0.word) },
       gap: arranged.gap, newApps: settings.choice.newApps,
       included: settings.choice.included, excluded: settings.choice.excluded,
       floating: settings.choice.floating.sorted(),

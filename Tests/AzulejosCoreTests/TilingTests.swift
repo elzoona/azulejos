@@ -61,24 +61,20 @@ private func stackedThree() -> Tiling {
   let tilingMove = tiling.move(1, toward: .right, in: area)
   #expect(tilingMove == .unavailable)
   check(!tiling.learn(1, asked: main, got: rect(0, 0, 1200, 800), in: area))
+  #expect(tiling.isFullscreen)
   let saved = try JSONDecoder().decode(Tiling.self, from: JSONEncoder().encode(tiling))
-  #expect(saved == tiling)
   tiling.isFullscreen = false
   #expect(tiling == before)
+  #expect(saved == before, "It belongs to the display and is not saved here")
 }
 
-@Test func fullscreenLayoutSurvivesNewTilesAndEndsWithTheLast() {
+@Test func theFullscreenLayoutTakesNewTilesAndDoesNotEndWithTheLast() {
   var tiling = columns([1, 2])
   tiling.isFullscreen = true
   tiling.sync([1, 2, 3], beside: 2, layout: .dwindle, in: area)
   #expect(tiling.isFullscreen)
   tiling.sync([], beside: nil, layout: .dwindle, in: area)
-  #expect(!tiling.isFullscreen)
-  // Toggling the axis shows its effect.
-  tiling.sync([4, 5], beside: nil, layout: .dwindle, in: area)
-  tiling.isFullscreen = true
-  tiling.toggleAxis()
-  #expect(!tiling.isFullscreen && tiling.tree.axis == .rows)
+  #expect(tiling.isFullscreen)
 }
 
 @Test func aRefusedSizeBecomesAMinimumAndSettles() {  // #413, #492

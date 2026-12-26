@@ -635,6 +635,37 @@ func theOutlineFollowsADragAndShowsWhatTheReleaseDoes() async throws {
   await session.stop()
 }
 
+/// Reported on 2026-12-26 with Firefox. No window changes while a tab is dragged, so nothing but the
+/// drag itself tells that the button is down. The app can take a while to show the new window.
+@MainActor
+@Test(hostTestLimit, arguments: [100, 1500])
+func aTabThatIsDraggedOutBetweenTwoPollsStaysWhereItIsDropped(opensAfter: Int) async throws {
+  let session = try Session()
+  try await session.start()
+  for app in session.running { session.sources.receive?(.notifications(app.process, true)) }
+  await session.advance(.seconds(5))
+  // Right after a poll. The next one is far off.
+  let reads = session.world.reads.count
+  while session.world.reads.count == reads { await session.advance(ms(50)) }
+  await session.advance(ms(300))
+  let before = session.world.reads.count
+  session.held = true
+  session.sources.receive?(.drag)
+  await session.advance(ms(500))
+  session.pointer = CGPoint(x: 1450, y: 70)
+  await session.advance(ms(100))
+  session.held = false
+  #expect(session.world.reads.count == before, "No poll helped to see the button")
+  await session.advance(ms(opensAfter))
+  session.world.open(
+    13, in: mailApp.process, at: CGRect(x: 1300, y: 60, width: 400, height: 300))
+  session.world.apps[mailApp.process]?.focused = 13
+  session.sources.receive?(.app(mailApp.process))
+  await session.advance(.seconds(3))
+  #expect(session.manager.plan.first { $0.window.id == 13 }?.display == 2)
+  await session.stop()
+}
+
 @MainActor
 @Test(hostTestLimit)
 func theOutlineIsGoneInMissionControlAndAfterAStop() async throws {

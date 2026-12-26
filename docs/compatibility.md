@@ -28,7 +28,7 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 | Toggle split axis | Option+/ flips the workspace's root split | Supported | T2 | ⌃⌥⌘T, for one display. `sizesBalanceTurnAndFullscreenLayout` |
 | Resize a tile | Option+- and Option+= change it by 50 points. The CLI also sets an exact width or height. | Partial | T2 | By 50 points. An exact size needs a CLI. `sizesBalanceTurnAndFullscreenLayout` |
 | Balance a split | `balance` equalizes the immediate split | Supported | T2 | `sizesBalanceTurnAndFullscreenLayout` |
-| Fullscreen Layout | Option+Shift+F stacks all tiles at full size without native fullscreen | Supported | T2 | `sizesBalanceTurnAndFullscreenLayout` |
+| Fullscreen Layout | Option+Shift+F stacks all tiles at full size without native fullscreen | Supported | T2, T16 | A layout of the display here, not a switch beside it. `theFullscreenKeyChoosesThatLayoutAndGoesBackToTheOneBefore` |
 | Float or retile | Option+Shift+Space. The state survives switches and restarts. | Supported | T2, W4 | `aFloatReturnsAsAFloat`, `aFloatLeavesTheTreeAndIsNotWrittenAnyMore`, `aFloatComesBackWithItsDisplay` |
 | Pin | A float that shows on every workspace of its display | Dropped | None | A float leaves the tile tree and stays on its macOS Space. It does not follow Space switches. See [decisions](#decisions) |
 | Switch or send to a workspace | Option+1 to 0 and named letters. Shift sends the window. A repeat cycles windows. | Deferred | None | See [decisions](#decisions) |
@@ -102,7 +102,7 @@ Each display has one fixed workspace with a separate arrangement per macOS Space
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| Independent display layouts | Each display has its own tiles | Supported | B1, T7 | Also its own choice of dwindle, columns, rows, main or stacked. `displaysReconnectAndTabKeepsWeightedSlot`, `aLayoutCommandChangesOnlyTheDisplayWithFocus` |
+| Independent display layouts | Each display has its own tiles | Supported | B1, T7 | Also its own choice of dwindle, columns, rows, main, stacked or fullscreen. `displaysReconnectAndTabKeepsWeightedSlot`, `aLayoutCommandChangesOnlyTheDisplayWithFocus` |
 | Unplug and reconnect | Windows fall back to the main display and return | Partial | T4 | Trees return unchanged. The fallback is the display with the best overlap instead of main. Live check in T4. `treesReturnAfterADisplayWasAway` |
 | Pause on the built-in display | `pause_on_builtin_display` stops tiling without an external display | Unassigned | None | |
 | macOS Spaces | Assumes one Space per display. Holds changes while Spaces move and restores layouts on return. | Supported | W3 | Each Space has its own tiles on every display. Not tried on a real desktop. `longRandomSessionsAcrossSpacesKeepEveryInvariant` |
