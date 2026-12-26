@@ -93,6 +93,10 @@ struct Truth {
 
   /// Pairs that one read of this session showed to be separate windows.
   var separate: Set<Set<Key>> = []
+  /// Those of them of which one was new in that read while the other one had moved. A tab that is left
+  /// behind when the other one is dragged out looks the same, see "Windows and tabs" in
+  /// docs/architecture.md.
+  var vague: Set<Set<Key>> = []
   /// Where a window was at the first read of this session, and at the latest one.
   var appeared: [Key: CGRect] = [:]
   var seen: [Key: CGRect] = [:]
@@ -283,14 +287,18 @@ extension World {
       guard case MoveError.unknownPlace = error, let app = apps[process] else { continue }
       let gone = record[process].filter { app.windows[$0.id] == nil }
       let others = app.windows.keys.filter { id in !record[process].contains { $0.id == id } }
-      let isClear = gone.allSatisfy { entry in
-        others.allSatisfy { id in
-          truth.separate.contains([
-            Key(process: process, window: entry.id), Key(process: process, window: id),
-          ])
+      func areSeparate(_ pairs: Set<Set<Key>>) -> Bool {
+        gone.allSatisfy { entry in
+          others.allSatisfy { id in
+            pairs.contains([
+              Key(process: process, window: entry.id), Key(process: process, window: id),
+            ])
+          }
         }
       }
-      if isClear {
+      if areSeparate(truth.separate), !areSeparate(truth.separate.subtracting(truth.vague)) {
+        truth.limits.append("moved")
+      } else if areSeparate(truth.separate) {
         violate(
           .original, "App \(process.pid) is set aside, although \(others) are no tabs of \(gone)")
       }
@@ -349,6 +357,10 @@ extension World {
   /// not shown it can look like a window, see "Windows and tabs" in docs/architecture.md.
   func noteRead(_ process: ProcessIdentity, _ app: App, listed: [UInt32]) {
     let windows = app.windows.filter { listed.contains($0.key) || $0.value.space != nil }
+    let (known, before) = (truth.appeared, truth.seen)
+    func isNew(_ key: Key, whileMoved other: Key, to frame: CGRect) -> Bool {
+      known[key] == nil && known[other] != nil && before[other] != frame
+    }
     for (id, window) in windows {
       let key = Key(process: process, window: id)
       if truth.appeared[key] == nil { truth.appeared[key] = window.frame }
@@ -359,7 +371,13 @@ extension World {
           window.onScreen && beside.onScreen && isShown(window) && isShown(beside)
           && listed.contains(id) && listed.contains(other)
         if space != next || areOnScreen {
-          truth.separate.insert([key, Key(process: process, window: other)])
+          let next = Key(process: process, window: other)
+          if truth.separate.insert([key, next]).inserted,
+            isNew(key, whileMoved: next, to: beside.frame)
+              || isNew(next, whileMoved: key, to: window.frame)
+          {
+            truth.vague.insert([key, next])
+          }
         }
       }
     }

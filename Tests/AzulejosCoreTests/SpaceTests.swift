@@ -629,3 +629,21 @@ func aChangeSeenAfterAPassDiscardsIt() async throws {
   session.keys.action?(.stop)
   try await session.expectRestored(worker)
 }
+
+/// Between two reads a window leaves for another Space, and a new one opens where that one was before
+/// it was tiled. A tab that is left behind would be in the tile.
+@Test func aNewWindowWhereAnotherOneWasBeforeItsMoveIsNoTabOfIt() throws {
+  let world = World()
+  world.displays = [
+    Display(id: 1, area: left, space: 10, desktops: [10, 11]),
+    Display(id: 2, area: right, space: 20, desktops: [20, 21]),
+  ]
+  world.open(1, in: one, at: place(14))
+  try world.pass()
+  #expect(world.writes == [1])
+  world.apps[one]?.windows[1]?.space = 20
+  world.apps[one]?.windows[1]?.frame.origin.x = 1300
+  world.open(2, in: one, at: place(15, 52))
+  try world.settle()
+  #expect(world.record[one].first { $0.id == 2 }?.frame == place(15, 52))
+}

@@ -30,6 +30,13 @@ public struct WindowSample: Codable, Equatable, Sendable {
     return current == source || isRestored
   }
 
+  /// The write that could still arrive has done so, or none is under way.
+  mutating func clearMarker() {
+    awaitingWrite = nil
+    pendingTarget = nil
+    pendingSource = nil
+  }
+
   func rebound(to id: UInt32) -> Self {
     var copy = WindowSample(id: id, frame: frame)
     copy.awaitingWrite = awaitingWrite

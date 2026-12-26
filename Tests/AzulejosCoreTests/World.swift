@@ -422,6 +422,7 @@ final class World: Journal, @unchecked Sendable {
     queue = CommandQueue()
     // What the earlier session saw is gone with it.
     (truth.separate, truth.appeared, truth.presses, truth.focus) = ([], [:], [:], [:])
+    truth.vague = []
     truth.givenUp = []
     return isRestored
   }

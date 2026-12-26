@@ -781,7 +781,13 @@ extension Automatic {
     for entry in saved {
       if let frame = frame(entry.id) { places[entry.id]?.frames = [frame] }
       guard !open.contains(entry.id), let last = places[entry.id] else { continue }
-      let candidates = unsaved.filter { !isSeparate($0, from: entry.id, of: process) }
+      let candidates = unsaved.filter { id in
+        guard let place = beside[process]?.apart[id]?[entry.id] else { return true }
+        // One that has come to its place since can have become its tab, see `look`.
+        return frame(id).map { frame in
+          !tracker.matches(place, frame) && last.frames.contains { tracker.matches($0, frame) }
+        } ?? false
+      }
       let matches = candidates.filter { id in
         guard let current = frame(id) else { return false }
         return last.frames.contains { tracker.matches($0, current) }
@@ -884,9 +890,12 @@ extension Automatic {
       }
       next.apart[id] = others
       next.heirs[id] = last.heirs[id]
-      if beside[process] != nil, last.open[id] == nil {
+      // New here, or come to the place of one that it was beside before.
+      let isNew = last.open[id] == nil
+      let joined = (last.apart[id] ?? [:]).keys.filter { others[$0] == nil }
+      if beside[process] != nil, isNew || !joined.isEmpty {
         next.heirs[id] = saved.first { entry in
-          others[entry.id] == nil && entry.id != id
+          (isNew || joined.contains(entry.id)) && others[entry.id] == nil && entry.id != id
             && places(entry.id).contains { tracker.matches($0, frame) }
         }
       }
@@ -924,7 +933,7 @@ extension Automatic {
       where !result.contains(where: { $0.id == id })
         && (look.open[entry.id] != nil || !existing.contains(entry.id))
       {
-        result.append(WindowSample(id: id, frame: entry.frame))
+        result.append(inherited(entry, by: id, evidence))
       }
     }
     for change in changes {
@@ -938,7 +947,7 @@ extension Automatic {
       case .inserted(let id, let window):
         guard !result.contains(where: { $0.id == window }) else { continue }
         if let entry = look?.heirs[window] {
-          result.append(WindowSample(id: window, frame: entry.frame))
+          result.append(inherited(entry, by: window, evidence))
           continue
         }
         guard
@@ -948,7 +957,7 @@ extension Automatic {
             return tiles[entry.id].map { tracker.matches($0, frame) } ?? false
           })
         else { continue }
-        result.append(WindowSample(id: window, frame: original.frame))
+        result.append(inherited(original, by: window, evidence))
       case .removed: break
       }
     }
@@ -961,6 +970,18 @@ extension Automatic {
       result.append(WindowSample(id: window.id, frame: old.lastSeen.frame))
     }
     return result
+  }
+
+  /// The entry for a window that may be a tab of the one that `entry` is for. If it stands at that
+  /// original it is in none of our frames, whatever it is, and its own frame is the right one.
+  private func inherited(
+    _ entry: WindowSample, by window: UInt32, _ evidence: Evidence
+  ) -> WindowSample {
+    guard case .complete(let windows, _, _, _, _, _, let surfaces) = evidence,
+      let frame = windows.first(where: { $0.id == window })?.frame ?? surfaces?[window]?.frame,
+      tracker.matches(frame, entry.frame)
+    else { return WindowSample(id: window, frame: entry.frame) }
+    return WindowSample(id: window, frame: frame)
   }
 
   private func isVisible(_ frame: CGRect) -> Bool {
@@ -1020,12 +1041,7 @@ extension Automatic {
         continuing: pass.record, connect: { _ in backend }, journal: pass.journal,
         lease: pass.lease)
     }
-    for (window, frame) in backend.frames {
-      tracker.moved(window, of: process, to: frame)
-      for slot in tracker.slots where slot.process == process && slot.lastSeen.id == window {
-        frames[slot.id] = frame
-      }
-    }
+    for (window, frame) in backend.frames { moved(window, of: process, to: frame) }
     pass.record = try pass.journal.load()
     if backend.moves > moves { report.wrote.insert(process) }
     switch outcome {
@@ -1050,6 +1066,16 @@ extension Automatic {
     }
   }
 
+  /// One of ours put it there.
+  private mutating func moved(_ window: UInt32, of process: ProcessIdentity, to frame: CGRect) {
+    tracker.moved(window, of: process, to: frame)
+    // Another window that opens where this one was before is no tab of it.
+    if beside[process]?.open[window] != nil { beside[process]?.open[window] = frame }
+    for slot in tracker.slots where slot.process == process && slot.lastSeen.id == window {
+      frames[slot.id] = frame
+    }
+  }
+
   /// macOS can limit a window to the height of the display it came from (#428). That is not the
   /// app's choice, so it is asked again once the window has arrived.
   private func isClipped(_ item: Placement, _ frame: CGRect) -> Bool {
@@ -1065,10 +1091,18 @@ extension Automatic {
     _ process: ProcessIdentity, _ pass: inout Pass, _ report: inout Report
   ) throws {
     let (open, lease) = (pass.open, pass.lease)
+    let saved = pass.record[process]
+    var evidence: Evidence?
+    var backend: LeasedBackend?
     let left = try Moves.restore(
       pass.record, of: process, displays: displays,
-      connect: { LeasedBackend(try open($0, true), lease: lease) }, journal: pass.journal,
-      shortened: &report.shortened)
+      connect: { process in
+        let connection = try open(process, true)
+        evidence = connection.evidence
+        let leased = LeasedBackend(connection, lease: lease)
+        backend = leased
+        return leased
+      }, journal: pass.journal, shortened: &report.shortened)
     pass.record = try pass.journal.load()
     // Without the lease some windows may not have been tried.
     try lease.check()
@@ -1078,9 +1112,17 @@ extension Automatic {
     }
     pass.connections[process] = nil
     let pending = Set(pass.record[process].map(\.id))
+    // A window that waits can close while nobody looks. What is beside it now is no tab of it then.
+    // A restore goes on without the list of the window server, which then shows nothing.
+    if let evidence, case .complete(_, _, let existing, _, _, _, _) = evidence, !existing.isEmpty {
+      look(at: process, slots: tracker.slots.filter { $0.process == process }, evidence, saved)
+    }
+    for (window, frame) in backend?.frames ?? [:] { moved(window, of: process, to: frame) }
+    let seen = beside[process]
     let slots = releasedSlots[process] ?? tracker.slots.filter { $0.process == process }
     forget(process)
     if !left.isEmpty {
+      beside[process] = seen
       unrestored.insert(process)
       releasedSlots[process] = slots.filter { pending.contains($0.lastSeen.id) }
     }
