@@ -32,7 +32,7 @@ Everything is saved in `~/.config/azulejos/settings.json`, created on first laun
 | Key | Value |
 | --- | --- |
 | `version` | 1 |
-| `layout` | The default layout: `dwindle`, `columns`, `rows` or [`main`](#main). Displays without one of their own use it, also those you connect later |
+| `layout` | The default layout: `dwindle`, `columns`, `rows`, [`main`](#main) or [`stacked`](#stacked). Displays without one of their own use it, also those you connect later |
 | `layouts` | The layout of each display you chose one for, by the UUID that macOS gives the display. Choose them in the window, the menu bar or Settings. It is kept while a display is disconnected |
 | `gap` | 0 to 48 points between tiles and around the edges, default 8 |
 | `newApps` | Whether apps you did not decide about are tiled. True by default. If false, they are [ignored](#apps) |
@@ -43,7 +43,7 @@ Everything is saved in `~/.config/azulejos/settings.json`, created on first laun
 | `whenQuitting` | What happens to your windows [when you quit](#when-you-quit): `restore` or `leave`. If the key is missing or wrong, it is `restore` |
 | `mainApps` | The [main apps](#main-apps) by bundle identifier with their percent, such as `"org.mozilla.firefox": 75` |
 
-Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. The same goes for an entry of `mainApps` that is no whole number from 50 to 90. So does a wrong `menuWindows` or `whenQuitting`. The log names each mistake. Versions before the Main layout do not know `main` and treat a file that has it as invalid. Before you go back to one, choose another layout for every display and as the default. The Rust app's configuration is never read.
+Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. The same goes for an entry of `mainApps` that is no whole number from 50 to 90. So does a wrong `menuWindows` or `whenQuitting`. The log names each mistake. Versions before the Main layout do not know `main`, and those before the Stacked layout do not know `stacked`. They treat a file that has a layout they do not know as invalid. Before you go back to one, choose another layout for every display and as the default. The Rust app's configuration is never read.
 
 ### Edit the file
 
@@ -78,6 +78,20 @@ Under **Settings → Layout → Main Apps** you can list apps and give each a sh
 - The main window has the share from the list while its app is listed. If you resize it, your size stays until a window of another app becomes main. The list does not change. The next time it has the share from the list again. Other windows have the share they had before.
 - Changing a share in the list applies at once. Adding an app moves no open window. Use Make Main, or open the app again.
 - An app that floats or is ignored has no tile and cannot be main. Settings says so in its row.
+
+### Stacked
+
+The **Stacked** layout puts the windows of a display on top of each other. The one with focus is in front and nearly as large as the display. The others are behind it, each a little further right and down than the one before it, so that a part of each shows.
+
+- Click the part that shows to bring a window to the front, or use the focus shortcuts. Nothing moves or changes size then. All windows have the same size already.
+- On a display with 1424 by 799 points for windows, two windows have 1396 by 771 each, five have 1312 by 687 and twelve have 1193 by 667.
+- The steps between windows are 28 points, about a title bar. With many windows they get smaller, so that all of them together take at most a sixth of the width and the height. No step is below 10 points. Windows that find no place then share the last one, where only the front one shows. On this display that starts with the 15th. Focus Next Window and Focus Previous Window still reach them.
+- macOS decides which of the windows behind is further in front. A window always shows its top right and bottom left corner, and usually a whole strip at the top and the left, or at the bottom and the right.
+- The buttons to close, minimize and zoom work in windows behind too. Click beside them.
+- New windows go to the last place. ⌃⌥← and ⌃⌥↑ move a window one place back, ⌃⌥→ and ⌃⌥↓ one further. At the ends they lead to the next display. HJKL move the focus the same way.
+- Sizes, Balance, Turn and Make Main do nothing here, and the log says why. A window that you drag or resize goes back to its place, unless you take it to another display or to the middle of the top edge for Fullscreen Layout.
+- The gap applies to the edges of the display.
+- If a window needs more than five sixths of the display, all windows get that size and the steps get smaller. A window that stays smaller than the others can be hidden completely while one before it is in front.
 
 ### Apps
 
@@ -202,12 +216,12 @@ Shortcuts work only during automatic tiling. Change, clear or reset each one in 
 | ⌃⌥⌘↩ | Make the window the [main](#main) one of its display |
 | ⌃⌥⌘T | Turn the outermost split of the display |
 | ⌃⌥⌘F | Float the window, which takes it out of the layout, or put it back |
-| ⌃⌥⌘Space | Switch the display with focus between dwindle, columns, rows and main. This arranges its windows again, on all its Spaces |
+| ⌃⌥⌘Space | Switch the display with focus between dwindle, columns, rows, main and stacked. This arranges its windows again, on all its Spaces |
 | ⌃⌥⌘= / ⌃⌥⌘- | Widen or narrow the gap by 2 points, from 0 to 48 |
 | ⌃⌥⌘R | [Reload the settings file](#edit-the-file) |
 | ⌃⌥⌘⎋ | Stop and restore original frames |
 
-Dwindle, columns, rows and main can also have a shortcut each, and so can focusing the previous or next window. They have none by default.
+Dwindle, columns, rows, main and stacked can also have a shortcut each, and so can focusing the previous or next window. They have none by default.
 
 Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so press ⌃⌥⇧0. A shortcut that you need for typing on the current layout, such as ⌥L for @, is not taken. The Shortcuts pane says why a shortcut does not work. The others keep working. You can still pause from the menu bar or stop from the window.
 
@@ -226,7 +240,7 @@ Drag a float to an edge of any display to snap it there. It uses the same edge a
 
 ### Pointer
 
-Drag the edge of a tile to resize the split. Drop a tile in the middle of another one to swap them, or near one of its sides to put it there. Drop it on another display to move it there. The center of the dragged window decides there, not the pointer. Any other move snaps back when you release the button. An outline shows where the window will go when you release the button. On macOS 15 and later, turn off tiling by dragging to a screen edge in System Settings under **Desktop & Dock**, or macOS also moves the window. It has one switch for all windows, so it cannot be on for floats only. Turn off dragging windows to the top of the screen to enter Mission Control there too.
+Drag the edge of a tile to resize the split. Drop a tile in the middle of another one to swap them, or near one of its sides to put it there. Drop it on another display to move it there. The center of the dragged window decides there, not the pointer. In the [Stacked](#stacked) layout tiles have no sides, sizes or parts of the display, so there only other displays and Fullscreen Layout count. Any other move snaps back when you release the button. An outline shows where the window will go when you release the button. On macOS 15 and later, turn off tiling by dragging to a screen edge in System Settings under **Desktop & Dock**, or macOS also moves the window. It has one switch for all windows, so it cannot be on for floats only. Turn off dragging windows to the top of the screen to enter Mission Control there too.
 
 At a display edge, the last pointer position sampled with the button down decides where a tile or float goes. The top includes the menu bar.
 

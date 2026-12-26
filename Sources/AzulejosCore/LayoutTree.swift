@@ -8,6 +8,8 @@ public enum TileLayout: CaseIterable, Sendable {
   case columns, rows
   /// One large tile. The others share the rest, see `MainLayout`.
   case main
+  /// Every window in front of or behind the others, each with a strip that shows. See `Cascade`.
+  case stacked
 }
 
 public struct TileFrame: Equatable, Sendable {
@@ -69,6 +71,7 @@ public struct LayoutTree: Equatable, Sendable {
       var main: MainTile?
       return syncMain(slots, main: &main, lead: nil, beside: focused, in: room)
     }
+    if layout == .stacked { return syncStack(slots) }
     let kept = Set(slots)
     let existing = Set(self.slots)
     guard kept != existing else { return false }

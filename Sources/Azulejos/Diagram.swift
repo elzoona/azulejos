@@ -45,7 +45,10 @@ struct Diagram: View {
             width: tile.frame.width / area.width * body.width,
             height: tile.frame.height / area.height * body.height
           ).insetBy(dx: 1, dy: 1)
-          context.fill(Path(roundedRect: frame, cornerRadius: 3), with: .color(.accentColor))
+          let shape = Path(roundedRect: frame, cornerRadius: 3)
+          context.fill(shape, with: .color(.accentColor))
+          // Tiles of a stack lie on each other.
+          context.stroke(shape, with: .color(.white.opacity(0.6)), lineWidth: 0.5)
           draw(tile.app, .white, in: frame, context)
         }
       }

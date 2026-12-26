@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// The tree of one display area with what is set beside it: Fullscreen Layout and the sizes windows
+/// The tree of one display area with what is set beside it: Fullscreen Layout, the Stacked layout and the sizes windows
 /// refused. The tree stays as the user requested it, so turning these off returns to it.
 public struct Tiling: Equatable, Sendable {
   public private(set) var tree: LayoutTree
@@ -8,6 +8,8 @@ public struct Tiling: Equatable, Sendable {
   public private(set) var main: MainTile?
   /// Every tile covers the whole area.
   public var isFullscreen = false
+  /// The tiles lie on each other, see `Cascade`. The tree then only has their order.
+  var isStacked = false
   /// The smallest size each window has accepted so far. Clear it when the displays change: a size
   /// measured on another display may be wrong here.
   public var minimums: [Int: CGSize] = [:]
@@ -29,6 +31,8 @@ public struct Tiling: Equatable, Sendable {
   /// The tree on screen when Fullscreen Layout is off. It differs from the requested one while
   /// minimum sizes do not fit that.
   public func shown(in room: Room) -> LayoutTree {
+    // `Cascade` makes room for them.
+    if isStacked { return tree }
     if let adjusted, adjusted.requested == tree, adjusted.minimums == minimums,
       adjusted.room == room
     {
@@ -37,16 +41,28 @@ public struct Tiling: Equatable, Sendable {
     return tree.fitted(to: minimums, in: room)
   }
 
+  /// Tiles share space, so none is beside another one.
+  var hasOverlaps: Bool { isFullscreen || isStacked }
+
+  private func cascade(in room: Room) -> Cascade {
+    let slots = tree.slots
+    return Cascade(slots.count, minimums: slots.compactMap { minimums[$0] }, in: room)
+  }
+
   /// One frame per slot, in tree order.
   public func frames(in room: Room) -> [TileFrame] {
-    isFullscreen
+    if isStacked, !isFullscreen {
+      let cascade = cascade(in: room)
+      return tree.slots.enumerated().map { TileFrame(slot: $1, frame: cascade.frame($0)) }
+    }
+    return isFullscreen
       ? tree.slots.map { TileFrame(slot: $0, frame: room.bounds) }
       : shown(in: room).frames(in: room)
   }
 
   /// The frames of tiles and of the empty places that a tile can be dropped on.
   func places(in room: Room) -> [TileFrame] {
-    isFullscreen ? frames(in: room) : shown(in: room).places(in: room)
+    hasOverlaps ? frames(in: room) : shown(in: room).places(in: room)
   }
 
   /// See `LayoutTree.sync`. New tiles keep Fullscreen Layout on. It ends when no tile is left.
@@ -58,6 +74,7 @@ public struct Tiling: Equatable, Sendable {
     _ slots: [Int], beside focused: Int?, layout: TileLayout, in room: Room,
     seen: LayoutTree? = nil, lead: Int? = nil
   ) -> Bool {
+    isStacked = layout == .stacked
     let changed =
       if layout == .main {
         tree.syncMain(slots, main: &main, lead: lead, beside: focused, in: room)
@@ -83,11 +100,17 @@ public struct Tiling: Equatable, Sendable {
     }
     let known = minimums[slot] ?? .zero
     var size = known
-    let noise = CGFloat(LayoutTree.noise)
-    if actual.width > target.width + noise {
+    var noise = (x: CGFloat(LayoutTree.noise), y: CGFloat(LayoutTree.noise))
+    if isStacked {
+      // Making room changes the size of every window. Half a strip is still enough to hit, so what a
+      // terminal rounds up is not worth that.
+      let step = cascade(in: room).step
+      noise = (max(noise.x, CGFloat(step.x / 2)), max(noise.y, CGFloat(step.y / 2)))
+    }
+    if actual.width > target.width + noise.x {
       size.width = max(size.width, min(actual.width, room.bounds.width))
     }
-    if actual.height > target.height + noise {
+    if actual.height > target.height + noise.y {
       size.height = max(size.height, min(actual.height, room.bounds.height))
     }
     guard size != known else { return false }
@@ -111,6 +134,14 @@ public struct Tiling: Equatable, Sendable {
   /// Move a tile one step: past its neighbor, else across the outermost split, else off the area.
   public mutating func move(_ slot: Int, toward direction: Direction, in room: Room) -> Move {
     guard !isFullscreen, tree.slots.contains(slot) else { return .unavailable }
+    if isStacked {
+      // To the next place that way. The last one leads to the next display.
+      let slots = tree.slots
+      let next = (slots.firstIndex(of: slot) ?? 0) + (direction.isBackward ? -1 : 1)
+      guard slots.indices.contains(next) else { return .edge }
+      swap(slot, slots[next])
+      return .swapped(with: slots[next])
+    }
     let shown = shown(in: room)
     let tiles = shown.places(in: room).map {
       Navigation.Tile(slot: $0.slot, display: 0, frame: $0.frame)
@@ -132,7 +163,7 @@ public struct Tiling: Equatable, Sendable {
 
   @discardableResult
   public mutating func nest(_ slot: Int, beside target: Int, toward direction: Direction) -> Bool {
-    !isFullscreen && tree.nest(slot, beside: target, toward: direction)
+    !hasOverlaps && tree.nest(slot, beside: target, toward: direction)
   }
 
   @discardableResult
@@ -151,13 +182,13 @@ public struct Tiling: Equatable, Sendable {
 
   @discardableResult
   public mutating func dock(_ slot: Int, toward direction: Direction) -> Bool {
-    !isFullscreen && tree.dock(slot, toward: direction)
+    !hasOverlaps && tree.dock(slot, toward: direction)
   }
 
   /// See `LayoutTree.snap`. All of the display is Fullscreen Layout.
   @discardableResult
   public mutating func snap(_ slot: Int, to part: Snap) -> Bool {
-    guard tree.slots.contains(slot) else { return false }
+    guard tree.slots.contains(slot), part == .whole || !isStacked else { return false }
     isFullscreen = part == .whole
     return isFullscreen || tree.snap(slot, to: part)
   }
@@ -254,7 +285,7 @@ public struct Tiling: Equatable, Sendable {
   private mutating func size(
     in room: Room, _ change: (inout LayoutTree, [Int: CGSize]) -> Bool
   ) -> Bool {
-    guard !isFullscreen else { return false }
+    guard !hasOverlaps else { return false }
     var shown = shown(in: room)
     let before = shown
     guard change(&shown, minimums) else { return false }

@@ -691,10 +691,10 @@ extension World {
         }
       }
       if outcome == .done || outcome == .waiting, let subject, let meant = press.window,
-        !isSame(subject, meant, press.home), !isAboutDisplay(press, id, report)
+        !isSame(subject, meant, press.home)
       {
-        judge(press, id, meant, subject, report)
-        // Where nothing could tell, it has to stay with this one from now on.
+        if !isAboutDisplay(press, id, report) { judge(press, id, meant, subject, report) }
+        // Where nothing could tell, or on the same display, it has to stay with this one from now on.
         (press.window, press.home) = (subject, apps[subject.process]?.windows[subject.window]?.home)
       }
       if press.window == nil, let subject { (press.window, press.isSeen) = (subject, true) }
