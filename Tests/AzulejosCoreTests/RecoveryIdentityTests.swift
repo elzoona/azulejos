@@ -122,3 +122,26 @@ private let original = CGRect(x: 80, y: 90, width: 500, height: 400)
   #expect(throws: MoveError.pending) { try report.commitRetirements(to: w) }
   #expect(w.record == saved)
 }
+
+/// Window 1 waits for a write and was moved since, so its slot is still at its original. Window 2 is at
+/// home beside that. It needs no original of another one, also without the calls that tell windows from
+/// tabs.
+@Test func aWindowAtTheOriginalOfAnotherOneKeepsItsOwn() throws {
+  let w = World()
+  let p = app(1)
+  let beside = original.offsetBy(dx: 1, dy: 2)
+  w.open(1, in: p, at: original)
+  w.open(2, in: p, at: beside)
+  w.apps[p]?.queuesMoves = true
+  w.apps[p]?.stuck = [1]
+  try w.pass()
+  #expect(w.record[p].first { $0.id == 1 }?.awaitingWrite == true)
+  w.apps[p]?.stuck = []
+  try w.pass([], released: [p])
+  w.apps[p]?.windows[1]?.frame.origin.x += 300
+  w.apps[p]?.windows[1]?.exclusion = .auxiliary
+  try w.pass()
+  #expect(w.record[p].first { $0.id == 2 }.map { $0.frame == beside } ?? true)
+  try w.stop()
+  #expect(w.frame(2) == beside)
+}

@@ -316,3 +316,60 @@ func aWindowThatWasMinimizedBesideAnotherIsNotItsNextTab(space: UInt64?) throws 
   #expect(world.engine.setAside.isEmpty)
   #expect(world.original(13, of: one) == nil)
 }
+
+/// An app that is ignored while a window of it is on a desktop that is not shown keeps an entry for
+/// that one. 11 was open beside it all the time, and 90 since before the app was ignored.
+@Test func aWindowThatClosedWhileItsAppWasIgnoredDoesNotSetTheAppAside() throws {
+  let world = try world()
+  #expect(try !world.restart())
+  try world.settle()
+  let hidden = try #require(world.frame(12))
+  let fresh = hidden.offsetBy(dx: 30, dy: 10)
+  world.open(90, in: one, at: fresh) { $0.space = 10 }
+  try world.pass([two], released: [one])
+  #expect(world.original(12, of: one) == at(20) && world.original(11, of: one) == nil)
+  world.close(12, in: one)
+  for _ in 0..<2 { try world.pass([two]) }
+  try world.settle()
+  #expect(world.engine.setAside.isEmpty)
+  #expect(world.original(90, of: one) == fresh)
+  #expect(world.original(11, of: one) == at(100))
+  try world.stop()
+  world.show(11)
+  try world.stop()
+  world.expectHome()
+}
+
+/// The same, but the next tab of 12 is in its place by then.
+@Test func aTabThatFollowedWhileItsAppWasIgnoredKeepsTheOriginal() throws {
+  let world = try world()
+  try world.pass([two], released: [one])
+  world.switchTab(of: 12, to: 13, in: one, closing: true)
+  for _ in 0..<2 { try world.pass([two]) }
+  try world.settle()
+  #expect(world.engine.setAside.isEmpty)
+  #expect(world.original(13, of: one) == at(20))
+  world.show(11)
+  try world.settle()
+  try world.stop()
+  world.expectHome()
+}
+
+/// The user merges 90 into the window of 12 meanwhile, so it stands in our tile.
+@Test func aWindowThatBecameATabWhileItsAppWasIgnoredTakesTheOriginal() throws {
+  let world = try world()
+  let tile = try #require(world.frame(12))
+  world.open(90, in: one, at: at(140)) { $0.space = 11 }
+  try world.settle()
+  try world.pass([two], released: [one])
+  world.close(12, in: one)
+  world.change(90, of: one) { ($0.frame, $0.home) = (tile, at(20)) }
+  world.truth.separate = []
+  for _ in 0..<2 { try world.pass([two]) }
+  try world.settle()
+  #expect(world.original(90, of: one) == at(20))
+  world.show(11)
+  try world.settle()
+  try world.stop()
+  #expect(world.frame(90) == at(20))
+}
