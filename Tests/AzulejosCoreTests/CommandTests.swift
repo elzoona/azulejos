@@ -228,7 +228,7 @@ private func layouts(_ world: World) -> [TileLayout] {
   #expect(world.engine.plan.filter { $0.display == 1 } == other)
   // Each display goes on from the layout that it has.
   try focus(11, world)
-  try world.pass(commands: [.nextLayout, .nextLayout, .nextLayout])
+  try world.pass(commands: Array(repeating: .nextLayout, count: 4))
   #expect(layouts(world) == [.dwindle, .rows])
   // Without a focused window it is the display that had one last.
   world.frontmost = nil

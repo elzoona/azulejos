@@ -74,6 +74,7 @@ extension Arrangement {
   }
 
   mutating func turn(_ display: UInt32) -> Bool {
+    guard !view(display).isStacked else { return false }
     let visible = Set(view(display).tree.slots)
     guard visible.count > 1 || !view(display).tree.vacancies.isEmpty else { return false }
     return reshape(display) { tiling in
@@ -147,7 +148,8 @@ extension Arrangement {
   }
 
   /// The user took a tile to the edge of a display and gets that part of it, also if nothing else is
-  /// there. Returns false if the pointer was at no edge.
+  /// there. A stack has no parts, so there it only goes back to its place. Returns false if the
+  /// pointer was at no edge.
   mutating func snap(_ slot: Int, at pointer: CGPoint) -> Bool {
     guard homes[slot] != nil, let source = shownDisplay(of: slot),
       let display = displays.first(where: { $0.bounds.contains(pointer) }), display.showsDesktop,
@@ -173,7 +175,7 @@ extension Arrangement {
     let display = under.id
     let seen = view(display)
     let target =
-      seen.isFullscreen
+      seen.hasOverlaps
       ? nil : seen.places(in: room).first { $0.slot != slot && $0.frame.contains(center) }
     if let target, target.slot < 0 {
       if display != source { place(slot, on: display, beside: nil) }

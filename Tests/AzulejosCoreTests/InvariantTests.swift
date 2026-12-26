@@ -37,8 +37,9 @@ enum Aftermath: String, CaseIterable, Sendable {
 
 /// Four kinds of windows, by how they come back: as they were, one point short because they fill
 /// their display, on a character grid, and with a part below the usable area.
-private func interruptible(inOrder: Bool) -> World {
+private func interruptible(inOrder: Bool, layout: TileLayout) -> World {
   let world = World()
+  world.layout = layout
   world.clipsResizes = true
   world.open(11, in: one, at: CGRect(x: 30, y: 40, width: 400, height: 300))
   world.open(12, in: one, at: CGRect(x: 60, y: 0, width: 500, height: 800))
@@ -109,11 +110,11 @@ extension World {
 /// Interrupt one kind of work at every native write and every save, in every way that is possible
 /// there. What was only delayed arrives at every later point too. Stops early if `until` says so.
 private func interruptEverywhere(
-  _ work: Work, _ aftermath: Aftermath, inOrder: Bool,
+  _ work: Work, _ aftermath: Aftermath, inOrder: Bool, layout: TileLayout = .dwindle,
   until isFound: (World) -> Bool = { _ in false }
 ) throws {
   func start() throws -> World {
-    let world = interruptible(inOrder: inOrder)
+    let world = interruptible(inOrder: inOrder, layout: layout)
     if work != .tile { try world.settle() }
     return world
   }
@@ -174,6 +175,12 @@ func everyInterruptionIsRecoverable(_ work: Work, inOrder: Bool) throws {
   {
     try interruptEverywhere(work, aftermath, inOrder: inOrder)
   }
+}
+
+/// In a stack every window changes when one comes or goes.
+@Test(arguments: Work.allCases, [true, false])
+func everyInterruptionOfAStackIsRecoverable(_ work: Work, inOrder: Bool) throws {
+  try interruptEverywhere(work, .goOn, inOrder: inOrder, layout: .stacked)
 }
 
 // MARK: Commands
@@ -324,9 +331,10 @@ enum Neighbor: String, CaseIterable, Sendable {
 
 /// Tell a story, with a pass after every change or only at its end.
 private func changing(
-  _ changes: [Neighbor], passes: Bool, isAlone: Bool = false
+  _ changes: [Neighbor], passes: Bool, isAlone: Bool = false, layout: TileLayout = .dwindle
 ) throws -> World {
   let world = World()
+  world.layout = layout
   let home = CGRect(x: 20, y: 60, width: 400, height: 300)
   world.displays = [
     Display(
@@ -402,6 +410,14 @@ func aWindowKeepsItsOriginalWhateverStandsBesideIt(_ first: Neighbor, _ passes: 
     for rest in sequences(of: Neighbor.allCases, upTo: isStress ? 3 : passes && !isAlone ? 2 : 1) {
       _ = try changing([first] + rest, passes: passes, isAlone: isAlone)
     }
+  }
+}
+
+/// In a stack all windows have the same size and are close to each other.
+@Test(arguments: Neighbor.allCases, [true, false])
+func aStackedWindowKeepsItsOriginalToo(_ first: Neighbor, _ passes: Bool) throws {
+  for rest in sequences(of: Neighbor.allCases, upTo: isStress ? 2 : 1) {
+    _ = try changing([first] + rest, passes: passes, layout: .stacked)
   }
 }
 
@@ -485,7 +501,7 @@ func aReloadReplacesEverySettingThatWaitsAndNoOtherCommand(_ command: Command) t
   let new = LayoutSettings(layout: .rows, gap: 20)
   for before in Around.allCases {
     for after in Around.allCases {
-      let world = interruptible(inOrder: true)
+      let world = interruptible(inOrder: true, layout: .dwindle)
       world.clipsResizes = false
       try world.settle()
       world.label = "\(command.word), \(before), \(after)"

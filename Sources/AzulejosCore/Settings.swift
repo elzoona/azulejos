@@ -120,6 +120,7 @@ extension TileLayout {
     case .columns: "columns"
     case .rows: "rows"
     case .main: "main"
+    case .stacked: "stacked"
     }
   }
 

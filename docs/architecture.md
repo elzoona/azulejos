@@ -119,6 +119,38 @@ A window that fills in for a minimized main one keeps the share of that. `places
 
 Earlier versions refuse `settings.json` and `places.json` with the layout `main`. The first keeps tiling off there, and the second costs the remembered places. The recovery record is the same.
 
+### Stacked layout
+
+[Cascade](../Sources/AzulejosCore/StackedLayout.swift) computes the frames of the Stacked layout. All windows have the same size, and each place is a step further right and down than the one before it. The tree is one flat split that only has the order. `Tiling.isStacked` says so, and is set by `sync` from the layout of the display, so neither file has it.
+
+The z-order is not ours. macOS raises whatever gets focus, and no public call orders windows of other apps without that. So the windows behind can be in any order, and the place of each has to work in all of them.
+
+| Shape | For every order of 2 to 6 windows, the least that a window shows |
+| --- | --- |
+| **Same size on a diagonal (chosen)** | A square of 28 points, or 26 with six windows on 799 points of height. The windows before it end above and to the left of its bottom left and top right corners, and those after it start below and to the right. So these two corners always show, each one step wide and high. Rounded corners take a little of that |
+| Steps in one direction only | Nothing. A window between two others is covered by them |
+| Nested, with one corner in common and the first the largest | Nothing. The first covers all others |
+| The window with focus gets the front place and the others are arranged behind it | The same as the diagonal, because it is one. In the usual order whole title bars would show. Not chosen: every click would move and resize windows that nobody touched, a write under way could meet the next change of focus, and two windows that take the focus from each other would move without end |
+
+So the places depend only on which windows there are and in which order they were opened. A change of focus writes nothing and needs no pass, and Azulejos raises a window only for a command. `everyWindowShowsAPlaceToClickInEveryOrder` goes through all orders and `otherShapesHideAWindowInSomeOrder` through the other shapes. `World.check` tests the steps after every pass of every test.
+
+| Rule | Reason |
+| --- | --- |
+| A step is 28 points | About a title bar |
+| All steps together take at most a sixth of the usable width and height. Each direction divides its own | The front window keeps at least five sixths in both |
+| No step is below 10 points. Windows after that share the last place, where they cover each other | Less is hard to hit. It is also more than the 2 points by which a tab may differ from the window before it and the 8 of a [remembered place](#remembered-places) |
+| A new window goes to the last place, not beside the one with focus | All others then show their title bars |
+| All windows get the largest size that one of them needs, and the steps share what is left. A size up to half a step larger than asked is left alone | A larger one would cover the corners of others. A terminal that rounds up would otherwise resize every window. If the size does count, it is given exactly, so that the terminal does not round up again, and a few points at the right or bottom can stay free |
+| A size that a window refused counts only for the same windows in the same space. When one comes or goes, or the gap or layout changes, all are asked again | What a terminal rounds up at one size is not its minimum. A stack of terminals would keep the size of the first and have no strips. A window that really needs more costs a second round of writes then |
+| If a window needs all of one direction, the steps go only the other way | The limit above applies then: one between two others can be covered. If it needs all of both, they share one place |
+| `Navigation.stacked` has the display, as in Fullscreen Layout. Directions go through the order, and so does a move, which swaps two places | Frames that lie on each other have no neighbors |
+| Resizing, Balance and Turn are refused with a reason. **Make Main** is, because there is no main window | They change shares, which a stack does not have |
+| Snapping to a half or a quarter and dropping on another window change nothing. The middle of the top edge is Fullscreen Layout. Another display takes the window to its last place | There are no parts or sides |
+
+When a window comes or goes the steps can change, so each window is written once. A window that keeps a smaller size than asked has its bottom left and top right corners inside its neighbors. One before it can then hide it. Only the keys and the menu reach it.
+
+Earlier versions refuse `settings.json` and `places.json` with the layout `stacked`, like `main`. See `StackedLayoutTests.swift`.
+
 ### Spaces
 
 [Spaces](../Sources/Azulejos/Spaces.swift) asks the window server which Space each display shows and which one each window is on. It uses private calls that only read. If the connection, display list or window membership lookup is unavailable, Azulejos falls back to one Space. Losing only `SLSManagedDisplayIsAnimating` disables direct slide detection. Space notifications and the overview check still work independently.
@@ -248,7 +280,7 @@ Nothing depends on this file. If it is damaged, unreadable or from a newer versi
 | The size changed by 6 points | A resize. The moved edges are applied to the tile, so what the app rounded away does not count |
 | Less | The window snaps back |
 
-After a move the center of the window decides. In the outer quarter of another tile the tile docks to that side, and in the middle the two swap. On another display it moves there. If the pointer was at an edge of a display when the button was last seen down, that decides instead, and the tile is [snapped](#snapping) there. The edges are those of the whole display, and the menu bar counts as the top. The gesture keeps the pointer, so a snap survives a discarded pass. The host samples it with the button, so a tile thrown at an edge and released within about 20 ms can miss it. In Fullscreen Layout only an edge or another display counts (#392). If several windows changed, the focused one was dragged.
+After a move the center of the window decides. In the outer quarter of another tile the tile docks to that side, and in the middle the two swap. On another display it moves there. If the pointer was at an edge of a display when the button was last seen down, that decides instead, and the tile is [snapped](#snapping) there. The edges are those of the whole display, and the menu bar counts as the top. The gesture keeps the pointer, so a snap survives a discarded pass. The host samples it with the button, so a tile thrown at an edge and released within about 20 ms can miss it. In Fullscreen Layout only an edge or another display counts (#392). In the [Stacked layout](#stacked-layout) only another display or the middle of the top counts. If several windows changed, the focused one was dragged.
 
 While a window is dragged, an [outline](../Sources/Azulejos/LandingOutline.swift) shows where it will go. It fades in and out, and glides between places on the same display unless Reduce Motion is on. `Automatic.landing` carries out the drop on a copy of the session, using the same placement logic as the real drop. The pointer and window frames can change between samples. It takes the frames from the window server, because apps are not read during a drag. The moved window that is furthest in front counts. There is no outline for a resize, for a float that stays where it is dropped, during a Space change, in Mission Control, or after a display showed another Space, until the next pass. An app that refuses the size can still end up larger than the outline.
 

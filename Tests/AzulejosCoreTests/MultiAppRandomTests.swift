@@ -20,6 +20,8 @@ private struct Simulation {
   private var lastDisplays: [Display] = []
   /// Windows the user dragged since the last pass that counted. A float may be snapped then.
   private var dragged: Set<UInt32> = []
+  /// Windows that their app moved since then. With the button down that looks like a drag.
+  private var moved: Set<UInt32> = []
 
   /// Whether apps can be told to float.
   private let hasRules: Bool
@@ -295,15 +297,13 @@ private struct Simulation {
     world.log.append("relaunch")
     try world.relaunch()
     world.check("Relaunch")
-    (lastDisplays, dragged) = ([], [])
+    (lastDisplays, dragged, moved) = ([], [], [])
   }
 
   /// What can happen only in sessions with interruptions.
   private mutating func disturb() throws {
     if chance(35) { world.deliver() }
-    if chance(20),
-      let command = Command.assignable.filter({ !$0.isForHost }).randomElement(using: &dice)
-    {
+    if chance(20), let command = choices.pressed.randomElement(using: &dice) {
       world.press(command)
       world.log.append("press \(command.word)")
     }
@@ -398,6 +398,7 @@ private struct Simulation {
       else { return }
       let origin = CGPoint(x: area.minX + CGFloat(id) * 11 + 3, y: area.minY + 5)
       moved(id, in: process, to: CGRect(origin: origin, size: CGSize(width: 405, height: 304)))
+      moved.insert(id)
       world.log.append("move \(id)")
     case 20...22:
       // The user drags an edge or the whole window.
@@ -487,6 +488,9 @@ private struct Simulation {
       } : []
     if !commands.isEmpty { world.log.append("commands \(commands.map(\.word))") }
     defer { (world.heldAt, world.interruptions) = (nil, [:]) }
+    if world.heldAt != nil { dragged.formUnion(moved) }
+    // Also those pressed before. Two of them can send a float away and back.
+    let isIdle = commands.isEmpty && world.queue.entries.isEmpty
     interrupt()
     do {
       try world.pass(
@@ -505,7 +509,7 @@ private struct Simulation {
     }
     if world.crashed { return try relaunch() }
     world.log.append("pass read \(reads.map(\.pid)) wrote \(world.writes)")
-    if !isFinal, commands.isEmpty, world.queue.entries.isEmpty, world.displays == lastDisplays {
+    if !isFinal, isIdle, world.displays == lastDisplays {
       for (slot, float) in floats
       where float.pending == nil && float == world.engine.arrangement.floats[slot] {
         let window = world.engine.tracker.slots.first { $0.id == slot }?.lastSeen.id
@@ -514,7 +518,7 @@ private struct Simulation {
           "Float \(slot) is written without a reason: \(log.suffix(12))")
       }
     }
-    dragged = []
+    (dragged, moved) = ([], [])
     lastDisplays = world.displays
     world.overview = false
     world.check("After \(log.suffix(10).joined(separator: ", "))")
@@ -656,6 +660,12 @@ func interruptedRandomSessionsKeepEveryInvariant(seed: UInt64) throws {
 /// The same with the Main layout too.
 @Test(arguments: 0..<(isStress ? 3000 : 60) as Range<UInt64>)
 func interruptedRandomSessionsWithMainKeepEveryInvariant(seed: UInt64) throws {
+  try runInterrupted(seed: seed, choices: .withMain)
+}
+
+/// The same with the Stacked layout too, and often.
+@Test(arguments: 0..<(isStress ? 3000 : 60) as Range<UInt64>)
+func interruptedRandomSessionsWithStacksKeepEveryInvariant(seed: UInt64) throws {
   try runInterrupted(seed: seed, choices: .current)
 }
 
@@ -672,9 +682,19 @@ private func runInterrupted(seed: UInt64, choices: Choices) throws {
 /// All of these with the Main layout too.
 @Test(arguments: 0..<300 as Range<UInt64>)
 func longRandomSessionsWithMainKeepEveryInvariant(seed: UInt64) throws {
+  try runLong(seed: seed, choices: .withMain)
+}
+
+/// All of these with the Stacked layout too, and often.
+@Test(arguments: 0..<300 as Range<UInt64>)
+func longRandomSessionsWithStacksKeepEveryInvariant(seed: UInt64) throws {
+  try runLong(seed: seed, choices: .current)
+}
+
+private func runLong(seed: UInt64, choices: Choices) throws {
   var simulation = Simulation(
     seed: seed, spaces: seed % 4 > 1, rules: seed % 3 == 0, takesOver: seed % 5 < 2,
-    choices: .current)
+    choices: choices)
   do { try simulation.run(steps: 80) } catch {
     Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
   }

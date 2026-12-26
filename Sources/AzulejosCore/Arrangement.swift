@@ -106,6 +106,12 @@ public struct Arrangement: Sendable {
   public internal(set) var unplaced: Set<Int> = []
   /// How the tiles of each display are arranged. One that is away keeps what it had.
   var layouts: [UInt32: TileLayout] = [:]
+  /// The windows of each stack and its room, as its sizes were asked for. See `forgetSizes`.
+  private var stacks: [Home: Stack] = [:]
+  private struct Stack: Equatable {
+    var slots: Set<Int>
+    var room: Room
+  }
   /// The apps that become main, and what that means for each slot. See `MainRule`.
   var mainApps: Set<String> = []
   var mainRules: [Int: MainRule] = [:]
@@ -221,11 +227,30 @@ public struct Arrangement: Sendable {
       edited[id] = tiling
     }
     shareMain()
+    forgetSizes()
     corners = corners.filter { present.contains($0.key) }
     for display in self.displays where display.showsDesktop {
       guard let room = rooms[display.id] else { continue }
       for tile in view(display.id).frames(in: room) {
         corners[tile.slot] = homes[tile.slot]?.display == display.id ? tile.frame.origin : nil
+      }
+    }
+  }
+
+  /// All windows of a stack are asked for one size, which is another one when windows come or go. What a
+  /// terminal rounds up from the old one would then look like its minimum, and nothing would be left
+  /// for the strips. So each stack asks again, and so does the layout after it.
+  private mutating func forgetSizes() {
+    for display in displays {
+      let home = self.home(on: display.id)
+      let view = self.view(display.id)
+      let stack = rooms[display.id].flatMap { room in
+        view.isStacked ? Stack(slots: Set(view.tree.slots), room: room) : nil
+      }
+      guard stacks[home] != stack else { continue }
+      stacks[home] = stack
+      for slot in view.tree.slots {
+        for id in tilings.keys { tilings[id]?.minimums[slot] = nil }
       }
     }
   }
@@ -441,7 +466,10 @@ public struct Arrangement: Sendable {
     guard after.learn(slot, asked: target, got: actual, in: room) else { return false }
     let small =
       actual.width - target.width <= Self.grid && actual.height - target.height <= Self.grid
-    if small, !after.shown(in: room).hasSameShape(as: before.shown(in: room)) { return false }
+    // A stack has no shape, and `Tiling.learn` leaves such a size alone if the strips can bear it.
+    if small, !before.isStacked, !after.shown(in: room).hasSameShape(as: before.shown(in: room)) {
+      return false
+    }
     tilings[home]?.minimums[slot] = after.minimums[slot]
     return true
   }
