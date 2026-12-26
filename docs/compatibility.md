@@ -102,7 +102,7 @@ Each display has one fixed workspace with a separate arrangement per macOS Space
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| Independent display layouts | Each display has its own tiles | Supported | B1, T7 | Also its own choice of dwindle, columns, rows or main. `displaysReconnectAndTabKeepsWeightedSlot`, `aLayoutCommandChangesOnlyTheDisplayWithFocus` |
+| Independent display layouts | Each display has its own tiles | Supported | B1, T7 | Also its own choice of dwindle, columns, rows, main or stacked. `displaysReconnectAndTabKeepsWeightedSlot`, `aLayoutCommandChangesOnlyTheDisplayWithFocus` |
 | Unplug and reconnect | Windows fall back to the main display and return | Partial | T4 | Trees return unchanged. The fallback is the display with the best overlap instead of main. Live check in T4. `treesReturnAfterADisplayWasAway` |
 | Pause on the built-in display | `pause_on_builtin_display` stops tiling without an external display | Unassigned | None | |
 | macOS Spaces | Assumes one Space per display. Holds changes while Spaces move and restores layouts on return. | Supported | W3 | Each Space has its own tiles on every display. Not tried on a real desktop. `longRandomSessionsAcrossSpacesKeepEveryInvariant` |

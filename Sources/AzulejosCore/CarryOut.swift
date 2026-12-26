@@ -94,6 +94,7 @@ extension Automatic {
     }
     let refusal =
       switch command {
+      case .turn where arrangement.view(display).isStacked: CommandQueue.Refusal.stacked
       case .move(let direction): move(subject, on: display, toward: direction, &pass)
       case .sendNext: send(subject, from: display, by: 1, &pass)
       case .sendPrevious: send(subject, from: display, by: -1, &pass)
@@ -215,7 +216,7 @@ extension Automatic {
       tiles: plan.map {
         .init(slot: $0.slot, display: $0.display, frame: $0.target, window: windows[$0.slot])
       }, recency: arrangement.recency,
-      stacked: Set(displays.map(\.id).filter { arrangement.view($0).isFullscreen }))
+      stacked: Set(displays.map(\.id).filter { arrangement.view($0).hasOverlaps }))
   }
 
   // MARK: Windows
@@ -294,6 +295,7 @@ extension Automatic {
     _ slot: Int, on display: UInt32, _ command: Command
   ) -> CommandQueue.Refusal? {
     guard arrangement.floats[slot] == nil else { return .floating }
+    guard !arrangement.view(display).isStacked else { return .stacked }
     guard !arrangement.view(display).isFullscreen else { return .fullscreen }
     return done(
       edit { arrangement in

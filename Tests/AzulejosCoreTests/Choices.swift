@@ -5,6 +5,8 @@
 struct Choices {
   let layouts: [TileLayout]
   let commands: [Command]
+  /// Those that are pressed between passes when a session is interrupted.
+  let pressed: [Command]
 
   /// Those of 2026-12-25, before the Main layout.
   static let recorded = Choices(
@@ -14,9 +16,23 @@ struct Choices {
       .move(.left), .move(.right), .move(.up), .move(.down), .sendPrevious, .sendNext, .larger,
       .smaller, .balance, .turn, .fullscreen, .float, .nextLayout, .layout(.dwindle),
       .layout(.columns), .layout(.rows), .widerGap, .narrowerGap,
-    ])
-  /// All there are now. Main is drawn more often, because it is what these seeds are for.
+    ], pressed: beforeStacked)
+  /// Later on 2026-12-25, before the Stacked layout. Main is drawn more often, because it is what these
+  /// seeds are for.
+  static let withMain = Choices(
+    layouts: [.dwindle, .columns, .rows, .main, .main, .main],
+    commands: beforeStacked + [.layout(.main), .makeMain, .makeMain], pressed: beforeStacked)
+  /// All there are now, and Stacked more often.
   static let current = Choices(
-    layouts: TileLayout.allCases + [.main, .main],
-    commands: Command.assignable.filter { $0 != .stop } + [.layout(.main), .makeMain, .makeMain])
+    layouts: TileLayout.allCases + Array(repeating: .stacked, count: 5),
+    commands: assignable + [.layout(.stacked), .layout(.stacked)], pressed: assignable)
+
+  private static let assignable = Command.assignable.filter { $0 != .stop }
+  private static let beforeStacked: [Command] =
+    Direction.allCases.map { .focus($0) } + [.focusNext, .focusPrevious]
+    + Direction.allCases.map { .move($0) } + [
+      .sendPrevious, .sendNext, .larger, .smaller, .balance, .turn, .fullscreen, .makeMain, .float,
+      .nextLayout, .layout(.dwindle), .layout(.columns), .layout(.rows), .layout(.main), .widerGap,
+      .narrowerGap,
+    ]
 }

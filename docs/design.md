@@ -64,6 +64,8 @@ Each display has its own layout, decided on 2026-12-23. Its Spaces share it, so 
 
 **Main apps**, decided on 2026-12-25, make a browser the main window without a command each time. The list decides only when a window opens, so it never works against Make Main. A share changed by hand is about this window for now and not a new setting, so the list keeps its number and applies it the next time. The range is 50% to 90%: below that it is not the main window, and above it the stack is of no use.
 
+**Stacked**, decided on 2026-12-25, makes the window with focus as large as possible and leaves a strip of each other one to click. The windows never move when the focus changes. Giving the front window a place of its own was considered and dropped, because every click would then move several windows. So all have one size, and which corner of a window shows depends on what macOS has in front of it. See the [comparison](architecture.md#stacked-layout). The steps have no setting, and the limits of a sixth and of 10 points are choices, not measurements.
+
 ## Workspaces
 
 Each display has one fixed workspace. A window never changes display on its own. It moves only when the user moves it, or while its display is disconnected, and then it returns. Opening or closing a window rearranges only the display it is on.

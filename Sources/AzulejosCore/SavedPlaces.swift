@@ -133,6 +133,8 @@ extension Arrangement {
     var tiles = Tiling(tiling.tree, main: tiling.main)
     tiles.isFullscreen = tiling.isFullscreen
     tiles.sync(places, beside: nil, layout: layout(on: home.display), in: room)
+    // The file says that for the display.
+    tiles.isStacked = false
     return tiles.tree.isEmpty ? nil : tiles
   }
 }

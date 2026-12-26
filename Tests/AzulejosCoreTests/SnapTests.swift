@@ -40,7 +40,10 @@ private func take(_ id: UInt32, to x: CGFloat, _ y: CGFloat, _ world: World) thr
   world.check()
 }
 
-@Test(arguments: TileLayout.allCases)
+/// A stack has no parts of a display, see `aStackHasNoParts`.
+private let layoutsWithParts = TileLayout.allCases.filter { $0 != .stacked }
+
+@Test(arguments: layoutsWithParts)
 func aLoneTileGetsThePartItIsTakenTo(_ layout: TileLayout) throws {
   let world = try desk(1, layout: layout)
   #expect(world.frame(1) == area)
@@ -68,7 +71,7 @@ func aLoneTileGetsThePartItIsTakenTo(_ layout: TileLayout) throws {
   #expect(try world.stop().isEmpty && world.frame(1) == home(1))
 }
 
-@Test(arguments: TileLayout.allCases)
+@Test(arguments: layoutsWithParts)
 func theNextWindowFillsTheEmptyPlace(_ layout: TileLayout) throws {
   let world = try desk(1, layout: layout)
   try take(1, to: 0, 0, world)

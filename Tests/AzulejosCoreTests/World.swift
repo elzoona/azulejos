@@ -460,7 +460,8 @@ final class World: Journal, @unchecked Sendable {
       Set(plan.map(\.slot)).isDisjoint(with: arrangement.floats.keys), "A float has a tile",
       sourceLocation: sourceLocation)
     #expect(Set(arrangement.recency).isSubset(of: slots.map(\.id)), label)
-    let stacked = Set(displays.map(\.id).filter { arrangement.view($0).isFullscreen })
+    let stacked = Set(displays.map(\.id).filter { arrangement.view($0).hasOverlaps })
+    for display in displays { checkStack(on: display, sourceLocation: sourceLocation) }
     for (index, tile) in plan.enumerated() {
       let area = displays.first { $0.id == tile.display }?.area
       #expect(area?.contains(tile.target.origin) == true, label, sourceLocation: sourceLocation)
@@ -477,6 +478,28 @@ final class World: Journal, @unchecked Sendable {
           entry.frame == window.home, "Window \(entry.id) lost its first original",
           sourceLocation: sourceLocation)
       }
+    }
+  }
+}
+
+extension World {
+  /// Whatever is in front, every window of a stack that has a place for itself can be clicked at its top
+  /// right and bottom left corner. The Stacked layout promises that, see `Cascade`.
+  private func checkStack(on display: Display, sourceLocation: SourceLocation) {
+    let view = engine.arrangement.view(display.id)
+    guard view.isStacked, !view.isFullscreen else { return }
+    let frames = engine.plan.filter { $0.display == display.id }.map(\.target)
+    #expect(Set(frames.map(\.width)).count <= 1, "Sizes differ", sourceLocation: sourceLocation)
+    #expect(Set(frames.map(\.height)).count <= 1, "Sizes differ", sourceLocation: sourceLocation)
+    #expect(
+      frames.allSatisfy(display.area.contains), "Off the display", sourceLocation: sourceLocation)
+    // A window that needs nearly all of one direction leaves no room for steps there.
+    let isTight = view.minimums.values.contains {
+      $0.width > display.area.width * 0.8 || $0.height > display.area.height * 0.8
+    }
+    for (first, second) in zip(frames, frames.dropFirst()) where !isTight && first != second {
+      let step = CGPoint(x: second.minX - first.minX, y: second.minY - first.minY)
+      #expect(min(step.x, step.y) >= 10, "No strip to click", sourceLocation: sourceLocation)
     }
   }
 }

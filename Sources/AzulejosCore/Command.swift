@@ -42,9 +42,8 @@ public enum Command: Hashable, Sendable {
     Direction.allCases.map { .focus($0) } + [.focusNext, .focusPrevious]
     + Direction.allCases.map { .move($0) } + [
       .sendPrevious, .sendNext, .larger, .smaller, .balance, .turn, .fullscreen, .makeMain, .float,
-      .nextLayout, .layout(.dwindle), .layout(.columns), .layout(.rows), .layout(.main), .widerGap,
-      .narrowerGap,
-      .stop,
+      .nextLayout, .layout(.dwindle), .layout(.columns), .layout(.rows), .layout(.main),
+      .layout(.stacked), .widerGap, .narrowerGap, .stop,
     ]
 
   /// Its name in the settings file. Independent of the labels in the UI.
@@ -69,6 +68,7 @@ public enum Command: Hashable, Sendable {
     case .layout(.columns): "layout-columns"
     case .layout(.rows): "layout-rows"
     case .layout(.main): "layout-main"
+    case .layout(.stacked): "layout-stacked"
     case .nextLayout: "layout-next"
     case .displayLayout: "layout-display"
     case .defaultLayout: "layout-default"
@@ -213,6 +213,7 @@ public struct CommandQueue: Sendable {
     case floating = "the window floats"
     case fullscreen = "Fullscreen Layout is on"
     case noMain = "the layout of this display has no main window"
+    case stacked = "stacked windows all have the same size"
     case unchanged = "there is nothing to change"
   }
 
