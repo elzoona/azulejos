@@ -96,7 +96,9 @@ func invalidSettingsUseDefaultsAndStayUntouched(_ text: String) throws {
       let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
       #expect(manager.rule(for: "com.apple.calculator") == .float)
       #expect(manager.rule(for: "com.apple.stickies") == .float)
-      #expect(manager.rule(for: "com.apple.systempreferences") == .tile)
+      // It cannot be wider than about 740 points, so a tile would keep an empty strip.
+      #expect(manager.rule(for: "com.apple.systempreferences") == .float)
+      #expect(manager.rule(for: "com.apple.finder") == .tile)
       manager.setRule(.tile, for: "com.apple.calculator")
       manager.setRule(.float, for: "test.Player")
       manager.setRule(.ignore, for: "test.Editor")
@@ -112,6 +114,50 @@ func invalidSettingsUseDefaultsAndStayUntouched(_ text: String) throws {
       #expect(!manager.choice.isChanged(bundle))
     }
     #expect(manager.choice == AppChoice())
+  }
+}
+
+/// A saved list is complete only for the defaults that its version had.
+@Test(arguments: [#"["com.apple.stickies"]"#, "[]"])
+@MainActor func aNewDefaultFloatReachesSavedSettingsOnce(_ floating: String) throws {
+  try withFolder { folder, file in
+    let settings = "com.apple.systempreferences"
+    func write(_ rest: String) throws {
+      try Data(#"{"version":1,"layout":"rows","gap":12,"floating":\#(floating)\#(rest)}"#.utf8)
+        .write(to: file)
+    }
+    @MainActor func launched() -> Manager {
+      Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
+    }
+    try write("")
+    do {
+      let manager = launched()
+      #expect(manager.rule(for: settings) == .float)
+      #expect(manager.rule(for: "com.apple.calculator") == .tile, "The user turned that one off")
+      let saved = try #require(try SettingsFile(directory: folder).load())
+      #expect(saved.choice == manager.choice, "The file says what is in force")
+      #expect(try String(contentsOf: file, encoding: .utf8).contains(settings))
+    }
+    do {
+      let manager = launched()
+      #expect(manager.rule(for: settings) == .float)
+      manager.setRule(.tile, for: settings)
+    }
+    #expect(launched().rule(for: settings) == .tile, "It does not come back")
+    // A reload takes the file as it is and does not write it.
+    do {
+      let manager = launched()
+      try write("")
+      let text = try String(contentsOf: file, encoding: .utf8)
+      manager.perform(.reload)
+      #expect(manager.rule(for: settings) == .tile)
+      #expect(try String(contentsOf: file, encoding: .utf8) == text)
+    }
+    // Whoever decided about it before keeps that.
+    try write(#","included":["com.apple.SystemPreferences"]"#)
+    #expect(launched().rule(for: settings) == .tile)
+    try write(#","excluded":["com.apple.systempreferences"]"#)
+    #expect(launched().rule(for: settings) == .ignore)
   }
 }
 

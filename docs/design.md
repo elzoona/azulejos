@@ -46,7 +46,11 @@ Since the beta of 2026-12-24 Azulejos tiles all apps as soon as it is open, like
 
 A float is a window that is excluded from the layout. There is one such state. Pinned windows were removed on 2026-12-23. The name suggests a window fixed in place, and the only difference was that commands ignored it.
 
-Since 2026-12-24 an app can be set to float. The rule decides about new windows and changes the open ones once. It does not hold on to them, so ⌃⌥⌘F still works for each window. Only small Apple utilities float by default: Calculator, Digital Color Meter and Stickies. Password managers, launchers and System Settings are a matter of taste, so the user decides about them in Settings.
+Since 2026-12-24 an app can be set to float. The rule decides about new windows and changes the open ones once. It does not hold on to them, so ⌃⌥⌘F still works for each window. Only small Apple apps float by default: Calculator, Digital Color Meter, Stickies and System Settings. Password managers and launchers are a matter of taste, so the user decides about them in Settings.
+
+System Settings was added on 2026-12-26. It cannot be as wide as a tile, which left an empty strip on the display. As a tile it would also resize the other windows each time it opens and closes, and most people open it briefly.
+
+Since the same day the neighbors of a tile take what its window cannot fill. So **Float** and **Tile** in Settings → Apps are the choice for such an app, and no other setting was added. A default that a version adds also applies to saved settings, once. It is written to `settings.json` at launch, because the file is the source of truth. Before, a saved list was never changed, so only new users would have had it.
 
 Floats snap to edges like windows do in macOS and Rectangle. This is our own snapping. The one of macOS has a single switch for all windows, so with it on, macOS would also move the tiles.
 
@@ -78,7 +82,7 @@ Directional focus, tile moves and window cycling can cross displays.
 
 Shared workspaces that span all displays, like virtual desktops in GNOME, are macOS Spaces with "Displays have separate Spaces" turned off. This was chosen on 2026-12-23 to keep the manager simple. Azulejos has no workspace mode of its own, hides nothing and needs no parking. Separate Spaces stay on, because otherwise a fullscreen video turns the other displays black. That is the main setup to build and test for. The [Spaces implementation](architecture.md#spaces) tracks arrangements in both configurations. The automatic loop waits for detected transitions. P2 and T4 still need to verify that behavior on real displays.
 
-Sending a window to another Space has no public API, so there is no command for it. The user drags the window in Mission Control. See D2 in the [roadmap](roadmap.md#deferred-candidates).
+Sending a window to another Space has no public API, so there is no command for it. The user drags the window in Mission Control. Private calls have stopped working in past releases. Holding the title bar while macOS switches Spaces moves the pointer and is not confirmed on macOS 27.
 
 ## Remembered places
 

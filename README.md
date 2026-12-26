@@ -1,6 +1,6 @@
 # <img src="site/tile.svg" width="38" height="38" alt=""> Azulejos
 
-Azulejos is a Swift 6 window manager for macOS 15 and later, now in beta, and yes, it is _vibecoded_ (I have zero experience with Swift). It lives in the menu bar and tiles the windows of all apps on every display as soon as it is open. You can set an app to float or be ignored. When you stop, it attempts to restore the original frames. Quitting does the same unless you [choose otherwise](#when-you-quit). Each display keeps a separate arrangement for each macOS Space. Azulejos never parks windows offscreen.
+Azulejos is a Swift 6 window manager for macOS 15 and later, now in beta, and yes, it is _vibecoded_ (I have zero experience with Swift). It tiles the windows of all apps on every display as soon as it is open. You can set an app to float or be ignored. When you stop, it attempts to restore the original frames. Quitting does the same unless you [choose otherwise](#when-you-quit). Each display keeps a separate arrangement for each macOS Space. Azulejos never parks windows offscreen.
 
 It is written from scratch and inspired by some features of [Spaceman](https://github.com/anomalyco/spaceman). See the [history](#history).
 
@@ -34,11 +34,12 @@ Everything is saved in `~/.config/azulejos/settings.json`, created on first laun
 | `version` | 1 |
 | `layout` | The default layout: `dwindle`, `columns`, `rows`, [`main`](#main), [`stacked`](#stacked) or [`fullscreen`](#fullscreen). Displays without one of their own use it, also those you connect later |
 | `layouts` | The layout of each display you chose one for, by the UUID that macOS gives the display. Choose them in the window, the menu bar or Settings. It is kept while a display is disconnected |
-| `beforeFullscreen` | What the displays with the [`fullscreen`](#fullscreen) layout had before, by the same UUIDs, and the default layout before it under `default`. ⌃⌥↩ goes back to it |
+| `beforeFullscreen` | What the displays with the [`fullscreen`](#fullscreen) layout had before, by the same UUIDs, and the default layout before it under `default`. `⌃⌥↩︎` goes back to it |
 | `gap` | 0 to 48 points between tiles and around the edges, default 8 |
 | `newApps` | Whether apps you did not decide about are tiled. True by default. If false, they are [ignored](#apps) |
 | `included`, `excluded` | Bundle identifiers of the apps you decided to manage or to ignore |
-| `floating` | Bundle identifiers of all apps that [float](#floats). If the key is missing, those are Calculator, Digital Color Meter and Stickies |
+| `floating` | Bundle identifiers of all apps that [float](#floats). If the key is missing, those are Calculator, Digital Color Meter, Stickies and System Settings |
+| `knownFloats` | The apps that floated by default when the file was saved. A default that a later version adds is not listed here. Azulejos then adds it to both lists in this file when it starts, unless the app is in `included` or `excluded`. To tile one of the defaults, remove it from `floating` and leave it here. If the key is missing, those are Calculator, Digital Color Meter and Stickies |
 | `shortcuts` | The shortcuts you changed, such as `"float": "control+option+k"`. Empty text turns one off |
 | `menuWindows` | What the [menu](#menu-bar) shows of your windows: `floats`, `names` or `hidden`. If the key is missing or wrong, it is `floats` |
 | `whenQuitting` | What happens to your windows [when you quit](#when-you-quit): `restore` or `leave`. If the key is missing or wrong, it is `restore` |
@@ -48,7 +49,7 @@ Files of earlier previews lack some of these keys and still load. A shortcut ent
 
 ### Edit the file
 
-Change the file in any editor, save it, then choose **Reload Settings** in the [menu](#menu-bar) or press ⌃⌥⌘R while tiling is on. This has the same effect as making the changes in the settings window. Windows of apps that you ignore now get their original frames back, a new float rule changes the open windows once, and the shortcuts are registered again. A key that you removed has its default. Reloading a file without changes moves nothing.
+Change the file in any editor, save it, then choose **Reload Settings** in the [menu](#menu-bar) or press `⌃⌥⌘R` while tiling is on. This has the same effect as making the changes in the settings window. Windows of apps that you ignore now get their original frames back, a new float rule changes the open windows once, and the shortcuts are registered again. A key that you removed has its default. Reloading a file without changes moves nothing.
 
 Azulejos reads the file only when it opens and when you reload it. Any change in the settings window, the menu or by a layout or gap shortcut writes the whole file, with everything that is in force. So reload right after you edit, or that change overwrites your edit. Reloading itself never writes the file. A change that was not carried out yet when you reload, such as a layout shortcut that waits, is dropped.
 
@@ -65,8 +66,8 @@ The **Main** layout gives one window three quarters of the display and stacks th
 
 - When you choose Main, the window with focus becomes the main one. It stays that when you focus another.
 - New windows always join the stack, also another window of the same app. The only exception is the first window of a [main app](#main-apps).
-- To change which window is main, focus one and press ⌃⌥⌘↩, or choose **Make Main** in the menu under **Window Commands → Move Window**. The two change places.
-- Resize the main window with the pointer or with ⌃⌥= and ⌃⌥-. It keeps that share, also when it was alone for a while. Only a window that cannot be narrow enough for the stack takes more, for as long as it is there.
+- To change which window is main, focus one and press `⌃⌥⌘↩︎`, or choose **Make Main** in the menu under **Window Commands → Move Window**. The two change places.
+- Resize the main window with the pointer or with `⌃⌥=` and `⌃⌥-`. It keeps that share, also when it was alone for a while. Only a window that cannot be narrow enough for the stack takes more, for as long as it is there.
 - When you close the main window, the first of the stack gets its place. While it is minimized, that one fills in.
 
 #### Main apps
@@ -89,23 +90,23 @@ The **Stacked** layout puts the windows of a display on top of each other. The o
 - The steps between windows are 28 points, about a title bar. With many windows they get smaller, so that all of them together take at most a sixth of the width and the height. No step is below 10 points. Windows that find no place then share the last one, where only the front one shows. On this display that starts with the 15th. Focus Next Window and Focus Previous Window still reach them.
 - macOS decides which of the windows behind is further in front. A window always shows its top right and bottom left corner, and usually a whole strip at the top and the left, or at the bottom and the right.
 - The buttons to close, minimize and zoom work in windows behind too. Click beside them.
-- New windows go to the last place. ⌃⌥← and ⌃⌥↑ move a window one place back, ⌃⌥→ and ⌃⌥↓ one further. At the ends they lead to the next display. HJKL move the focus the same way.
+- New windows go to the last place. `⌃⌥←` and `⌃⌥↑` move a window one place back, `⌃⌥→` and `⌃⌥↓` one further. At the ends they lead to the next display. `⌃⌥⌘H`, `⌃⌥⌘J`, `⌃⌥⌘K` and `⌃⌥⌘L` move the focus the same way.
 - Sizes, Balance, Turn and Make Main do nothing here, and the log says why. A window that you drag or resize goes back to its place, unless you take it to another display or to the middle of the top edge for the [Fullscreen](#fullscreen) layout.
 - The gap applies to the edges of the display.
 - If a window needs more than five sixths of the display, all windows get that size and the steps get smaller. A window that stays smaller than the others can be hidden completely while one before it is in front.
 
 ### Fullscreen
 
-With the **Fullscreen** layout every window of a display covers all of it, up to the gap. The one with focus is in front. Choose it like any other layout, press ⌃⌥↩, or drag a window to the middle of the top edge. It is not the fullscreen mode of macOS, which gives a window a Space of its own.
+With the **Fullscreen** layout every window of a display covers all of it, up to the gap. The one with focus is in front. Choose it like any other layout, press `⌃⌥↩︎`, or drag a window to the middle of the top edge. It is not the fullscreen mode of macOS, which gives a window a Space of its own.
 
 - It holds for all Spaces of the display, and for windows that open there or that you take there. It stays until you choose another layout, also when all windows close or after a restart.
-- ⌃⌥↩ again goes back to the layout before, with the same tiles and sizes. So does taking a window to another edge or a corner, which then gets that part. Behind Fullscreen new windows get tiles too. If you go on to a different layout, that arranges the windows anew.
+- `⌃⌥↩︎` again goes back to the layout before, with the same tiles and sizes. So does taking a window to another edge or a corner, which then gets that part. Behind Fullscreen new windows get tiles too. If you go on to a different layout, that arranges the windows anew.
 - Focus and Focus next go through the windows. Sizes, Balance, Turn and Make Main do nothing here, and the log says why.
 - The menu, **Settings → Layout** and `settings.json` all show it. Until 2026-12-26 it was a switch beside the layout, which the settings did not show. The update turns it off everywhere.
 
 ### Apps
 
-Azulejos tiles every app except those in **Settings → Apps**. **Add App** adds one, running or not, and it floats until you choose something else. The button beside an app removes it, so it is tiled again. Calculator, Digital Color Meter and Stickies float by default. They have their own list, where you can tile them too.
+Azulejos tiles every app except those in **Settings → Apps**. **Add App** adds one, running or not, and it floats until you choose something else. The button beside an app removes it, so it is tiled again. Calculator, Digital Color Meter, Stickies and System Settings float by default. They have their own list, where you can tile them too.
 
 | Choice | What Azulejos does |
 | --- | --- |
@@ -131,7 +132,7 @@ Beside the settings, `places.json` remembers where windows belong, see [after a 
 
 A move that times out can arrive after Stop. Retry restoration in General once the window moves, even if the app rounded its size. Azulejos can put the previous tile back while keeping the original saved. If the window stays at its original frame or the previous tile, recovery can remain pending until the window closes or the app exits. Save your work before closing it.
 
-Choose **Settings → General → Show Log**, or press **⇧⌘L** while a window of Azulejos is in front. Choose **Copy latest error**. Errors name the app when it is known. If a window did not end up where it should, the error gives the wanted and the actual size and position. A failed Accessibility call includes its operation, attribute where applicable, symbolic error and numeric code. The window number is its position in that observation.
+Choose **Settings → General → Show Log**, or press `⇧⌘L` while a window of Azulejos is in front. Choose **Copy latest error**. Errors name the app when it is known. If a window did not end up where it should, the error gives the wanted and the actual size and position. A failed Accessibility call includes its operation, attribute where applicable, symbolic error and numeric code. The window number is its position in that observation.
 
 The Activity Log keeps the latest 200 events in memory, newest first. Use **Errors only**, select text, copy an individual entry, or choose **Copy all** for the complete history including hidden rows. **Clear** removes the history. Closing the log preserves entries until you quit. No log file is written.
 
@@ -155,7 +156,7 @@ With multiple identities, set `AZULEJOS_SIGNING_IDENTITY` to the 40-character fi
 
 ## Test real windows
 
-Use an isolated desktop with disposable windows. For the sample app, run `open ".build/app/Test Windows.app"`. It opens three windows, and ⌘N adds one. Keep them open until you verify restoration.
+Use an isolated desktop with disposable windows. For the sample app, run `open ".build/app/Test Windows.app"`. It opens three windows, and `⌘N` adds one. Keep them open until you verify restoration.
 
 1. Pause or quit every other window manager, including the installed Rust app, Spacegaucho. Confirm parked windows have been restored. Quit Rectangle in particular. The default shortcuts use the same keys, and macOS can give both apps a key without telling either.
 2. Open Azulejos and turn off **Tile windows** in **Settings → General** right away. Allow it under Accessibility if needed. For repeated builds, see [signing](#keep-accessibility-permission-across-rebuilds).
@@ -182,7 +183,7 @@ If you turn off Accessibility access, tiling stops and the original frames stay 
 
 Click the [monochrome tile](Sources/Azulejos/MenuTile.svg) in the menu bar to see each display’s layout and managed windows, including floats. Click a window to bring it forward. A checkmark shows which listed window has focus. If none has focus, no row is checked.
 
-The button at the end of a row sets its app to float, or tiles it again. This is the same as in [Settings → Apps](#apps): it lasts, the app appears in that list, and all its windows follow. The button is lit while the window floats. It brings nothing forward and leaves the menu open. To float a single window for now, use ⌃⌥⌘F. The button of a window that differs from its app changes only that window, and so does that of an app without a bundle identifier. It is there only while tiling is on. With the keyboard, choose a row with ↑ and ↓, then press Space for the button or ↩ to bring the window forward.
+The button at the end of a row sets its app to float, or tiles it again. This is the same as in [Settings → Apps](#apps): it lasts, the app appears in that list, and all its windows follow. The button is lit while the window floats. It brings nothing forward and leaves the menu open. To float a single window for now, use `⌃⌥⌘F`. The button of a window that differs from its app changes only that window, and so does that of an app without a bundle identifier. It is there only while tiling is on. With the keyboard, choose a row with `↑` and `↓`, then press `Space` for the button or `↩︎` to bring the window forward.
 
 **Settings → General → Windows in the menu** has three choices: **With float buttons**, **Names only** and **Hidden**. The displays with their layouts and all other items stay in all three.
 
@@ -217,34 +218,34 @@ Shortcuts work only during automatic tiling. Change, clear or reset each one in 
 
 | Shortcut | Action |
 | --- | --- |
-| ⌃⌥ and an arrow | Move the tile past its neighbor, then to the side of all others, then onto the next display |
-| ⌃⌥⌘H / ⌃⌥⌘J / ⌃⌥⌘K / ⌃⌥⌘L | Focus the window to the left, below, above or to the right, also on the next display |
-| ⌃⌥⌘← / ⌃⌥⌘→ | Send the window to the previous or next display. Focus goes with it, the pointer stays |
-| ⌃⌥= / ⌃⌥- | Make the tile 50 points larger or smaller |
-| ⌃⌥⌫ | Balance the split |
-| ⌃⌥↩ | Give the display with focus the [Fullscreen](#fullscreen) layout, or the one it had before that |
-| ⌃⌥⌘↩ | Make the window the [main](#main) one of its display |
-| ⌃⌥⌘T | Turn the outermost split of the display |
-| ⌃⌥⌘F | Float the window, which takes it out of the layout, or put it back |
-| ⌃⌥⌘Space | Switch the display with focus between dwindle, columns, rows, main, stacked and fullscreen. This arranges its windows again, on all its Spaces |
-| ⌃⌥⌘= / ⌃⌥⌘- | Widen or narrow the gap by 2 points, from 0 to 48 |
-| ⌃⌥⌘R | [Reload the settings file](#edit-the-file) |
-| ⌃⌥⌘⎋ | Stop and restore original frames |
+| `⌃⌥` and an arrow | Move the tile past its neighbor, then to the side of all others, then onto the next display |
+| `⌃⌥⌘H` / `⌃⌥⌘J` / `⌃⌥⌘K` / `⌃⌥⌘L` | Focus the window to the left, below, above or to the right, also on the next display |
+| `⌃⌥⌘←` / `⌃⌥⌘→` | Send the window to the previous or next display. Focus goes with it, the pointer stays |
+| `⌃⌥=` / `⌃⌥-` | Make the tile 50 points larger or smaller |
+| `⌃⌥⌫` | Balance the split |
+| `⌃⌥↩︎` | Give the display with focus the [Fullscreen](#fullscreen) layout, or the one it had before that |
+| `⌃⌥⌘↩︎` | Make the window the [main](#main) one of its display |
+| `⌃⌥⌘T` | Turn the outermost split of the display |
+| `⌃⌥⌘F` | Float the window, which takes it out of the layout, or put it back |
+| `⌃⌥⌘Space` | Switch the display with focus between dwindle, columns, rows, main, stacked and fullscreen. This arranges its windows again, on all its Spaces |
+| `⌃⌥⌘=` / `⌃⌥⌘-` | Widen or narrow the gap by 2 points, from 0 to 48 |
+| `⌃⌥⌘R` | [Reload the settings file](#edit-the-file) |
+| `⌃⌥⌘⎋` | Stop and restore original frames |
 
 Dwindle, columns, rows, main and stacked can also have a shortcut each, and so can focusing the previous or next window. They have none by default.
 
-Character keys follow your keyboard layout. On a German keyboard `=` is ⇧0, so press ⌃⌥⇧0. A shortcut that you need for typing on the current layout, such as ⌥L for @, is not taken. The Shortcuts pane says why a shortcut does not work. The others keep working. You can still pause from the menu bar or stop from the window.
+Character keys follow your keyboard layout. On a German keyboard `=` is `⇧0`, so press `⌃⌥⇧0`. A shortcut that you need for typing on the current layout, such as `⌥L` for @, is not taken. The Shortcuts pane says why a shortcut does not work. The others keep working. You can still pause from the menu bar or stop from the window.
 
 - **Quit Rectangle and other window managers.** macOS can accept a shortcut that another app also has. Then both apps act on it, and neither can tell.
 - macOS may list a shortcut as its own. The pane shows that as a note, and the shortcut may still work. You can turn the one of macOS off in System Settings under **Keyboard → Keyboard Shortcuts**.
-- VoiceOver uses ⌃⌥ by default. Choose other keys for it or here.
+- VoiceOver uses `⌃⌥` by default. Choose other keys for it or here.
 - While a password is typed, macOS can withhold keys from other apps. The menu bar item says so until that ends.
 
 ### Floats
 
 A float leaves the layout and stays where you put it, at any size. It belongs to the display its center is on. If that display is disconnected, the float moves to another one and returns later. macOS has no public way to keep another app's window above all others, so a float can be covered.
 
-Calculator, Digital Color Meter and Stickies float by default. Set any other app to float in **Settings → Apps** or with its button in the [menu](#menu-bar). This changes its open windows once and applies to those it opens later. You can still tile or float a single one with ⌃⌥⌘F. Apps without a bundle identifier cannot be set to float.
+Calculator, Digital Color Meter, Stickies and System Settings float by default. System Settings has a fixed width and could not fill a tile. If you tile it or another app like that, its neighbors take the space it leaves. Alone on a display it leaves the rest empty. Windows above or below it get the same width. Calculator cannot be resized at all, so it only floats. The shortcuts still take it to other displays. Set any other app to float in **Settings → Apps** or with its button in the [menu](#menu-bar). This changes its open windows once and applies to those it opens later. You can still tile or float a single one with `⌃⌥⌘F`. Apps without a bundle identifier cannot be set to float.
 
 Drag a float to an edge of any display to snap it there. It uses the same edge and corner targets as a tile. It stays a float and the tiles do not change. Drag it away and it gets its previous size back unless you resized it meanwhile. An outline shows the result while you drag, and there is none where the float stays as you drop it.
 
@@ -259,10 +260,10 @@ At a display edge, the last pointer position sampled with the button down decide
 | The left or right edge | That half |
 | The bottom edge | The lower half |
 | The top edge or the menu bar | The upper half |
-| The middle third of the top | The whole display, with the [Fullscreen](#fullscreen) layout. Take it to another edge or press ⌃⌥↩ to go back to the layout before |
+| The middle third of the top | The whole display, with the [Fullscreen](#fullscreen) layout. Take it to another edge or press `⌃⌥↩︎` to go back to the layout before |
 | A corner | That quarter |
 
-The other tiles share the rest. If there are not enough of them, the rest stays empty and the next window goes there. You can also drop a tile on an empty place or move it there with ⌃⌥ and an arrow. When all tiles beside an empty place close, it closes too. To let a lone tile fill the display again, take it to the middle of the top. Choosing another layout also removes empty places.
+The other tiles share the rest. If there are not enough of them, the rest stays empty and the next window goes there. You can also drop a tile on an empty place or move it there with `⌃⌥` and an arrow. When all tiles beside an empty place close, it closes too. To let a lone tile fill the display again, take it to the middle of the top. Choosing another layout also removes empty places.
 
 A window that is alone on its display fills it, unless you take it to an edge or a corner.
 

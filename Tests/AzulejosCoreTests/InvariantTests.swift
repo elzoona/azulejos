@@ -37,9 +37,31 @@ enum Aftermath: String, CaseIterable, Sendable {
 
 /// Four kinds of windows, by how they come back: as they were, one point short because they fill
 /// their display, on a character grid, and with a part below the usable area.
-private func interruptible(inOrder: Bool, layout: TileLayout) -> World {
+///
+/// Or two that ignore small changes, like Firefox, and whose tiles are nearly as tall as they were.
+private func interruptible(
+  inOrder: Bool, layout: TileLayout, ignoresSmallChanges: Bool = false
+) -> World {
   let world = World()
   world.layout = layout
+  defer {
+    // Accessibility never promises that a write which timed out is gone.
+    for process in world.all {
+      world.apps[process]?.queuesMoves = true
+      world.apps[process]?.answersInOrder = inOrder
+    }
+    world.frontmost = one
+    world.apps[one]?.focused = 11
+  }
+  if ignoresSmallChanges {
+    world.open(11, in: one, at: CGRect(x: 10, y: 2, width: 1100, height: 790)) {
+      $0.ignoresLessThan = 10
+    }
+    world.open(21, in: two, at: CGRect(x: 1210, y: 2, width: 900, height: 890)) {
+      $0.ignoresLessThan = 10
+    }
+    return world
+  }
   world.clipsResizes = true
   world.open(11, in: one, at: CGRect(x: 30, y: 40, width: 400, height: 300))
   world.open(12, in: one, at: CGRect(x: 60, y: 0, width: 500, height: 800))
@@ -47,13 +69,6 @@ private func interruptible(inOrder: Bool, layout: TileLayout) -> World {
     $0.grid = CGSize(width: 9, height: 19)
   }
   world.open(22, in: two, at: CGRect(x: 1300, y: 500, width: 450, height: 600))
-  // Accessibility never promises that a write which timed out is gone.
-  for process in world.all {
-    world.apps[process]?.queuesMoves = true
-    world.apps[process]?.answersInOrder = inOrder
-  }
-  world.frontmost = one
-  world.apps[one]?.focused = 11
   return world
 }
 
@@ -111,10 +126,12 @@ extension World {
 /// there. What was only delayed arrives at every later point too. Stops early if `until` says so.
 private func interruptEverywhere(
   _ work: Work, _ aftermath: Aftermath, inOrder: Bool, layout: TileLayout = .dwindle,
+  ignoresSmallChanges: Bool = false,
   until isFound: (World) -> Bool = { _ in false }
 ) throws {
   func start() throws -> World {
-    let world = interruptible(inOrder: inOrder, layout: layout)
+    let world = interruptible(
+      inOrder: inOrder, layout: layout, ignoresSmallChanges: ignoresSmallChanges)
     if work != .tile { try world.settle() }
     return world
   }
@@ -181,6 +198,14 @@ func everyInterruptionIsRecoverable(_ work: Work, inOrder: Bool) throws {
 @Test(arguments: Work.allCases, [true, false])
 func everyInterruptionOfAStackIsRecoverable(_ work: Work, inOrder: Bool) throws {
   try interruptEverywhere(work, .goOn, inOrder: inOrder, layout: .stacked)
+}
+
+/// On the way to its size such a window gets one that is clearly smaller, also when it is restored.
+@Test(arguments: Work.allCases, [true, false])
+func everyInterruptionOfADetourIsRecoverable(_ work: Work, inOrder: Bool) throws {
+  for aftermath in [Aftermath.goOn, .stop, .leave] {
+    try interruptEverywhere(work, aftermath, inOrder: inOrder, ignoresSmallChanges: true)
+  }
 }
 
 // MARK: Commands

@@ -619,7 +619,19 @@ extension Automatic {
       let connection = try pass.open(process, false)
       let ended = max(started, pass.time())
       try pass.lease.check()
-      try observe(process, connection.evidence, during: started...ended, &pass, &report)
+      let fixed = connection.fixedSizes
+      let evidence =
+        bundles[process].map(pass.request.floating.contains) == true
+        ? connection.evidence.admitting(fixed) : connection.evidence
+      try observe(process, evidence, during: started...ended, &pass, &report)
+      // Known also without the rule, which can end while the window floats.
+      for slot in tracker.slots where slot.process == process {
+        if fixed[slot.lastSeen.id] != nil {
+          arrangement.fixed.insert(slot.id)
+        } else if slot.binding != nil {
+          arrangement.fixed.remove(slot.id)
+        }
+      }
       pass.connections[process] = (connection, LeasedBackend(connection, lease: pass.lease))
       report.read.insert(process)
       return true
@@ -715,8 +727,15 @@ extension Automatic {
         if arrangement.floats[slot.id] != nil { continue }
       }
       // Some apps answer a resize late.
-      if let target = answers.saw(slot.id, at: window.frame, now: read.upperBound) {
-        _ = arrangement.learn(slot.id, asked: target, got: window.frame)
+      if let late = answers.saw(slot.id, at: window.frame, now: read.upperBound) {
+        _ = arrangement.learn(slot.id, asked: late.target, got: window.frame)
+        arrangement.dropLimit(slot.id, below: window.frame.size)
+        // One that still grows is slow. One that shrank was corrected by its app.
+        if window.frame.width <= late.before.width, window.frame.height <= late.before.height,
+          let limit = arrangement.limit(slot.id, asked: late.target, got: window.frame)
+        {
+          arrangement.learn(slot.id, limit: limit)
+        }
       }
     }
   }
@@ -1007,6 +1026,9 @@ extension Automatic {
       try pass.lease.check()
       arrange(pass)
       let now = pass.time()
+      for item in plan where item.window.frame == item.target {
+        answers.fits(item.target, item.slot)
+      }
       let due = (plan + arrangement.strays(tracker.slots)).filter { item in
         !pass.request.resting.contains(item.process) && report.failures[item.process] == nil
           && !pass.record.waiting(for: item.process, window: item.window, on: displays)
@@ -1030,11 +1052,56 @@ extension Automatic {
     }
   }
 
-  /// One batch, so a failure undoes the windows of this process and no others.
   private mutating func write(
     _ items: [Placement], of process: ProcessIdentity, _ pass: inout Pass, _ report: inout Report
   ) throws {
-    guard let backend = pass.connections[process]?.leased else { return }
+    guard var results = try move(items, of: process, &pass, &report) else { return }
+    // Each step of a detour is a batch, so that the record names every write that is on its way.
+    var steps: [(index: Int, item: Placement, detour: CGRect)] = []
+    for (index, (item, result)) in zip(items, results).enumerated()
+    where !result.deferred && !answers.direct.contains(item.slot) {
+      // A few points do not matter in a stack, see `Tiling.learn`.
+      let view = arrangement.view(item.display)
+      guard !view.isStacked || view.isFullscreen,
+        let detour = Moves.detour(from: item.window.frame, to: item.target, got: result.frame)
+      else { continue }
+      steps.append((index, item, detour))
+    }
+    if !steps.isEmpty {
+      let there = zip(steps, steps.map { results[$0.index].frame }).map { step, frame in
+        step.item.moved(from: frame, to: step.detour)
+      }
+      guard let away = try move(there, of: process, &pass, &report) else { return }
+      let back = zip(steps, away).map { step, result in
+        step.item.moved(from: result.frame, to: step.item.target)
+      }
+      guard let last = try move(back, of: process, &pass, &report) else { return }
+      for (step, result) in zip(steps, last) {
+        results[step.index] = result
+        if result.refused { answers.detourWasUseless(step.item.slot) }
+      }
+    }
+    let now = pass.time()
+    for (item, result) in zip(items, results) {
+      let isClipped = isClipped(item, result.frame)
+      // A window that is short for the first time may only be slow, so it is asked once more.
+      let limit = arrangement.limit(item.slot, asked: item.target, got: result.frame)
+      let isLimit =
+        !isClipped && answers.repeats(item.slot, item.target, got: result.frame)
+      answers.wrote(
+        item.slot, item.target, got: result.frame,
+        again: isClipped || (limit != nil && !isLimit), now: now)
+      _ = arrangement.learn(item.slot, asked: item.target, got: result.frame)
+      if isLimit, let limit { arrangement.learn(item.slot, limit: limit) }
+      if !answers.isUnsettled(item.slot) { arrangement.settleFloat(item.slot, at: result.frame) }
+    }
+  }
+
+  /// One batch, so a failure undoes the windows of this process and no others. Nil if it failed.
+  private mutating func move(
+    _ items: [Placement], of process: ProcessIdentity, _ pass: inout Pass, _ report: inout Report
+  ) throws -> [MoveResult]? {
+    guard let backend = pass.connections[process]?.leased else { return nil }
     let moves = backend.moves
     let batch = MoveBatch(
       items.map { Move(process: process, window: $0.window, target: $0.target) },
@@ -1050,22 +1117,16 @@ extension Automatic {
     switch outcome {
     case .success(let results):
       failedMoves[process] = nil
-      let now = pass.time()
-      for (item, result) in zip(items, results) {
-        answers.wrote(
-          item.slot, item.target, got: result.frame, again: isClipped(item, result.frame),
-          now: now)
-        _ = arrangement.learn(item.slot, asked: item.target, got: result.frame)
-        if !answers.isUnsettled(item.slot) { arrangement.settleFloat(item.slot, at: result.frame) }
-      }
+      return results
     case .failure(let error):
       try Self.check(error, pass.lease)
       report.failures[process] = error
       // Before the first move nothing happened yet, and a window that the user minimized or made
       // fullscreen meanwhile is not the app's fault. Those only cost another read.
-      if case MoveError.excluded = error { return }
-      guard backend.moves > moves else { return }
+      if case MoveError.excluded = error { return nil }
+      guard backend.moves > moves else { return nil }
       failedMoves[process] = ((failedMoves[process]?.count ?? 0) + 1, error)
+      return nil
     }
   }
 

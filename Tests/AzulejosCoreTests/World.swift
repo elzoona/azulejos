@@ -23,6 +23,10 @@ final class World: Journal, @unchecked Sendable {
     /// The app rounds sizes up to this, like a terminal.
     var grid: CGSize?
     var exclusion: Exclusion?
+    /// It keeps its width or height if the change would be smaller than this, like Firefox.
+    var ignoresLessThan: CGFloat = 0
+    /// It can be moved but not resized.
+    var hasFixedSize = false
     var listed = true
     /// The window server shows it. One that is not listed either has closed or is a tab in the
     /// background.
@@ -297,7 +301,11 @@ final class World: Journal, @unchecked Sendable {
       window.space.map { WindowSpace(id: $0, isShown: isShown(window)) }
     }
     let hasSpaces = displays.contains { $0.space != 0 }
-    let excluded = listed.reduce(into: [:]) { $0[$1] = app.windows[$1]?.exclusion }
+    let excluded = listed.reduce(into: [UInt32: Exclusion]()) { all, id in
+      guard let window = app.windows[id] else { return }
+      all[id] = window.exclusion ?? (window.hasFixedSize ? .fixed : nil)
+    }
+    let fixed = listed.filter { excluded[$0] == .fixed && app.windows[$0]?.hasFixedSize == true }
     if !app.hidden { noteRead(process, app, listed: listed) }
     return Connection(
       world: self, process: process,
@@ -313,7 +321,10 @@ final class World: Journal, @unchecked Sendable {
             Surface(
               frame: $0.frame, isOnScreen: $0.onScreen && isShown($0),
               isOnNoSpace: hasSpaces && !$0.onScreen && $0.space == nil)
-          }))
+          }),
+      fixedSizes: app.hidden
+        ? [:]
+        : Dictionary(uniqueKeysWithValues: fixed.map { ($0, app.windows[$0]!.frame) }))
   }
 
   private struct Connection: WindowConnection {
@@ -321,6 +332,7 @@ final class World: Journal, @unchecked Sendable {
     let world: World
     let process: ProcessIdentity
     let evidence: Evidence
+    let fixedSizes: [UInt32: CGRect]
     private func reach(_ id: UInt32) throws -> Window {
       guard let app = world.apps[process], !app.hangs, let window = app.windows[id],
         window.listed, world.isShown(window)
@@ -441,6 +453,9 @@ final class World: Journal, @unchecked Sendable {
       Set(slots.map { identity($0.process, $0.lastSeen.id) }).count == slots.count,
       "A window has two slots", sourceLocation: sourceLocation)
     #expect(Set(slots.map(\.process)).isSubset(of: engine.members), label)
+    #expect(
+      !plan.contains { apps[$0.process]?.windows[$0.window.id]?.hasFixedSize == true },
+      "A window that cannot be resized has a tile", sourceLocation: sourceLocation)
     let unplaced = engine.arrangement.unplaced
     #expect(
       (engine.order + unplaced.filter { id in slots.contains { $0.id == id } }).sorted()
@@ -518,6 +533,7 @@ extension World {
 extension World.Window {
   /// What the app makes of a frame.
   func answer(to frame: CGRect) -> CGRect {
+    if hasFixedSize { return CGRect(origin: frame.origin, size: self.frame.size) }
     var size = frame.size
     if let grid {
       size.width = (size.width / grid.width).rounded(.up) * grid.width
@@ -525,6 +541,8 @@ extension World.Window {
     }
     size.width = min(max(size.width, minimum.width), maximum.width)
     size.height = min(max(size.height, minimum.height), maximum.height)
+    if abs(size.width - self.frame.width) < ignoresLessThan { size.width = self.frame.width }
+    if abs(size.height - self.frame.height) < ignoresLessThan { size.height = self.frame.height }
     return CGRect(origin: frame.origin, size: size)
   }
 }

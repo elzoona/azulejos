@@ -298,7 +298,15 @@ final class Manager: ObservableObject {
   private func loadSettings(isReload: Bool) {
     let operation = isReload ? "Reload settings" : "Load settings"
     let saved: SavedSettings?
-    do { saved = try settings.load() } catch {
+    var added: [String] = []
+    do {
+      if isReload {
+        saved = try settings.load()
+      } else {
+        let loaded = try settings.loadWithNewDefaults()
+        (saved, added) = (loaded?.settings, loaded?.added ?? [])
+      }
+    } catch {
       // Changes stay in this session from now on. Saving them would destroy what the user typed.
       savesSettings = false
       settingsFailed = true
@@ -309,6 +317,12 @@ final class Manager: ObservableObject {
     guard let saved else { return startWithoutFile(isReload) }
     let before = inForce
     putInForce(saved)
+    if !added.isEmpty {
+      activity.record(
+        "Load settings — new apps that float by default were added to settings.json: \(added.joined(separator: ", "))."
+      )
+      saveSettings()
+    }
     if isReload {
       activity.record("Settings reloaded" + (saved == before ? " · nothing changed" : ""))
     }

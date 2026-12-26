@@ -55,7 +55,7 @@ A window ID that returns within the settle period of the same process launch is 
 | On every Space | The window server names several | Fill at once |
 | Auxiliary | Any subrole except a standard window, or a known nonzero window level | Stay |
 | Modal | `AXModal` | Stay |
-| Fixed | Position or size cannot be set | Stay |
+| Fixed | Position or size cannot be set. One that can only be moved [can float](#floats) | Stay |
 
 A window that was never managed gets no slot, so dialogs do not disturb the tiles. A managed window that becomes excluded keeps its slot, home display and first original. Its tree position normally survives unless a later edit displaces it. For the last three reasons (auxiliary, modal and fixed) it is still visible in its tile, so siblings filling that space would cover it.
 
@@ -69,7 +69,7 @@ A window outside every display that was never managed is ignored, because apps k
 
 ## Layout
 
-`Arrangement` keeps one requested [Tiling](../Sources/AzulejosCore/Tiling.swift) for each `Home`, which is one desktop of one display. A Tiling is a [split tree](../Sources/AzulejosCore/LayoutTree.swift) of slot IDs with learned minimum sizes beside it. The tree works with slot IDs and geometry. [Snap](../Sources/AzulejosCore/Snap.swift) represents empty places with negative leaf IDs. They participate in sizing and gaps but produce no window writes. It normally retains tiled slots when windows are minimized, a different Space is shown or the display is disconnected. Floats and slots displaced by an [edit](#edits) stay outside the tree.
+`Arrangement` keeps one requested [Tiling](../Sources/AzulejosCore/Tiling.swift) for each `Home`, which is one desktop of one display. A Tiling is a [split tree](../Sources/AzulejosCore/LayoutTree.swift) of slot IDs with learned minimum and maximum sizes beside it. The tree works with slot IDs and geometry. [Snap](../Sources/AzulejosCore/Snap.swift) represents empty places with negative leaf IDs. They participate in sizing and gaps but produce no window writes. It normally retains tiled slots when windows are minimized, a different Space is shown or the display is disconnected. Floats and slots displaced by an [edit](#edits) stay outside the tree.
 
 What is on screen is derived from the requested trees and never written back. Slots that are set aside are left out. Slots whose home display is away follow the tiles of another display. So a window that returns finds its place, and a display that returns finds its tree. A slot's home is the display with the greatest overlap when the slot is new, unless it is a [new window](#new-windows) that follows the focus. macOS can give a reconnected display another ID, so the host maps display UUIDs to the first ID it saw.
 
@@ -122,7 +122,7 @@ Frames are whole points and neighbors share exact seams. The sum of tiles and ga
 | A window is floated, or sent to another display | It is no longer the main one. It joins the stack when it returns by a command |
 | The outermost split is turned | The main tile keeps its share of that split |
 
-The stack is what shares a split with the main tile: the innermost one along the longer side of the display, or after a turn the innermost of all. `places.json` has the tile as `"main":{"slot":7,"share":0.75}` in `tiles`. A share outside 0 to 1 or a slot that is not in the tree makes the file invalid. See `MainLayoutTests.swift`, where `newWindowsNeverTouchMain` edits 100 random trees.
+The stack is what shares a split with the main tile: the innermost one along the longer side of the display, or after a turn the innermost of all. `places.json` has the tile as `"main": {"slot": 7, "share": 0.75}` in `tiles`. A share outside 0 to 1 or a slot that is not in the tree makes the file invalid. See `MainLayoutTests.swift`, where `newWindowsNeverTouchMain` edits 100 random trees.
 
 #### Main apps
 
@@ -193,11 +193,26 @@ With "Displays have separate Spaces" off all displays have the same Spaces, and 
 
 After each readback the session learns sizes larger than asked, arranges again and writes what changed. A pass does this at most `max(3, tiles + 1)` times, because each round can reveal the minimum of another window. Minimums are cleared when the displays change.
 
+A window can also stay smaller than its tile, like System Settings. The other tiles of its split then share what it leaves, in proportion to their sizes. `Tiling.maximums` has these limits and `Split.lowered` applies them. As with minimums only the tree on screen changes, so the requested shares return with the next window.
+
+| Rule | Reason |
+| --- | --- |
+| A window has a limit if it is more than 40 points short, twice for the same target and with the same size, at least 400 ms apart. Once it fits another target, the count starts again | A slow app or macOS can leave a window short for a moment, and terminals round down |
+| A window that had its size and shrank within a second has a limit at once | Its app corrected it |
+| A minimum counts more than a limit | An overlap is worse than empty space |
+| Tiles above each other are as wide as the one that can fill the least, unless another needs more. The same goes for heights of tiles beside each other | Until 2026-12-26 the widest counted. System Settings above iTerm2 then left a strip, and Firefox beside them could have used it |
+| If all tiles of a split have limits, the rest stays empty. So does the rest beside a lone tile | Nobody can use it |
+| A limit is dropped when the user makes the tile larger, with Balance too, when the window grows past it within a second of a write, and when the displays change | It can be out of date. A window at its limit is never asked for more by itself |
+| Fullscreen and Stacked have no limits | Tiles overlap there, so nobody would get the space |
+
+See `LimitTests.swift` and `whatAWindowCannotFillGoesToTheOthers`.
+
 `Answers` remembers what each window did with its last frame, so no window is written forever:
 
 | Case | Answer |
 | --- | --- |
-| The app keeps another size | Accepted for this target. It is not written again until the target changes |
+| The app keeps another size | Accepted for this target. It is not written again until the target changes. If the window fits another target in between, it is asked again |
+| A width or height stays exactly as it was, 3 to 15 points off | It may ignore small changes, like Firefox. In the same pass it gets a size 100 points smaller and the target again. If that does not help, the window is not asked that way again until the displays change, because a terminal would flicker at every change. Each step is a batch of its own. In one move the recovery record named only the last write, and a late one lost its original in `everyInterruptionOfAStackIsRecoverable` |
 | A terminal rounds up to its character grid, by at most 40 points | Learned, but never a reason to stack tiles. A small overlap is better |
 | The size changes within a second, at the same position | A late answer. It is learned and not fought |
 | A window from another display arrives smaller than asked | macOS may have limited it to the old display's height (#428). It is asked again after 400 ms |
@@ -246,6 +261,8 @@ Commands and gestures change the arrangement in [Editing](../Sources/AzulejosCor
 
 A [float](../Sources/AzulejosCore/Floating.swift) is a slot without a tile. The session reads it like any other window and follows where the user puts it. Its display is the one its center is on, also when the center is behind the menu bar or the Dock (#393). It is written in four cases only: a command sends it to another display, the user drags it to an edge or away from one, its display goes away, or its display returns (#405). Each time it is written until it arrives once, and then left alone. While its display is away its place there is kept, even if the user moves it meanwhile. When the displays change macOS moves windows itself, so frames seen then are not taken for a wish of the user.
 
+A window that can be moved but not resized, like the one of Calculator, floats if its app is set to float. The adapter lists it as fixed and names it in `WindowConnection.fixedSizes`. `Evidence.admitting` makes it eligible only for a floating app, so About windows and installers of other apps stay alone. `Arrangement.fixed` remembers it: it never gets a tile, not with ⌃⌥⌘F and not when the rule ends, and is not snapped to edges. It is moved without a resize, which would fail. One that the user tiled while it could be resized floats again where it is. See `aFloatThatCannotBeResizedGoesToOtherDisplays` and `aTileThatCannotBeResizedAnyMoreFloats`.
+
 A float that is dragged to an edge of a display is snapped to the same [parts](#snapping) as a tile. It has the gaps of the tiles and stays outside the tree. It remembers the size it had and gets it back when it is dragged away, unless the user resized it meanwhile. An app that keeps a larger size is moved back inside the display once.
 
 A float keeps its first original, and stopping restores it. The next start puts it back as a float, see [remembered places](#remembered-places).
@@ -285,9 +302,36 @@ If the tiles of a desktop changed between such a late close and the exit, the wi
 `Automatic.places` holds the places of all windows, also of those that are here. It changes only with a pass that counts, and waits while a window has just closed. The host saves it when it differs from the last one, on the serial worker. The [file](../Sources/AzulejosCore/SavedPlaces.swift) is `places.json` beside the settings:
 
 ```json
-{"version":1,
- "displays":[{"uuid":"…","area":[[0,25],[1440,815]],"layout":"dwindle","desktops":[{"uuid":"…","tiles":{},"floats":[7]}]}],
- "windows":[{"slot":7,"app":"com.example.app","frames":[[[80,90],[600,400]]],"float":{"offset":[80,65],"size":[600,400]}}]}
+{
+  "version": 1,
+  "displays": [
+    {
+      "uuid": "…",
+      "area": [[0, 25], [1440, 815]],
+      "layout": "dwindle",
+      "desktops": [
+        {
+          "uuid": "…",
+          "tiles": {},
+          "floats": [7]
+        }
+      ]
+    }
+  ],
+  "windows": [
+    {
+      "slot": 7,
+      "app": "com.example.app",
+      "frames": [
+        [[80, 90], [600, 400]]
+      ],
+      "float": {
+        "offset": [80, 65],
+        "size": [600, 400]
+      }
+    }
+  ]
+}
 ```
 
 `tiles` is the tree with its weights. `layout` is the one that the tree is made for, so it is never `fullscreen`. Files from before 2026-12-26 can have a `fullscreen` flag at `tiles`, which is ignored. `slot` is a number of our own, not a window ID. `floating`, if present, lists the apps with a [float rule](#float-rules) at that time. New slots are numbered after the saved ones. The file has no titles, document paths or process IDs. Display and Space IDs can change after a restart, so both are named by their UUIDs. Without UUIDs for desktops their order is used. A display that is not connected keeps its places.
@@ -499,7 +543,9 @@ A crash between saving the marker and sending the call, or a write that never la
 
 A restore that sees the write has arrived clears the marker, also if the restore itself then fails. Its last call can fail with the window already at its original, and nothing there would show the arrival again. `Moves.putBack` changes the entry, and it is saved with the others at the end. A crash before that save still leaves the marker.
 
-Only forward writes are marked, not those of a restore or an undo (B21). If one of these times out and a retry succeeds, the entry goes, and an app that changes a window after answering could still move it away. Marking them was tried and costs more than it saves. Swapping two windows of equal size starts with a resize that changes nothing. If the app stalls during the undo of that, the frame never shows that the write arrived, and the window is left out of every later layout. In stories with apps that answer in order, which are not affected by B21, it also left entries behind after Stop. Such a window would not be tiled in the next session either.
+A restore can take a [detour](#refused-sizes) too, with a size that is not the one of the original. That write would do harm if it arrived late, so `putBack` saves its marker before it and takes it out after it. A marker of an older write is put back then. See `everyInterruptionOfADetourIsRecoverable`.
+
+The other writes of a restore or an undo are not marked (B21). If one of these times out and a retry succeeds, the entry goes, and an app that changes a window after answering could still move it away. Marking them was tried and costs more than it saves. Swapping two windows of equal size starts with a resize that changes nothing. If the app stalls during the undo of that, the frame never shows that the write arrived, and the window is left out of every later layout. In stories with apps that answer in order, which are not affected by B21, it also left entries behind after Stop. Such a window would not be tiled in the next session either.
 
 Each write resizes, positions and resizes the window again. See [macOS behavior](macos-behavior.md#moving-and-resizing) for what was measured. The second resize is needed because macOS limits the first to the space available at the old position. An original that reaches below the usable area would be cut off there too, so `putBack` passes that area, and the window gets its size at the top of it and is moved down last. Tiles never need this, because they are inside the area. Restoration accepts the original position and width with up to one point missing from the height. One that is taller than the area is restored as tall as macOS allows and logged with both sizes and its frame after each call, and its entry is dropped. Only a restore accepts that. The undo of a failed batch keeps the entry, so no original is lost without a log entry.
 
@@ -514,18 +560,34 @@ Azulejos holds an exclusive session lock in `~/.config/azulejos/`. The private `
 The files were in Application Support until 2026-12-24, in `Azulejos Swift Preview` and before that in `Spacegaucho Swift Preview`, the earlier name. At launch, [EarlierFolder](../Sources/AzulejosCore/EarlierFolder.swift) goes through both, the newest first. It creates each folder if needed, takes the lock there and moves over the files that the current folder does not have, `restore.json` first. The locks are kept until the app quits, so an earlier copy never manages windows at the same time. If a second folder has originals too, its record stays there and the app stays blocked. See `EarlierFolderTests.swift`.
 
 ```json
-{"version":2,"processes":[{"process":{"pid":42,"launchedAt":100},"originals":[{"id":1,"frame":[[0,0],[600,400]]}]}]}
+{
+  "version": 2,
+  "processes": [
+    {
+      "process": {
+        "pid": 42,
+        "launchedAt": 100
+      },
+      "originals": [
+        {
+          "id": 1,
+          "frame": [[0, 0], [600, 400]]
+        }
+      ]
+    }
+  ]
+}
 ```
 
 A record without a version is the earlier format with one process at the top level. It is still read, and only the next ordinary save rewrites it. An earlier preview refuses the new format.
 
-Azulejos keeps `settings.json` beside the recovery record. `places.json` has the [remembered places](#remembered-places). Only the copy holding the session lock writes them, and an invalid file is never overwritten. The keys added for app choices are optional, so files of earlier previews still load. `included` and `excluded` hold decisions of the user. Changing `newApps` adds one only for a running app whose state would otherwise change, see `AppChoice.setDefault`. Without `floating`, the small utilities in `AppChoice.utilities` float. Once saved, the list is complete, even if it is empty. So a default that the user turned off does not return, and one that a later version adds does not change a saved choice. Entries that mean nothing stay in the file as text until the user changes them.
+Azulejos keeps `settings.json` beside the recovery record. `places.json` has the [remembered places](#remembered-places). All three are written with indentation and sorted keys. A file from before 2026-12-26 with everything on one line is still read, and the next save formats it. Only the copy holding the session lock writes them, and an invalid file is never overwritten. The keys added for app choices are optional, so files of earlier previews still load. `included` and `excluded` hold decisions of the user. Changing `newApps` adds one only for a running app whose state would otherwise change, see `AppChoice.setDefault`. Without `floating`, the small utilities in `AppChoice.utilities` float. Once saved, the list is complete for the defaults in `knownFloats`, even if it is empty. So a default that the user turned off does not return. One that a later version adds is not in `knownFloats`. At launch it is added and the file is saved at once, unless the user decided about that app, so the file always says what is in force. Files without the key know `AppChoice.firstUtilities`. A reload takes the file as it is. See `aNewDefaultFloatReachesSavedSettingsOnce`. Entries that mean nothing stay in the file as text until the user changes them.
 
 ### Reload of the settings
 
 `Manager.loadSettings` reads the file at launch and for `Command.reload`. Both put it in force and follow it with the same code. At launch there is neither a preview nor a session to follow.
 
-- Nothing in it saves. `savesSettings` is off while the values are replaced, because some of them save when they change.
+- A reload never saves. A launch does so only if this version adds a default float. `savesSettings` is off while the values are replaced, because some of them save when they change.
 - A running session gets all changes in one step, `ObservationLoop.replace`. It replaces the layout settings of the session, drops the commands that wait to change the earlier ones, revokes the pass that runs and asks for another one. The host saves what a pass reports as wanted, so a value that stayed in the loop would come back and overwrite the file. `layout` and `nextLayout` are dropped too, although only a pass can resolve them. Window commands stay.
 - That pass finds the ignored apps and float rules as it always does. It releases apps before it moves other windows, applies a rule once, and waits for the lock, displays, Spaces, Mission Control and the mouse button. No app has to answer first.
 - If the file says what is in force already, nothing happens beyond a line in the log, and waiting commands stay.

@@ -70,6 +70,7 @@ final class Accessibility: WindowConnection {
     return space.isShown ? nil : .elsewhere
   }
   private(set) var evidence = Evidence.incomplete
+  private(set) var fixedSizes: [UInt32: CGRect] = [:]
   private(set) var steps: [String] = []
 
   private static func read<T>(_ element: AXUIElement, _ attribute: String) throws -> T {
@@ -212,6 +213,10 @@ final class Accessibility: WindowConnection {
         }
         if let reason = try Self.exclusion(window, standard: standard, level: known[id]?.level) {
           excluded[id] = reason
+          // One that does not answer for this stays excluded for now.
+          if reason == .fixed, (try? Self.settable(window, kAXPositionAttribute)) == true {
+            fixedSizes[id] = try? frame(id)
+          }
         } else {
           samples.append(WindowSample(id: id, frame: try frame(id)))
         }
@@ -234,6 +239,11 @@ final class Accessibility: WindowConnection {
       excluded[id] = Self.spaceExclusion(id, in: located)
     }
     samples.removeAll { excluded[$0.id] != nil }
+    for id in fixedSizes.keys {
+      guard let reason = Self.spaceExclusion(id, in: located) else { continue }
+      excluded[id] = reason
+      fixedSizes[id] = nil
+    }
     // Hiding during the read could make windows look closed or eligible.
     evidence =
       try isHidden()
@@ -270,8 +280,9 @@ final class Accessibility: WindowConnection {
       guard let window = handles[id] else {
         throw AccessError.incomplete("No binding for the requested window")
       }
-      return try Self.exclusion(
+      let reason = try Self.exclusion(
         window, standard: Self.isStandard(window), level: known[id]?.level)
+      return reason == .fixed && fixedSizes[id] != nil ? nil : reason
     }
   }
 
@@ -342,12 +353,15 @@ final class Accessibility: WindowConnection {
       steps.append(call + " " + ((try? self.frame(id))?.readable ?? "unreadable"))
     }
     note("start")
-    try Self.place(window, frame, within: area, note: note)
+    try Self.place(
+      window, frame, within: area, resizes: fixedSizes[id] == nil, note: note)
   }
 
-  /// Each call writes the value that it is given. On the way that is not always the final one.
+  /// Each call writes the value that it is given. On the way that is not always the final one. An
+  /// attempt to resize a window that does not allow it is an error, so without `resizes` it only moves.
   static func place(
-    _ window: AXUIElement, _ frame: CGRect, within area: CGRect?, note: (String) -> Void = { _ in }
+    _ window: AXUIElement, _ frame: CGRect, within area: CGRect?, resizes: Bool = true,
+    note: (String) -> Void = { _ in }
   ) throws {
     func write(_ attribute: String, _ value: AXValue?) throws {
       guard let value else { throw AccessError.write("AXValueCreate(\(attribute)) failed") }
@@ -358,6 +372,7 @@ final class Accessibility: WindowConnection {
     try Moves.place(
       frame, within: area,
       resize: { size in
+        guard resizes else { return }
         var size = size
         try write(kAXSizeAttribute, AXValueCreate(.cgSize, &size))
         note("sized")

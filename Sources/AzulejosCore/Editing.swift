@@ -60,6 +60,10 @@ extension Arrangement {
     var after = before
     guard change(&after, room) else { return false }
     let home = self.home(on: display)
+    // The tiles that the user made larger than their limits.
+    for slot in before.maximums.keys where after.maximums[slot] == nil {
+      for id in tilings.keys { tilings[id]?.maximums[slot] = nil }
+    }
     if isTemporary(display) {
       edited[home] = after
       return true

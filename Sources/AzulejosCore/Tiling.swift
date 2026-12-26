@@ -14,12 +14,16 @@ public struct Tiling: Equatable, Sendable {
   /// The smallest size each window has accepted so far. Clear it when the displays change: a size
   /// measured on another display may be wrong here.
   public var minimums: [Int: CGSize] = [:]
+  /// The largest size of each window that did not fill its tile, infinite where it did. Cleared like
+  /// `minimums`, and when the user makes the tile larger.
+  var maximums: [Int: CGSize] = [:]
   /// A resized temporary stack. It holds only while everything it was made from is unchanged.
   private var adjusted: Adjusted?
 
   private struct Adjusted: Equatable {
     var requested: LayoutTree
     var minimums: [Int: CGSize]
+    var maximums: [Int: CGSize]
     var room: Room
     var shown: LayoutTree
   }
@@ -35,11 +39,11 @@ public struct Tiling: Equatable, Sendable {
     // `Cascade` makes room for them.
     if isStacked { return tree }
     if let adjusted, adjusted.requested == tree, adjusted.minimums == minimums,
-      adjusted.room == room
+      adjusted.maximums == maximums, adjusted.room == room
     {
       return adjusted.shown
     }
-    return tree.fitted(to: minimums, in: room)
+    return tree.fitted(to: minimums, maximums: maximums, in: room)
   }
 
   /// Tiles share space, so none is beside another one.
@@ -86,6 +90,7 @@ public struct Tiling: Equatable, Sendable {
     if layout != .main { main = nil }
     let kept = Set(slots)
     minimums = minimums.filter { kept.contains($0.key) }
+    maximums = maximums.filter { kept.contains($0.key) }
     return true
   }
 
@@ -116,6 +121,24 @@ public struct Tiling: Equatable, Sendable {
     guard size != known else { return false }
     minimums[slot] = size
     return true
+  }
+
+  /// A window can round its size down, as terminals do. Fewer points than this may stay empty.
+  private static let rounding: CGFloat = 40
+
+  /// The largest size of a window that did not fill its tile, or nil if that is no news. In layouts
+  /// where tiles overlap nobody could use the rest.
+  func limit(_ slot: Int, asked target: CGRect, got actual: CGRect) -> CGSize? {
+    guard !hasOverlaps, tree.slots.contains(slot), Cell(target) != nil, Cell(actual) != nil else {
+      return nil
+    }
+    let known = maximums[slot] ?? CGSize(width: CGFloat.infinity, height: .infinity)
+    var size = known
+    if target.width - actual.width > Self.rounding { size.width = min(known.width, actual.width) }
+    if target.height - actual.height > Self.rounding {
+      size.height = min(known.height, actual.height)
+    }
+    return size == known ? nil : size
   }
 
   // MARK: Structure
@@ -233,6 +256,7 @@ public struct Tiling: Equatable, Sendable {
     guard tree.replace(slot, with: new) else { return false }
     if main?.slot == slot { main?.slot = new }
     minimums[slot] = nil
+    maximums[slot] = nil
     return true
   }
 
@@ -285,11 +309,23 @@ public struct Tiling: Equatable, Sendable {
     var shown = shown(in: room)
     let before = shown
     guard change(&shown, minimums) else { return false }
+    // The user wants a tile to be larger than its window was. It may have another limit by now.
+    let old = Dictionary(
+      uniqueKeysWithValues: before.frames(in: room).map { ($0.slot, $0.frame.size) })
+    for tile in shown.frames(in: room) {
+      guard let limit = maximums[tile.slot], let old = old[tile.slot] else { continue }
+      if tile.frame.width > max(limit.width, old.width)
+        || tile.frame.height > max(limit.height, old.height)
+      {
+        maximums[tile.slot] = nil
+      }
+    }
     if shown.hasSameShape(as: tree) {
       if let main { shown.keepShare(of: main.slot, from: tree, before: before, in: room) }
       tree = shown
     } else {
-      adjusted = Adjusted(requested: tree, minimums: minimums, room: room, shown: shown)
+      adjusted = Adjusted(
+        requested: tree, minimums: minimums, maximums: maximums, room: room, shown: shown)
     }
     return true
   }

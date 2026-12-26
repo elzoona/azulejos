@@ -301,7 +301,10 @@ extension Automatic {
   }
 
   private mutating func float(_ slot: Int) -> CommandQueue.Refusal? {
-    if arrangement.floats[slot] != nil { return done(edit { $0.retile(slot) }) }
+    if arrangement.floats[slot] != nil {
+      guard !arrangement.fixed.contains(slot) else { return .fixedSize }
+      return done(edit { $0.retile(slot) })
+    }
     guard let frame = tracker.slots.first(where: { $0.id == slot })?.lastSeen.frame else {
       return .noWindow
     }

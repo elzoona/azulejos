@@ -10,7 +10,9 @@
 </head>
 <body>
   <header>
-    <img src="tile.svg" width="38" height="38" alt="">
+    <a href="#" aria-label="Azulejos, back to top">
+      <img src="tile.svg" width="38" height="38" alt="">
+    </a>
     <a href="https://github.com/elzoona/azulejos" aria-label="Azulejos on GitHub">
       <img src="github.svg" width="32" height="32" alt="">
     </a>
@@ -18,7 +20,7 @@
   <main>
     <section class="intro">
       <div>
-        <h1>Azulejos</h1>
+        <h1><a href="#">Azulejos</a></h1>
         <p>A tiling window manager for macOS. Each display has its own layout. Open a window and the others make room for it.</p>
         <nav aria-label="On this page"><a href="#project">Project</a> <a href="#displays">Displays</a> <a href="#splits">Splits</a> <a href="#apps">App rules</a> <a href="#keys">Shortcuts</a> <a href="#restore">Recovery</a></nav>
       </div>
@@ -49,11 +51,11 @@
         </div>
       </div>
       <nav aria-label="Project files on GitHub">
-        <a href="https://github.com/elzoona/azulejos/blob/main/README.md#history">Project history ↗</a>
-        <a href="https://github.com/elzoona/azulejos/blob/main/docs/design.md">Design decisions ↗</a>
-        <a href="https://github.com/elzoona/azulejos/blob/main/docs/architecture.md">Architecture ↗</a>
-        <a href="https://github.com/elzoona/azulejos/blob/main/docs/macos-behavior.md">macOS behavior ↗</a>
-        <a href="https://github.com/elzoona/azulejos/blob/main/docs/roadmap.md">Roadmap ↗</a>
+        <a href="https://github.com/elzoona/azulejos/blob/main/README.md#history">Project history ↗︎</a>
+        <a href="https://github.com/elzoona/azulejos/blob/main/docs/design.md">Design decisions ↗︎</a>
+        <a href="https://github.com/elzoona/azulejos/blob/main/docs/architecture.md">Architecture ↗︎</a>
+        <a href="https://github.com/elzoona/azulejos/blob/main/docs/macos-behavior.md">macOS behavior ↗︎</a>
+        <a href="https://github.com/elzoona/azulejos/blob/main/docs/roadmap.md">Roadmap ↗︎</a>
       </nav>
     </section>
 
@@ -64,9 +66,9 @@
         <p>Azulejos uses the Spaces you already have in macOS. Each Space remembers its own windows and their positions. Switch the wide monitor from Columns to Dwindle and all its Spaces use Dwindle.</p>
       </div>
       <nav aria-label="Display documentation">
-        <a href="https://github.com/elzoona/azulejos/blob/main/README.md">User guide ↗</a>
-        <a href="https://github.com/elzoona/azulejos/blob/main/docs/design.md#layouts">Display layouts ↗</a>
-        <a href="https://github.com/elzoona/azulejos/blob/main/docs/architecture.md#spaces">How Spaces work ↗</a>
+        <a href="https://github.com/elzoona/azulejos/blob/main/README.md">User guide ↗︎</a>
+        <a href="https://github.com/elzoona/azulejos/blob/main/docs/design.md#layouts">Display layouts ↗︎</a>
+        <a href="https://github.com/elzoona/azulejos/blob/main/docs/architecture.md#spaces">How Spaces work ↗︎</a>
       </nav>
     </section>
 
@@ -111,11 +113,11 @@
         <h2><small>05</small> Shortcuts</h2>
         <p>Shortcuts are active while tiling is on. In <b>Settings → Shortcuts</b>, click a key combination and type its replacement. Clear disables a binding. Reset restores its default.</p>
         <dl class="keys">
-          <dt>⌃⌥ ← → ↑ ↓</dt><dd>Move a tile</dd>
-          <dt>⌃⌥⌘ H J K L</dt><dd>Focus left, down, up or right</dd>
-          <dt>⌃⌥⌘ ↩</dt><dd>Make the window the main one</dd>
-          <dt>⌃⌥⌘ F</dt><dd>Toggle floating</dd>
-          <dt>⌃⌥⌘ Space</dt><dd>Cycle layouts on the focused display</dd>
+          <dt><code>⌃⌥ ← → ↑ ↓</code></dt><dd>Move a tile</dd>
+          <dt><code>⌃⌥⌘ H J K L</code></dt><dd>Focus left, down, up or right</dd>
+          <dt><code>⌃⌥⌘ ↩︎</code></dt><dd>Make the window the main one</dd>
+          <dt><code>⌃⌥⌘ F</code></dt><dd>Toggle floating</dd>
+          <dt><code>⌃⌥⌘ Space</code></dt><dd>Cycle layouts on the focused display</dd>
         </dl>
       </div>
       <figure>
@@ -133,7 +135,7 @@
         <li>Stop or quit</li>
         <li>Restore and verify</li>
       </ol>
-      <p>Press <b>⌃⌥⌘ Esc</b> to stop tiling and restore the original frames. If a restore is still pending, open <b>Settings → General → Recovery</b> and choose <b>Restore originals</b>.</p>
+      <p>Press <code>⌃⌥⌘ Esc</code> to stop tiling and restore the original frames. If a restore is still pending, open <b>Settings → General → Recovery</b> and choose <b>Restore originals</b>.</p>
     </section>
   </main>
 </body>

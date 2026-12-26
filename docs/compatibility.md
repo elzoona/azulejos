@@ -1,13 +1,13 @@
 # Rust to Swift compatibility
 
-This is a draft for roadmap item P3. It maps every user-facing feature in the Rust [controls](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/controls.md), [configuration](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/configuration.md) and [limitations](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/limitations.md) to the Swift code or a [roadmap](roadmap.md) ID. Swift behavior was reviewed on 2026-12-24. The links go to Spaceman at the commit the Rust app was forked from. What the fork added, such as one workspace per display, is only in its local copy. The [decisions](#decisions) section records the choices for 1.0. The unassigned features still need an answer.
+This is a draft for roadmap item P3. Apart from the experimental Labs, it maps every user-facing feature in the Rust [controls](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/controls.md), [configuration](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/configuration.md) and [limitations](https://github.com/anomalyco/spaceman/blob/be3ad967e62a3dee2e34f77c131dc6d9a55ddbfc/docs/limitations.md) to the Swift code or a [roadmap](roadmap.md) ID. Swift behavior was reviewed on 2026-12-24. The links go to Spaceman at the commit the Rust app was forked from. What the fork added, such as one workspace per display, is only in its local copy. The [decisions](#decisions) section records the choices for 1.0. The unassigned features still need an answer.
 
 | Status | Meaning |
 | --- | --- |
 | Supported | Works in the Swift app, with the source or test named. Live behavior on real apps still needs P2. |
 | Partial | Some of the behavior works. The note gives the gap, and the roadmap ID owns the rest. |
 | Planned | Not in the Swift app. The roadmap ID covers it. |
-| Deferred | Not planned for 1.0. Rust Labs need D1 to accept them first. |
+| Deferred | Not planned for 1.0. |
 | Unassigned | Not in the Swift app, and no roadmap item covers it. See [features without a roadmap ID](#features-without-a-roadmap-id). |
 | Dropped | Left out of Swift. See [decisions](#decisions). |
 | Proposed drop | Recommended to leave out of Swift. Not confirmed yet. |
@@ -70,11 +70,11 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 | Open new windows floating | `float_new_windows` | Planned | U1 | T2 has floats |
 | Reflow on close, minimize or hide | Immediate | Supported | B4, R2 | Minimize and hide reflow at once. A closed window needs a [second look](architecture.md#closed-windows) first, usually within half a second. `minimizedAndHiddenWindowsReturnAndSessionStaysQuiet`, `closingEveryWindowStillRetiresTheSlots` |
 | Native fullscreen | The slot retires after 2 seconds and the window returns to its old position | Supported | R2 | Siblings fill the space and the window returns to its place. Live check in P2. `excludedSlotLastsAsLongAsItsWindow` |
-| App refuses a size | The tile grows to its minimum and siblings shrink | Supported | T2 | `refusedSizesSettleWithinOnePass`, `terminalsThatRoundTheirSizeSettle`, `aLateAnswerIsLearnedAndNotFought` |
+| App refuses a size | The tile grows to its minimum and siblings shrink | Supported | T2 | Siblings also take what a window cannot fill. `refusedSizesSettleWithinOnePass`, `terminalsThatRoundTheirSizeSettle`, `aLateAnswerIsLearnedAndNotFought` |
 | Native tabs | A tab change keeps the slot, order and weight. Unclear changes wait. | Supported | B2, R2 | `ghosttyReplayPreservesSlot`, `ambiguityCanResolveBeforeExpiry`, `reportedCaseReplay`, `tabSwitchAfterADiscardedPassKeepsSlotAndFirstOriginal` |
 | Standard windows | Tiled by default | Supported | B4 | [Accessibility](../Sources/Azulejos/Accessibility.swift) requires a movable, resizable standard window |
-| Dialogs and fixed-size windows | Float on their workspace | Partial | T2 | Swift leaves them alone, so they stay where the app puts them. `reportedCaseReplay` |
-| Built-in floating utilities | A list of 20 bundle IDs floats by default | Supported | U1 | Only Calculator, Digital Color Meter and Stickies. The user decides about all others. `onlySmallUtilitiesFloatUntilTheUserDecides` |
+| Dialogs and fixed-size windows | Float on their workspace | Partial | T2 | Swift leaves them alone, so they stay where the app puts them. Fixed-size windows of apps that are set to float can be moved with the shortcuts, see `aFloatThatCannotBeResizedGoesToOtherDisplays`. `reportedCaseReplay` |
+| Built-in floating utilities | A list of 20 bundle IDs floats by default | Supported | U1 | Only Calculator, Digital Color Meter, Stickies and System Settings. The user decides about all others. `onlySmallUtilitiesFloatUntilTheUserDecides`, `aNewDefaultFloatReachesSavedSettingsOnce` |
 | Overlays, sheets and popovers | Never managed | Partial | R2, U1 | [Exclusion](../Sources/AzulejosCore/Exclusion.swift) skips other subroles and raised window levels. Popups that present as standard windows are tiled until U1 adds rules. |
 
 ## Workspaces
@@ -158,21 +158,6 @@ Azulejos has no user CLI, socket or URL scheme. Its `--check-accessibility` argu
 | `spacegaucho://` links | Open a Settings pane, feature or Lab and change nothing | Deferred | U3 | |
 | Web links | `https://anoma.ly/spacegaucho/…` redirects to the app | Unassigned | None | Depends on who runs that domain and on the new website in Q5 |
 
-## Labs
-
-All eight are off by default in Rust.
-
-| Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
-| --- | --- | --- | --- | --- |
-| Scratchpad (`scratchpad`) | Hides a window and summons it on the focused display | Deferred | D1 | Needs parking |
-| Window Overlay (`window_overlay`) | Holding Option+Shift shows an action card on a window | Deferred | D1 | |
-| ⌘Tab Switcher (`command_tab`) | Replaces the Dock's ⌘Tab across workspaces, with a watchdog | Deferred | D1 | `ctl restore-command-tab` goes with it |
-| Interactive swipe picker (`swipe_scrub`) | The HUD marker follows the fingers | Deferred | D1 | Needs swipes and the HUD |
-| Focus follows mouse (`focus_follows_mouse`) | Focuses the tile under a resting pointer | Deferred | D1 | |
-| Focus border (`focus_border`) | Draws a ring around the focused window | Deferred | D1 | |
-| Dim inactive displays (`dim_inactive_displays`) | Darkens the other displays | Deferred | D1 | |
-| Activity pane (`activity`) | Shows the arrangement log, health and process vitals in Settings | Deferred | D1 | Swift's Activity Log is separate and always available |
-
 ## Platform limits
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
@@ -204,7 +189,7 @@ Settled on 2026-12-22.
 
 On 2026-12-23:
 
-- **Workspaces:** each display has one fixed workspace. Workspaces that span all displays are macOS Spaces with "Displays have separate Spaces" turned off, so the app has no mode of its own. Windows are moved between Spaces by hand in Mission Control, since there is no public API for it (D2). Windows never change display on their own. Numbered workspaces are deferred and may never be needed. This replaces the choice of 2026-12-22.
+- **Workspaces:** each display has one fixed workspace. Workspaces that span all displays are macOS Spaces with "Displays have separate Spaces" turned off, so the app has no mode of its own. Windows are moved between Spaces by hand in Mission Control, since there is no public API for it. Windows never change display on their own. Numbered workspaces are deferred and may never be needed. This replaces the choice of 2026-12-22.
 - **Shortcuts:** all can be changed. The defaults are based on [Rectangle](design.md#shortcuts).
 - **Focus:** it goes with a window that is sent to another display. The pointer stays.
 - **Pinned windows:** removed later the same day, because the name was unclear. Float is the only way to take a window out of the layout. See [floats](design.md#floats).

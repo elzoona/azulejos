@@ -4,8 +4,9 @@ import Testing
 @testable import Azulejos
 @testable import AzulejosCore
 
-/// Includes time spent waiting for the main actor on shared CI runners.
-let hostTestLimit: TimeLimitTrait = .timeLimit(.minutes(5))
+/// Includes time spent waiting for the main actor, so it has to be longer than the whole suite takes
+/// on a slow CI runner. The job ends after 15 minutes.
+let hostTestLimit: TimeLimitTrait = .timeLimit(.minutes(10))
 
 @MainActor
 func waitWhile(_ condition: () -> Bool) async {

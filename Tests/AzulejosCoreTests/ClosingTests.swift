@@ -212,6 +212,17 @@ private final class Refill {
     if let destroyed { after(destroyed) { [terminal] in $0.close(11, in: terminal) } }
   }
 
+  /// Its window closes at once, and its process ends later. It does not answer meanwhile if it `hangs`.
+  func quit(exits: Int, hangs: Bool) {
+    close(faded: 0, destroyed: nil)
+    after(0) { [terminal] in $0.apps[terminal]?.hangs = hangs }
+    after(exits) { [self] world in
+      world.apps[terminal] = nil
+      world.frontmost = neighbor
+      schedule.receive(.apps, at: world.now)
+    }
+  }
+
   /// What `ObservationLoop` does, until `done` or the time is over.
   func run(for limit: Duration, until done: () -> Bool = { false }) throws {
     let end = world.now + limit
@@ -228,7 +239,10 @@ private final class Refill {
       guard let pass = schedule.begin(at: now) else { continue }
       // A pass of the world adds this.
       world.now = now - ms(500)
-      let report = try world.pass(reads: pass.reads, resting: pass.resting)
+      let exited = world.engine.members.subtracting(world.all)
+      schedule.manage(world.all)
+      let report = try world.pass(
+        reads: pass.reads.intersection(world.all), resting: pass.resting, exited: exited)
       let engine = world.engine
       _ = schedule.finish(
         pass,
@@ -294,6 +308,19 @@ private func theNeighborFillsTheSpaceSoonAfterTheClose(_ close: Close) throws {
     // The rest after the poll just before the click can still run.
     let least = ms(close.waits.reduce(0, +))
     #expect(taken >= least && taken <= least + ObservationSchedule.rest, "\(taken)")
+  }
+}
+
+/// The notification that the app is gone starts a pass, however its last read went.
+@Test(arguments: [0, 40, 300, 1500, 4000], [false, true])
+func theNeighborFillsTheSpaceSoonAfterTheAppQuits(exits: Int, hangs: Bool) throws {
+  for others in [5, 18] {
+    let refill = try Refill(others: others)
+    refill.quit(exits: exits, hangs: hangs)
+    refill.notify()
+    let taken = try #require(try refill.measure())
+    // A pass that wrote is followed by a longer rest.
+    #expect(taken <= ms(exits + 50) + ObservationSchedule.rest * 2, "\(taken)")
   }
 }
 
