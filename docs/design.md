@@ -82,7 +82,7 @@ Directional focus, tile moves and window cycling can cross displays.
 
 Shared workspaces that span all displays, like virtual desktops in GNOME, are macOS Spaces with "Displays have separate Spaces" turned off. This was chosen on 2026-12-23 to keep the manager simple. Azulejos has no workspace mode of its own, hides nothing and needs no parking. Separate Spaces stay on, because otherwise a fullscreen video turns the other displays black. That is the main setup to build and test for. The [Spaces implementation](architecture.md#spaces) tracks arrangements in both configurations. The automatic loop waits for detected transitions. P2 and T4 still need to verify that behavior on real displays.
 
-Sending a window to another Space has no public API, so there is no command for it. The user drags the window in Mission Control. See D2 in the [roadmap](roadmap.md#deferred-candidates).
+Sending a window to another Space has no public API, so there is no command for it. The user drags the window in Mission Control. Private calls have stopped working in past releases. Holding the title bar while macOS switches Spaces moves the pointer and is not confirmed on macOS 27.
 
 ## Remembered places
 

@@ -172,7 +172,7 @@ Each display has one fixed workspace, decided on 2026-12-23. Shared workspaces a
 
 - [x] W1 — Give each display one fixed workspace. It keeps its tiles while the display is disconnected.
   - Evidence: [Arrangement](../Sources/AzulejosCore/Arrangement.swift), `treesReturnAfterADisplayWasAway` and `longRandomSessionsKeepEveryInvariant`. Real displays remain T4.
-- W2 — Moved to D2. Its ID is not used again.
+- W2 — Sending a window to another Space was dropped, see [design](design.md#workspaces). Its ID is not used again.
 - Rule for all modes: a window changes display only by a command, a drag or while its display is missing. Opening and closing others, changing the layout or the mode never moves one to another display.
 - [x] W3 — Keep one arrangement per macOS Space on every display, with "Displays have separate Spaces" on and off. Hold changes while a Space changes or Mission Control is open. Study `spaces.rs` and `space_transition.rs` in the reference. Test apps with windows on several Spaces, a display that leaves on another Space, and stopping while windows are on another Space. No window may be moved during a change, and none may lose its tile or its saved original.
   - Evidence: [Spaces](architecture.md#spaces) and `SpaceTests.swift`. `longRandomSessionsAcrossSpacesKeepEveryInvariant` runs 300 seeded sessions with Space switches, fullscreen windows, Mission Control and displays that leave. `aRestoreGoesOnWhenTheSpaceIsShown` and `aRestoreWaitsForTheDesktopOfItsDisplay` cover stopping.
@@ -206,7 +206,7 @@ The preview already has settings. P3 still needs to settle the remaining 1.0 cho
 
 - [x] Q1 — Extend CI to cover preview packaging and verify a clean build without the reference tree. Verify minimum and current supported macOS versions. Test missing private AX and window server symbols and document degraded behavior.
   - Done 2026-12-24. [CI](../.github/workflows/ci.yml) runs `scripts/check` on macOS 15, 26 and 27 from a checkout that has only this repository, then packages the app and starts it. macOS 15 is the [minimum](compatibility.md#decisions). `PrivateCallTests.swift` takes each private call away and looks for all of them on the Mac it runs on. What the app does without them is in [macOS behavior](macos-behavior.md#displays-spaces-and-sleep). In the [first run](https://github.com/elzoona/azulejos/actions/runs/51682370313) all 418 tests passed on the three versions, all five private calls were there and the packaged app started. Hosted Macs give no Accessibility permission, so moving windows on macOS 15 and 26 is not tested.
-  - The [macOS 15 timeout investigation](macos-behavior.md#swift-build-tools) added a regression for cancelling a pending clock advance and a shared five-minute limit for host tests.
+  - The [macOS 15 timeout investigation](macos-behavior.md#swift-build-tools) added a regression for cancelling a pending clock advance and a shared limit for host tests.
 - [ ] Q2 — Establish measured budgets for idle CPU, memory, new-window latency and switching on named test hardware. Run a sustained churn and recovery test. Record baselines, thresholds and regressions without private window data.
 - [ ] Q3 — Build a release bundle with stable identity, signing, notarization and verification. Rehearse clean install, upgrade, failed upgrade and rollback on an isolated Mac. Document a manual update path and test signature rejection if adding automatic updates.
   - Partial: `scripts/build` makes a release build called Azulejos, `ar.elzoona.azulejos`, with the version of `VERSION`. `scripts/install` puts it into `/Applications`. Signed with a local certificate, so it is for this Mac only until it can be notarized.
@@ -219,8 +219,3 @@ The preview already has settings. P3 still needs to settle the remaining 1.0 cho
   - [x] Q5 automatic publication — [Publish website](../.github/workflows/pages.yml) runs on a push to `main` that changes `site/`, and can still be started by hand. The [first run on a push](https://github.com/elzoona/azulejos/actions/runs/51889222089) published `14f08ef`. The live page offers Stacked, and its files matched that revision byte for byte over HTTPS.
   - [ ] Q5 release — Check that the screenshots and default keys match the release candidate. Refresh the screenshots if the controls change.
 - [ ] Q6 — After release approval, publish verified artifacts and checksums, smoke-test the downloaded build and verify rollback instructions. Track incoming regressions with synthetic reproductions and rerun affected release checks for patches.
-
-## Deferred candidates
-
-- [ ] D1 — Revisit reference Labs features such as scratchpad, window overlay and Command-Tab replacement after core stability. For each accepted feature add an owner task, opt-in behavior, a disable path and recovery tests before enabling it.
-- [ ] D2 — Send a window to another macOS Space with a shortcut. macOS has no public API for it. Private calls have stopped working in past releases. Holding the title bar while macOS switches Spaces moves the pointer and is not confirmed on macOS 27. Revisit when there is a simple and reliable way. Until then windows are dragged in Mission Control.

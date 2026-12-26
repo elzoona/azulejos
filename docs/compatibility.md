@@ -7,7 +7,7 @@ This is a draft for roadmap item P3. It maps every user-facing feature in the Ru
 | Supported | Works in the Swift app, with the source or test named. Live behavior on real apps still needs P2. |
 | Partial | Some of the behavior works. The note gives the gap, and the roadmap ID owns the rest. |
 | Planned | Not in the Swift app. The roadmap ID covers it. |
-| Deferred | Not planned for 1.0. Rust Labs need D1 to accept them first. |
+| Deferred | Not planned for 1.0. |
 | Unassigned | Not in the Swift app, and no roadmap item covers it. See [features without a roadmap ID](#features-without-a-roadmap-id). |
 | Dropped | Left out of Swift. See [decisions](#decisions). |
 | Proposed drop | Recommended to leave out of Swift. Not confirmed yet. |
@@ -164,14 +164,14 @@ All eight are off by default in Rust.
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| Scratchpad (`scratchpad`) | Hides a window and summons it on the focused display | Deferred | D1 | Needs parking |
-| Window Overlay (`window_overlay`) | Holding Option+Shift shows an action card on a window | Deferred | D1 | |
-| ⌘Tab Switcher (`command_tab`) | Replaces the Dock's ⌘Tab across workspaces, with a watchdog | Deferred | D1 | `ctl restore-command-tab` goes with it |
-| Interactive swipe picker (`swipe_scrub`) | The HUD marker follows the fingers | Deferred | D1 | Needs swipes and the HUD |
-| Focus follows mouse (`focus_follows_mouse`) | Focuses the tile under a resting pointer | Deferred | D1 | |
-| Focus border (`focus_border`) | Draws a ring around the focused window | Deferred | D1 | |
-| Dim inactive displays (`dim_inactive_displays`) | Darkens the other displays | Deferred | D1 | |
-| Activity pane (`activity`) | Shows the arrangement log, health and process vitals in Settings | Deferred | D1 | Swift's Activity Log is separate and always available |
+| Scratchpad (`scratchpad`) | Hides a window and summons it on the focused display | Deferred | None | Needs parking |
+| Window Overlay (`window_overlay`) | Holding Option+Shift shows an action card on a window | Deferred | None | |
+| ⌘Tab Switcher (`command_tab`) | Replaces the Dock's ⌘Tab across workspaces, with a watchdog | Deferred | None | `ctl restore-command-tab` goes with it |
+| Interactive swipe picker (`swipe_scrub`) | The HUD marker follows the fingers | Deferred | None | Needs swipes and the HUD |
+| Focus follows mouse (`focus_follows_mouse`) | Focuses the tile under a resting pointer | Deferred | None | |
+| Focus border (`focus_border`) | Draws a ring around the focused window | Deferred | None | |
+| Dim inactive displays (`dim_inactive_displays`) | Darkens the other displays | Deferred | None | |
+| Activity pane (`activity`) | Shows the arrangement log, health and process vitals in Settings | Deferred | None | Swift's Activity Log is separate and always available |
 
 ## Platform limits
 
@@ -204,7 +204,7 @@ Settled on 2026-12-22.
 
 On 2026-12-23:
 
-- **Workspaces:** each display has one fixed workspace. Workspaces that span all displays are macOS Spaces with "Displays have separate Spaces" turned off, so the app has no mode of its own. Windows are moved between Spaces by hand in Mission Control, since there is no public API for it (D2). Windows never change display on their own. Numbered workspaces are deferred and may never be needed. This replaces the choice of 2026-12-22.
+- **Workspaces:** each display has one fixed workspace. Workspaces that span all displays are macOS Spaces with "Displays have separate Spaces" turned off, so the app has no mode of its own. Windows are moved between Spaces by hand in Mission Control, since there is no public API for it. Windows never change display on their own. Numbered workspaces are deferred and may never be needed. This replaces the choice of 2026-12-22.
 - **Shortcuts:** all can be changed. The defaults are based on [Rectangle](design.md#shortcuts).
 - **Focus:** it goes with a window that is sent to another display. The pointer stays.
 - **Pinned windows:** removed later the same day, because the name was unclear. Float is the only way to take a window out of the layout. See [floats](design.md#floats).
