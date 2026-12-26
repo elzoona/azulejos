@@ -109,15 +109,23 @@ func invalidSettingsUseDefaultsAndStayUntouched(_ text: String) throws {
   try withFolder { folder, file in
     do {
       let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
-      #expect(manager.menuShows == .floats)
+      #expect(manager.menuShows == .floats && manager.whenQuitting == .restore)
       manager.gap = 20
       #expect(try !String(contentsOf: file, encoding: .utf8).contains("menuWindows"))
+      #expect(try !String(contentsOf: file, encoding: .utf8).contains("whenQuitting"))
       manager.menuShows = .hidden
+      manager.whenQuitting = .leave
     }
-    #expect(Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] }).menuShows == .hidden)
-    try Data(#"{"version":1,"layout":"rows","gap":12,"menuWindows":3}"#.utf8).write(to: file)
+    do {
+      let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
+      #expect(manager.menuShows == .hidden && manager.whenQuitting == .leave)
+    }
+    try Data(#"{"version":1,"layout":"rows","gap":12,"menuWindows":3,"whenQuitting":"no"}"#.utf8)
+      .write(to: file)
     let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
-    #expect(manager.menuShows == .floats && manager.gap == 12 && manager.savesSettings)
+    #expect(
+      manager.menuShows == .floats && manager.whenQuitting == .restore && manager.gap == 12
+        && manager.savesSettings)
   }
 }
 

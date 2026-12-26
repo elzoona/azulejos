@@ -36,6 +36,15 @@ final class Manager: ObservableObject {
   @Published var menuShows = MenuWindows.floats {
     didSet { if menuShows != oldValue, savesSettings { saveSettings() } }
   }
+  @Published var whenQuitting = QuitChoice.restore {
+    didSet { if whenQuitting != oldValue, savesSettings { saveSettings() } }
+  }
+  /// The user turned tiling off and the session is about to end.
+  private var isStopping = false
+  /// Whether a quit now leaves the windows in their tiles. After Stop they are restored anyway.
+  var leavesWindows: Bool {
+    whenQuitting == .leave && (automatic ? !isStopping : wantsTiling)
+  }
   /// A preview is read or a restore is due, so the layout cannot change now.
   var fixesLayout: Bool { !automatic && (busy || !pending.isEmpty) }
   /// For displays without a layout of their own.
@@ -255,6 +264,7 @@ final class Manager: ObservableObject {
         keys = saved.shortcuts
         badMainApps = saved.badMainApps
         menuShows = saved.menuWindows
+        whenQuitting = saved.whenQuitting
         for app in badMainApps.keys.sorted() {
           activity.record(
             "Load settings — the main app “\(app)” needs a whole number from 50 to 90. It is ignored.",
@@ -280,7 +290,7 @@ final class Manager: ObservableObject {
       try settings.save(
         SavedSettings(
           arranged, choice: choice, shortcuts: keys, badMainApps: badMainApps,
-          menuWindows: menuShows))
+          menuWindows: menuShows, whenQuitting: whenQuitting))
       settingsFailed = false
     } catch {
       settingsFailed = true
@@ -1040,6 +1050,8 @@ extension Manager {
       if pending.sessions.contains(where: { presence($0.process) == .exited }) { clearExited() }
     }
     if !pending.isEmpty {
+      // The windows are still in their tiles, so they would only jump there and back.
+      if whenQuitting == .leave { triedRestore = true }
       // What cannot be put back now, such as a window on another Space, does not hold up the rest.
       // The session takes over its original.
       if !triedRestore { return restoreNow() }
@@ -1126,6 +1138,7 @@ extension Manager {
       if !blocked, pending.isEmpty, !busy { message = "Tiling is off." }
       return
     }
+    isStopping = true
     shortcuts.stop()
     loop?.stop()
     message = "Stopping automatic tiling…"
@@ -1236,7 +1249,7 @@ extension Manager {
     }
     shortcuts.stop()
     loop = nil
-    automatic = false
+    (automatic, isStopping) = (false, false)
     updateShortcuts()
     reset()
     reload()

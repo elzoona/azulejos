@@ -1,6 +1,6 @@
 # <img src="site/tile.svg" width="38" height="38" alt=""> Azulejos
 
-Azulejos is a Swift 6 window manager for macOS 15 and later, now in beta. It lives in the menu bar and tiles the windows of all apps on every display as soon as it is open. You can set an app to float or be ignored. When you stop or quit, it attempts to restore the original frames. Each display keeps a separate arrangement for each macOS Space. Azulejos never parks windows offscreen.
+Azulejos is a Swift 6 window manager for macOS 15 and later, now in beta. It lives in the menu bar and tiles the windows of all apps on every display as soon as it is open. You can set an app to float or be ignored. When you stop, it attempts to restore the original frames. Quitting does the same unless you [choose otherwise](#when-you-quit). Each display keeps a separate arrangement for each macOS Space. Azulejos never parks windows offscreen.
 
 It is written from scratch and inspired by some features of [Spaceman](https://github.com/anomalyco/spaceman). See the [history](#history).
 
@@ -25,7 +25,7 @@ There is no Dock icon and no window. Everything is in the [menu bar](#menu-bar).
 
 ## Settings
 
-Open **Settings…** from the menu bar. **General** turns tiling on and off, restores windows, opens the log and chooses what the [menu](#menu-bar) shows of your windows. **Layout** has the layout of each display and the gap. **Apps** lists the [exceptions](#apps). **Shortcuts** changes the keys. **Developer** shows where windows would go without moving them, and can start with a few apps only.
+Open **Settings…** from the menu bar. **General** turns tiling on and off, restores windows, opens the log, says what happens [when you quit](#when-you-quit) and chooses what the [menu](#menu-bar) shows of your windows. **Layout** has the layout of each display and the gap. **Apps** lists the [exceptions](#apps). **Shortcuts** changes the keys. **Developer** shows where windows would go without moving them, and can start with a few apps only.
 
 Everything is saved in `~/.config/azulejos/settings.json`, created on first launch. Earlier previews kept their files in Application Support, in `Azulejos Swift Preview` or `Spacegaucho Swift Preview`. They are moved on the first launch of this one. The file holds:
 
@@ -40,6 +40,7 @@ Everything is saved in `~/.config/azulejos/settings.json`, created on first laun
 | `floating` | Bundle identifiers of all apps that [float](#floats). If the key is missing, those are Calculator, Digital Color Meter and Stickies |
 | `shortcuts` | The shortcuts you changed, such as `"float": "control+option+k"`. Empty text turns one off |
 | `menuWindows` | What the [menu](#menu-bar) shows of your windows: `floats`, `names` or `hidden`. If the key is missing or wrong, it is `floats` |
+| `whenQuitting` | What happens to your windows [when you quit](#when-you-quit): `restore` or `leave`. If the key is missing or wrong, it is `restore` |
 | `mainApps` | The [main apps](#main-apps) by bundle identifier with their percent, such as `"org.mozilla.firefox": 75` |
 
 Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. The same goes for an entry of `mainApps` that is no whole number from 50 to 90. To edit it, quit Azulejos first. Versions before the Main layout do not know `main` and treat a file that has it as invalid. Before you go back to one, choose another layout for every display and as the default. If the file is invalid or unreadable, Azulejos leaves it unchanged and keeps tiling off, so excluded apps stay safe. It can still restore saved windows. Repair the file and reopen Azulejos. The Rust app's configuration is never read.
@@ -150,9 +151,18 @@ The button at the end of a row sets its app to float, or tiles it again. This is
 
 Rows show app icons and window titles shortened to 36 characters. A missing, blank or path-like title falls back to the app name and a number when needed. If the selected window closes or changes tabs, the click is ignored. Open the menu again and choose the new window.
 
-Use **Layout** to change the layout of a display or the default. **Window Commands** acts on the window that had focus before you opened the menu. Use **Settings…** for everything else or **Review Recovery…** to resolve pending originals. **Quit Azulejos** attempts to restore the windows before the app exits.
+Use **Layout** to change the layout of a display or the default. **Window Commands** acts on the window that had focus before you opened the menu. Use **Settings…** for everything else or **Review Recovery…** to resolve pending originals. **Quit Azulejos** attempts to restore the windows before the app exits, unless you want them [left in place](#when-you-quit).
 
 **Stop Tiling** releases the shortcuts and attempts restoration. **Start Tiling** goes on with the saved [places](#after-a-restart). **Waiting to Tile…** appears while something keeps it from starting, and opens the reason.
+
+### When you quit
+
+**Settings → General → When you quit Azulejos** has two choices. They also apply when you log out or restart the Mac.
+
+- **Restore windows** is the default. Windows get their original size and position back.
+- **Leave windows in place** keeps them in their tiles. Their originals stay saved, and the next time you open Azulejos it goes on tiling without moving them back first. This also applies after a crash.
+
+**Stop Tiling** always restores the originals, also those from before you quit. So stop first if you want to use another window manager or remove Azulejos. A window that you move while Azulejos is closed gets the original from before it was tiled, not the place you moved it to. If its app quits meanwhile, its original is dropped.
 
 ### After a restart
 

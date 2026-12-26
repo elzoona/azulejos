@@ -32,20 +32,30 @@ private final class Launch {
   }
   deinit { try? FileManager.default.removeItem(at: folder) }
 
-  private(set) lazy var manager: Manager = Manager(
-    folder: folder, shortcuts: keys, keyboard: FakeKeyboard(), secureInput: { false },
-    snapshot: { [world] in try world.connect($0).evidence },
-    connect: { [world] process, _ in try world.connect(process) },
-    running: { [unowned self] in running }, frontmost: { safari }, activate: { _ in },
-    screens: { [world] in world.displays }, time: time, sources: FakeSources(), held: { false },
-    windows: { [] }, showLanding: { _ in },
-    locked: { [unowned self] in locked || (locksWhenTilingEnds && !manager.automatic) },
-    transition: { [unowned self] _ in transition },
-    presence: { [unowned self] process in
-      running.contains { $0.process == process } ? .running : .exited
-    },
-    trusted: { [unowned self] in trusted }, askAccess: { [unowned self] in asked += 1 },
-    rival: { [unowned self] in rival })
+  private var current: Manager?
+  var manager: Manager {
+    if current == nil { current = makeManager() }
+    return current!
+  }
+  /// Quit, and open the app again. A test must not keep the manager, which has the lock.
+  func relaunch() { current = nil }
+
+  private func makeManager() -> Manager {
+    Manager(
+      folder: folder, shortcuts: keys, keyboard: FakeKeyboard(), secureInput: { false },
+      snapshot: { [world] in try world.connect($0).evidence },
+      connect: { [world] process, _ in try world.connect(process) },
+      running: { [unowned self] in running }, frontmost: { safari }, activate: { _ in },
+      screens: { [world] in world.displays }, time: time, sources: FakeSources(), held: { false },
+      windows: { [] }, showLanding: { _ in },
+      locked: { [unowned self] in locked || (locksWhenTilingEnds && !manager.automatic) },
+      transition: { [unowned self] _ in transition },
+      presence: { [unowned self] process in
+        running.contains { $0.process == process } ? .running : .exited
+      },
+      trusted: { [unowned self] in trusted }, askAccess: { [unowned self] in asked += 1 },
+      rival: { [unowned self] in rival })
+  }
 
   func settle() async { await waitWhile { manager.busy && !manager.automatic } }
   /// Let the next check run.
@@ -399,4 +409,96 @@ func aMainAppChangedDuringARivalSessionCounts(_ isThere: Bool) async throws {
   #expect(share() == 0.8)
   manager.perform(.stop)
   await waitWhile { manager.busy }
+}
+
+// MARK: Quitting without restoring
+
+extension Launch {
+  /// Quit as AppKit asks for it, and wait for the reply.
+  fileprivate func quit() async {
+    var answers: [Bool] = []
+    let delegate = Delegate(manager: manager) { answers.append($0) }
+    if delegate.applicationShouldTerminate(.shared) == .terminateNow { answers.append(true) }
+    await waitWhile { answers.isEmpty }
+    #expect(answers == [true])
+  }
+  fileprivate var frames: [CGRect?] { [world.frame(1), world.frame(2)] }
+  fileprivate func start() async {
+    manager.begin()
+    await settle()
+    _ = await time.idle()
+  }
+  fileprivate func stop() async {
+    manager.perform(.stop)
+    await waitWhile { manager.busy }
+  }
+}
+
+@MainActor
+@Test(hostTestLimit)
+func windowsStayInTheirTilesWhenTheUserQuitsAndStopStillRestoresThem() async throws {
+  let launch = try Launch()
+  let homes = launch.frames
+  launch.manager.whenQuitting = .leave
+  await launch.start()
+  let tiles = launch.frames
+  #expect(launch.manager.automatic && tiles != homes)
+  var writes = launch.world.writes.count
+  await launch.quit()
+  #expect(launch.frames == tiles && launch.world.writes.count == writes)
+  #expect(launch.world.record[safari].map(\.frame) == homes)
+
+  // The next session goes on without a single move, also after a crash.
+  for _ in 0..<2 {
+    launch.relaunch()
+    #expect(launch.manager.whenQuitting == .leave && launch.manager.pending.count == 2)
+    writes = launch.world.writes.count
+    await launch.start()
+    #expect(launch.manager.automatic && launch.world.writes.count == writes)
+    #expect(launch.frames == tiles && launch.world.record[safari].map(\.frame) == homes)
+    await launch.quit()
+  }
+  launch.relaunch()
+  await launch.start()
+  await launch.stop()
+  #expect(launch.frames == homes && launch.world.record.isEmpty)
+  // Then there is nothing to leave.
+  await launch.quit()
+  #expect(launch.frames == homes)
+}
+
+/// The setting counts at the moment of the quit.
+@MainActor
+@Test(hostTestLimit)
+func aQuitRestoresIfTheUserWantsThatOrHasStopped() async throws {
+  let launch = try Launch()
+  let homes = launch.frames
+  launch.manager.whenQuitting = .leave
+  await launch.start()
+  launch.manager.whenQuitting = .restore
+  await launch.quit()
+  #expect(launch.frames == homes && launch.world.record.isEmpty)
+
+  launch.relaunch()
+  launch.manager.whenQuitting = .leave
+  await launch.start()
+  #expect(launch.frames != homes)
+  // The windows are not back yet when the user quits.
+  launch.manager.perform(.stop)
+  await launch.quit()
+  #expect(launch.frames == homes && launch.world.record.isEmpty)
+
+  // Restored after all at the next start, if the user has changed it back by then.
+  launch.relaunch()
+  await launch.start()
+  await launch.quit()
+  #expect(launch.frames != homes)
+  launch.relaunch()
+  launch.manager.whenQuitting = .restore
+  let writes = launch.world.writes.count
+  await launch.start()
+  #expect(launch.world.writes.count > writes)
+  #expect(launch.world.record[safari].map(\.frame) == homes)
+  await launch.stop()
+  #expect(launch.frames == homes)
 }
