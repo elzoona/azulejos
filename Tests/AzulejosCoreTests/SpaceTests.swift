@@ -65,17 +65,15 @@ private func shown(_ world: World, on display: UInt32) -> [UInt32] {
   #expect(world.engine.plan.map(\.target) == second)
 }
 
-@Test func fullscreenLayoutIsForOneSpace() throws {
+@Test func theFullscreenLayoutIsForAllSpacesOfADisplay() throws {
   let world = try world()
   world.apps[one]?.focused = 14
   try world.pass(commands: [.fullscreen])
   #expect(world.engine.arrangement.view(1).isFullscreen)
   world.show(10, 20)
   try world.pass()
-  #expect(!world.engine.arrangement.view(1).isFullscreen)
-  world.show(11, 20)
-  try world.pass()
   #expect(world.engine.arrangement.view(1).isFullscreen)
+  #expect(!world.engine.arrangement.view(2).isFullscreen)
 }
 
 /// Without "Displays have separate Spaces" all displays change together.

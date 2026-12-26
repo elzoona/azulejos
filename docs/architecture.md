@@ -65,7 +65,7 @@ These stay on the display where they open:
 | There when tiling starts or when its app is included | It is not new |
 | Shown again after it was minimized, in fullscreen or on another Space | It is not new |
 | One of several in the first read of an app that was launched meanwhile | The app restores what it had |
-| Under the pointer less than 1 s after the button was down | A tab that was dragged out stays where it is dropped |
+| Under the pointer less than 3 s after the button was down | A tab that was dragged out stays where it is dropped. The app needs time to open the window and to answer |
 | Opened with no other window on screen, or while the display with focus shows a fullscreen window | There is no display to follow, or it would be covered |
 
 A [remembered place](#remembered-places) comes before all of this. The Activity Log names the display and the reason for every new window.
@@ -143,13 +143,13 @@ So the places depend only on which windows there are and in which order they wer
 | All windows get the largest size that one of them needs, and the steps share what is left. A size up to half a step larger than asked is left alone | A larger one would cover the corners of others. A terminal that rounds up would otherwise resize every window. If the size does count, it is given exactly, so that the terminal does not round up again, and a few points at the right or bottom can stay free |
 | A size that a window refused counts only for the same windows in the same space. When one comes or goes, or the gap or layout changes, all are asked again | What a terminal rounds up at one size is not its minimum. A stack of terminals would keep the size of the first and have no strips. A window that really needs more costs a second round of writes then |
 | If a window needs all of one direction, the steps go only the other way | The limit above applies then: one between two others can be covered. If it needs all of both, they share one place |
-| `Navigation.stacked` has the display, as in Fullscreen Layout. Directions go through the order, and so does a move, which swaps two places | Frames that lie on each other have no neighbors |
+| `Navigation.stacked` has the display, as with the Fullscreen layout. Directions go through the order, and so does a move, which swaps two places | Frames that lie on each other have no neighbors |
 | Resizing, Balance and Turn are refused with a reason. **Make Main** is, because there is no main window | They change shares, which a stack does not have |
-| Snapping to a half or a quarter and dropping on another window change nothing. The middle of the top edge is Fullscreen Layout. Another display takes the window to its last place | There are no parts or sides |
+| Snapping to a half or a quarter and dropping on another window change nothing. The middle of the top edge is the Fullscreen layout. Another display takes the window to its last place | There are no parts or sides |
 
 When a window comes or goes the steps can change, so each window is written once. A window that keeps a smaller size than asked has its bottom left and top right corners inside its neighbors. One before it can then hide it. Only the keys and the menu reach it.
 
-Earlier versions refuse `settings.json` and `places.json` with the layout `stacked`, like `main`. See `StackedLayoutTests.swift`.
+Earlier versions refuse `settings.json` and `places.json` with the layout `stacked`, like `main`, and `settings.json` with `fullscreen`. See `StackedLayoutTests.swift`.
 
 ### Spaces
 
@@ -209,7 +209,9 @@ Commands and gestures change the arrangement in [Editing](../Sources/AzulejosCor
 | Some windows are minimized or hidden | Normally their places and shares stay in the tree. If a hidden slot would displace a requested vacancy, the visible edit wins and the displaced slot is placed afresh when it returns |
 | Guests from a display that is away are shown | A copy beside the trees. When the displays change the guests return to the places they had, and the display keeps what was done to its own tiles |
 
-Fullscreen Layout is a flag beside the tree, so turning it off returns the same tiles. Choosing a layout or turning the split ends it.
+**Fullscreen** is a layout in `LayoutSettings`, but it has no tree. The arrangement keeps the tree of the layout before (`LayoutSettings.beneath`) and `Arrangement.view` marks it as covered. New windows still get their places in it. So going back to that layout finds the same tiles and sizes, and only a different one rebuilds them. `before` and `usualBefore` have the layout to return to for each display and for the default, and are saved as `beforeFullscreen`.
+
+⌃⌥↩ is resolved to a layout by a pass, like the other shortcuts for the display with focus. A tile that is dropped at the top or taken away from there changes the setting too. The pass reports that in `Report.dropped`, and the host takes it over only if the pass counts. After a discarded pass the gesture is followed again.
 
 `Navigation` finds where a direction leads from the frames on screen:
 
@@ -266,13 +268,13 @@ If the tiles of a desktop changed between such a late close and the exit, the wi
  "windows":[{"slot":7,"app":"com.example.app","frames":[[[80,90],[600,400]]],"float":{"offset":[80,65],"size":[600,400]}}]}
 ```
 
-`tiles` is the tree with its weights and the Fullscreen Layout flag. `slot` is a number of our own, not a window ID. `floating`, if present, lists the apps with a [float rule](#float-rules) at that time. New slots are numbered after the saved ones. The file has no titles, document paths or process IDs. Display and Space IDs can change after a restart, so both are named by their UUIDs. Without UUIDs for desktops their order is used. A display that is not connected keeps its places.
+`tiles` is the tree with its weights. `layout` is the one that the tree is made for, so it is never `fullscreen`. Files from before 2026-12-26 can have a `fullscreen` flag at `tiles`, which is ignored. `slot` is a number of our own, not a window ID. `floating`, if present, lists the apps with a [float rule](#float-rules) at that time. New slots are numbered after the saved ones. The file has no titles, document paths or process IDs. Display and Space IDs can change after a restart, so both are named by their UUIDs. Without UUIDs for desktops their order is used. A display that is not connected keeps its places.
 
 Nothing depends on this file. If it is damaged, unreadable or from a newer version, the log says so, the file stays as it is and tiling works without it. A failed save is logged once and tried again with the next change. It is separate from the [recovery record](#recovery-record), which alone decides what is restored. A remembered place never causes a write by itself. It only gives a new window of an included app a tile or a float, which is written like any other.
 
 ### Pointer
 
-[Gesture](../Sources/AzulejosCore/Gesture.swift) compares where a window was left with where it is now. There is no event tap, so no permission beyond Accessibility is needed. A change counts as the user's only if a mouse button was seen down within the last second and after our last write of that window. Otherwise it is the app's own correction, or macOS, and the rules under [refused sizes](#refused-sizes) apply. The host samples the button on every event and then every 20 ms until it is released.
+[Gesture](../Sources/AzulejosCore/Gesture.swift) compares where a window was left with where it is now. There is no event tap, so no permission beyond Accessibility is needed. A change counts as the user's only if a mouse button was seen down within the last second and after our last write of that window. Otherwise it is the app's own correction, or macOS, and the rules under [refused sizes](#refused-sizes) apply. The host samples the button on every event and then every 20 ms until it is released. A drag is an event of its own, from a global `NSEvent` monitor that only listens. Without it the button was seen by chance while a tab or a file was dragged, because no window changes then.
 
 | Change | Result |
 | --- | --- |
@@ -280,7 +282,7 @@ Nothing depends on this file. If it is damaged, unreadable or from a newer versi
 | The size changed by 6 points | A resize. The moved edges are applied to the tile, so what the app rounded away does not count |
 | Less | The window snaps back |
 
-After a move the center of the window decides. In the outer quarter of another tile the tile docks to that side, and in the middle the two swap. On another display it moves there. If the pointer was at an edge of a display when the button was last seen down, that decides instead, and the tile is [snapped](#snapping) there. The edges are those of the whole display, and the menu bar counts as the top. The gesture keeps the pointer, so a snap survives a discarded pass. The host samples it with the button, so a tile thrown at an edge and released within about 20 ms can miss it. In Fullscreen Layout only an edge or another display counts (#392). In the [Stacked layout](#stacked-layout) only another display or the middle of the top counts. If several windows changed, the focused one was dragged.
+After a move the center of the window decides. In the outer quarter of another tile the tile docks to that side, and in the middle the two swap. On another display it moves there. If the pointer was at an edge of a display when the button was last seen down, that decides instead, and the tile is [snapped](#snapping) there. The edges are those of the whole display, and the menu bar counts as the top. The gesture keeps the pointer, so a snap survives a discarded pass. The host samples it with the button, so a tile thrown at an edge and released within about 20 ms can miss it. With the Fullscreen layout only an edge or another display counts (#392). In the [Stacked layout](#stacked-layout) only another display or the middle of the top counts. If several windows changed, the focused one was dragged.
 
 While a window is dragged, an [outline](../Sources/Azulejos/LandingOutline.swift) shows where it will go. It fades in and out, and glides between places on the same display unless Reduce Motion is on. `Automatic.landing` carries out the drop on a copy of the session, using the same placement logic as the real drop. The pointer and window frames can change between samples. It takes the frames from the window server, because apps are not read during a drag. The moved window that is furthest in front counts. There is no outline for a resize, for a float that stays where it is dropped, during a Space change, in Mission Control, or after a display showed another Space, until the next pass. An app that refuses the size can still end up larger than the outline.
 

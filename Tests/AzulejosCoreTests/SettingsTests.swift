@@ -1,8 +1,8 @@
-import AzulejosCore
 import Foundation
 import Testing
 
 @testable import Azulejos
+@testable import AzulejosCore
 
 @MainActor
 private func withFolder(_ body: (URL, URL) throws -> Void) throws {
@@ -50,6 +50,28 @@ func invalidSettingsUseDefaultsAndStayUntouched(_ text: String) throws {
     #expect(manager.activity.latestError?.contains("settings.json") == true)
     manager.gap = 20
     #expect(try String(contentsOf: file, encoding: .utf8) == text)
+  }
+}
+
+/// The Fullscreen layout is saved like any other, with the one to go back to.
+@Test @MainActor func theLayoutBeforeFullscreenIsSaved() throws {
+  try withFolder { folder, file in
+    let settings = SettingsFile(directory: folder)
+    var arranged = LayoutSettings(layout: .columns, layouts: ["a": .rows, "b": .fullscreen])
+    arranged.apply(.displayLayout("a", .fullscreen))
+    arranged.apply(.defaultLayout(.fullscreen))
+    try settings.save(SavedSettings(arranged))
+    let loaded = try #require(try settings.load()).arranged
+    #expect(loaded == arranged)
+    let display = Display(id: 1, area: CGRect(x: 0, y: 0, width: 900, height: 600), key: "a")
+    #expect(loaded.layout(of: display) == .fullscreen && loaded.beneath(display) == .rows)
+    // A mistake there costs only that.
+    try Data(
+      #"{"version":1,"layout":"rows","layouts":{"a":"fullscreen"},"gap":1,"beforeFullscreen":{"a":7}}"#
+        .utf8
+    ).write(to: file)
+    let repaired = try #require(try settings.load()).arranged
+    #expect(repaired.layout(of: display) == .fullscreen && repaired.beneath(display) == .rows)
   }
 }
 

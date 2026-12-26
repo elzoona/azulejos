@@ -178,8 +178,7 @@ struct MenuContent: Equatable {
     canFloat = model.automatic && model.menuShows == .floats
     let windows = model.menuShows == .hidden ? [] : model.menuWindows
     screens = model.connected.map { display in
-      let isFullscreen = model.session.arrangement.view(display.id).isFullscreen
-      let layout = isFullscreen ? "Fullscreen" : (model.ownLayout(of: display) ?? model.layout).name
+      let layout = (model.ownLayout(of: display) ?? model.layout).name
       return Screen(
         id: display.id, title: "\(names[display.id] ?? "Display") · \(layout)",
         rows: windows.filter { $0.display == display.id })

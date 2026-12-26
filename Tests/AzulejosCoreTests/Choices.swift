@@ -22,10 +22,14 @@ struct Choices {
   static let withMain = Choices(
     layouts: [.dwindle, .columns, .rows, .main, .main, .main],
     commands: beforeStacked + [.layout(.main), .makeMain, .makeMain], pressed: beforeStacked)
-  /// All there are now, and Stacked more often.
-  static let current = Choices(
-    layouts: TileLayout.allCases + Array(repeating: .stacked, count: 5),
+  /// Those of 2026-12-26, before Fullscreen was a layout. Stacked is drawn more often.
+  static let withStacked = Choices(
+    layouts: [.dwindle, .columns, .rows, .main] + Array(repeating: .stacked, count: 6),
     commands: assignable + [.layout(.stacked), .layout(.stacked)], pressed: assignable)
+  /// All there are now, and Fullscreen more often.
+  static let current = Choices(
+    layouts: TileLayout.allCases + [.fullscreen, .fullscreen],
+    commands: assignable + [.fullscreen, .fullscreen, .layout(.fullscreen)], pressed: assignable)
 
   private static let assignable = Command.assignable.filter { !$0.isForHost }
   private static let beforeStacked: [Command] =

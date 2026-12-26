@@ -11,7 +11,8 @@ protocol ObservationSources {
   func stop()
 }
 
-/// Window notifications of the watched processes, and application, display and power notifications.
+/// Window notifications of the watched processes, application, display and power notifications, and
+/// drags with the pointer.
 @MainActor
 final class SystemSources: ObservationSources {
   private let workspace: NotificationCenter
@@ -20,6 +21,7 @@ final class SystemSources: ObservationSources {
   private let register: EventThread.Register
   private var lockObserver: LockObserver?
   private var windows: EventThread?
+  private var drags: Any?
   private var tokens: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
 
   init(
@@ -69,6 +71,11 @@ final class SystemSources: ObservationSources {
       tokens.append((center, token))
     }
     lockObserver = LockObserver(locks, receive)
+    // A tab that is dragged moves no window, so no notification tells of it. This only listens, and
+    // for the pointer it needs no permission.
+    drags = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged) { _ in
+      MainActor.assumeIsolated { receive(.drag) }
+    }
     let thread = EventThread(register: register, receive)
     thread.start()
     windows = thread
@@ -81,6 +88,8 @@ final class SystemSources: ObservationSources {
     windows = nil
     lockObserver?.stop()
     lockObserver = nil
+    if let drags { NSEvent.removeMonitor(drags) }
+    drags = nil
     for (center, token) in tokens { center.removeObserver(token) }
     tokens = []
   }

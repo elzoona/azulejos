@@ -160,6 +160,20 @@ func aNewWindowOpensOnTheDisplayWithFocus(_ focused: (UInt32, UInt32), _ frame: 
   }
 }
 
+/// A button that was down long ago has nothing to do with the window.
+@Test(arguments: [(2900, 2), (3100, 1)] as [(Int, UInt32)])
+func aDropCountsForThreeSeconds(_ age: Int, _ expected: UInt32) throws {
+  let world = try world()
+  focus(11, of: one, world)
+  try world.pass()
+  world.heldAt = world.now
+  world.pointer = CGPoint(x: 1450, y: 70)
+  world.now += ms(age - 400)
+  open(13, in: one, at: onSecond, world)
+  try world.pass()
+  #expect(display(of: 13, world) == expected)
+}
+
 @Test func aMinimizedWindowComesBackWhereItWas() throws {
   let world = World()
   world.open(11, in: one, at: onFirst)

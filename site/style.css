@@ -60,7 +60,7 @@ fieldset {
   border: none;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, auto);
 }
 
 legend, input {
@@ -128,6 +128,10 @@ fieldset:has([value="stacked"]:checked) .tiles div:nth-child(2) { top: 5.556%; l
 fieldset:has([value="stacked"]:checked) .tiles div:nth-child(3) { top: 11.111%; left: 11.111%; }
 fieldset:has([value="stacked"]:checked) .tiles div:nth-child(4) { top: 16.667%; left: 16.667%; }
 
+/* All cover the display, so only the one in front shows. */
+fieldset:has([value="fullscreen"]:checked) .tiles { grid-template: "a" 1fr / 1fr; }
+fieldset:has([value="fullscreen"]:checked) .tiles div { grid-area: a; background-size: 50% 50%; }
+
 label {
   cursor: pointer;
   text-align: center;
@@ -161,7 +165,7 @@ label:has(:focus-visible) {
   .intro { grid-template-columns: 100%; gap: 2.5rem; padding: 2rem 0; }
   h1 { font-size: min(21vw, 116px); }
   .intro p { margin-right: 0; }
-  label { font-size: min(0.875rem, 3.6vw); }
+  label { font-size: min(0.875rem, 3.3vw); }
 }
 
 section:not(.intro) { padding: clamp(2.5rem, 6vw, 5rem) 0; }

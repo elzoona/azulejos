@@ -115,6 +115,7 @@ private func expectHome(_ world: World) throws {
   #expect(world.raised == [12])
   let report = try world.pass(commands: [.larger])
   #expect(report.outcomes.values.map { $0 } == [.refused(.fullscreen)])
+  #expect(try world.pass(commands: [.turn]).outcomes.values.first == .refused(.fullscreen))
   try world.pass(commands: [.fullscreen, .turn])
   #expect(world.frame(11)?.width == 1200)
   #expect(world.frame(11)?.minY == 0)
@@ -228,7 +229,7 @@ private func layouts(_ world: World) -> [TileLayout] {
   #expect(world.engine.plan.filter { $0.display == 1 } == other)
   // Each display goes on from the layout that it has.
   try focus(11, world)
-  try world.pass(commands: Array(repeating: .nextLayout, count: 4))
+  try world.pass(commands: Array(repeating: .nextLayout, count: 5))
   #expect(layouts(world) == [.dwindle, .rows])
   // Without a focused window it is the display that had one last.
   world.frontmost = nil
@@ -256,6 +257,99 @@ private func layouts(_ world: World) -> [TileLayout] {
   #expect(world.frame(11)?.width == 450)
   try world.pass(commands: [.fullscreen, .displayLayout("2", .dwindle)])
   #expect(world.frame(11) == world.displays[0].area)
+}
+
+// MARK: The Fullscreen layout
+
+@Test func theFullscreenKeyChoosesThatLayoutAndGoesBackToTheOneBefore() throws {
+  for own in [nil, .rows] as [TileLayout?] {
+    let world = try desk()
+    try world.pass(commands: [.displayLayout("1", own), .larger])
+    let (layouts, targets) = (world.settings.layouts, world.engine.plan.map(\.target))
+    try world.pass(commands: [.fullscreen])
+    #expect(world.settings.layouts["1"] == .fullscreen && world.settings.layouts["2"] == nil)
+    #expect(world.frame(11) == world.displays[0].area)
+    // Another session knows it from the settings.
+    try world.pass(commands: [.fullscreen])
+    #expect(world.settings.layouts == layouts)
+    #expect(world.engine.plan.map(\.target) == targets, "The sizes are still there")
+    try expectHome(world)
+  }
+}
+
+@Test func choosingFullscreenOrAnyOtherLayoutIsTheSameAsTheKey() throws {
+  let world = try desk()
+  try world.pass(commands: [.larger])
+  let targets = world.engine.plan.map(\.target)
+  try world.pass(commands: [.displayLayout("1", .fullscreen)])
+  #expect(world.frame(11) == world.displays[0].area)
+  // Choosing it twice must not forget what was before.
+  try world.pass(commands: [.layout(.fullscreen), .fullscreen])
+  #expect(world.engine.plan.map(\.target) == targets)
+  // It is the last one of the cycle.
+  try world.pass(commands: [.layout(.stacked), .nextLayout])
+  #expect(world.settings.layouts["1"] == .fullscreen)
+  try world.pass(commands: [.nextLayout])
+  #expect(world.settings.layouts["1"] == .dwindle)
+  #expect(world.frame(11) != world.displays[0].area)
+}
+
+@Test func fullscreenCanBeTheDefault() throws {
+  let world = try desk()
+  let targets = world.engine.plan.map(\.target)
+  let old = world.settings.layout
+  try world.pass(commands: [.defaultLayout(.fullscreen)])
+  #expect(world.frame(11) == world.displays[0].area)
+  try world.pass(commands: [.fullscreen])
+  #expect(world.settings.layouts["1"] == old && world.settings.layout == .fullscreen)
+  #expect(world.engine.plan.map(\.target) == targets)
+}
+
+/// Reported on 2026-12-26: a display said Dwindle while every window covered it.
+@Test func takingATileToTheTopChoosesTheLayoutAndTakingItAwayLeavesIt() throws {
+  let world = try desk()
+  let area = world.displays[0].area
+  func take(to x: CGFloat, _ y: CGFloat) throws {
+    let id = UInt32(11)
+    var frame = try #require(world.frame(id))
+    frame.origin.x += 30
+    world.apps[one]?.windows[id]?.frame = frame
+    (world.heldAt, world.pointer) = (world.now + ms(450), CGPoint(x: x, y: y))
+    try world.pass()
+    world.heldAt = nil
+  }
+  world.apps[one]?.focused = 11
+  try take(to: area.midX, area.minY)
+  #expect(world.settings.layouts["1"] == .fullscreen)
+  try world.settle()
+  #expect(world.frame(11) == area && world.frame(12) == area)
+  try take(to: area.minX, area.midY)
+  #expect(world.settings.layouts["1"] == nil)
+  try world.settle()
+  #expect(world.frame(11)?.width == area.width / 2 && world.frame(11)?.minX == area.minX)
+  try expectHome(world)
+}
+
+/// The layout of a discarded pass is gone, and so is the setting. The gesture chooses it again.
+@Test func aDropAtTheTopSurvivesADiscardedPass() throws {
+  let world = try desk()
+  let area = world.displays[0].area
+  world.apps[one]?.windows[11]?.frame.origin.x += 30
+  (world.heldAt, world.pointer) = (world.now + ms(450), CGPoint(x: area.midX, y: area.minY))
+  #expect(throws: Superseded.self) { try world.pass(isDiscarded: true) }
+  #expect(world.settings.layouts["1"] == nil)
+  world.heldAt = nil
+  try world.settle()
+  #expect(world.settings.layouts["1"] == .fullscreen)
+  #expect(world.frame(11) == area && world.frame(12) == area)
+}
+
+@Test func theLayoutStaysWhenItsLastWindowCloses() throws {
+  let world = try desk()
+  try world.pass(commands: [.displayLayout("2", .fullscreen)])
+  world.close(22, in: two)
+  try world.settle()
+  #expect(world.settings.layouts["2"] == .fullscreen)
 }
 
 @Test func aDisplayThatWasAwayComesBackWithItsLayout() throws {

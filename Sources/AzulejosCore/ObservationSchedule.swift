@@ -14,6 +14,9 @@ public enum ObservationEvent: Equatable, Sendable {
   case apps
   /// A keyboard command is waiting for a pass.
   case command
+  /// The pointer moves with a mouse button down. No window need have changed, as when a tab is
+  /// dragged, so this asks for no pass.
+  case drag
   case displays, sleep, wake
   /// The screen is locked, another user is active or every display is off. Windows may be missing
   /// from reads until this ends.
@@ -193,6 +196,7 @@ public struct ObservationSchedule: Sendable {
       changeAll(at: now)
     case .apps: Burst.extend(&roster, at: now)
     case .command: command = true
+    case .drag: break
     case .notifications(let process, let working):
       // Look again once subscribed, since the first read may have come before that.
       if working, apps[process]?.notified == false { change(process, at: now) }

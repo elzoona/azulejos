@@ -131,7 +131,6 @@ extension Arrangement {
   private func tiles(of home: Home, with places: [Int]) -> Tiling? {
     guard let tiling = tilings[home], let room = rooms[home.display] else { return nil }
     var tiles = Tiling(tiling.tree, main: tiling.main)
-    tiles.isFullscreen = tiling.isFullscreen
     tiles.sync(places, beside: nil, layout: layout(on: home.display), in: room)
     // The file says that for the display.
     tiles.isStacked = false

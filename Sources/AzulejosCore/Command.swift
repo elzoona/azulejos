@@ -18,6 +18,7 @@ public enum Command: Hashable, Sendable {
   case larger, smaller, balance
   /// Flip the outermost split of the display.
   case turn
+  /// Give the display with focus the Fullscreen layout, or the one it had before that.
   case fullscreen
   /// Swap the window with the main one of its display.
   case makeMain
@@ -71,6 +72,7 @@ public enum Command: Hashable, Sendable {
     case .layout(.rows): "layout-rows"
     case .layout(.main): "layout-main"
     case .layout(.stacked): "layout-stacked"
+    case .layout(.fullscreen): "layout-fullscreen"
     case .nextLayout: "layout-next"
     case .displayLayout: "layout-display"
     case .defaultLayout: "layout-default"
@@ -88,7 +90,7 @@ public enum Command: Hashable, Sendable {
   var isSetting: Bool {
     switch self {
     case .displayLayout, .defaultLayout, .gap, .widerGap, .narrowerGap, .mainApp: true
-    // `layout` and `nextLayout` are about the display with focus.
+    // `layout`, `nextLayout` and `fullscreen` are about the display with focus.
     case .focus, .focusWindow, .floatWindow, .focusNext, .focusPrevious, .move, .sendNext,
       .sendPrevious, .larger,
       .smaller, .balance, .turn, .fullscreen, .makeMain, .float, .layout, .nextLayout,
@@ -100,7 +102,7 @@ public enum Command: Hashable, Sendable {
   /// Whether carrying it out can change `LayoutSettings`, also if a pass has to say for which display.
   var changesSettings: Bool {
     switch self {
-    case .layout, .nextLayout: true
+    case .layout, .nextLayout, .fullscreen: true
     default: isSetting
     }
   }
@@ -144,6 +146,10 @@ public struct LayoutSettings: Equatable, Sendable {
   public var layout: TileLayout
   /// Those that the user chose, by the key of the display. All its Spaces share it.
   public var layouts: [String: TileLayout]
+  /// What displays with the Fullscreen layout had before. One that followed the default is missing.
+  var before: [String: TileLayout] = [:]
+  /// The same for the default.
+  var usualBefore: TileLayout?
   public var gap: CGFloat
   /// The order of `nextLayout`. Tests that repeat recorded sessions leave out later layouts.
   var cycle = TileLayout.allCases
@@ -163,13 +169,29 @@ public struct LayoutSettings: Equatable, Sendable {
 
   public func layout(of display: Display) -> TileLayout { layouts[display.key] ?? layout }
 
-  /// What `layout` and `nextLayout` mean for this display. Others stay as they are.
+  /// The default, or what it was before Fullscreen.
+  private var usual: TileLayout { layout == .fullscreen ? usualBefore ?? .dwindle : layout }
+
+  /// The layout of the tiles that the Fullscreen layout covers, and otherwise the one of the display.
+  func beneath(_ display: Display) -> TileLayout {
+    let own = layouts[display.key]
+    return (own == .fullscreen ? before[display.key] : own == nil ? usual : own) ?? usual
+  }
+
+  /// What `layout`, `nextLayout` and `fullscreen` mean for this display. Others stay as they are.
   func resolve(_ command: Command, on display: Display) -> Command {
     switch command {
     case .layout(let new): return .displayLayout(display.key, new)
     case .nextLayout:
       let next = ((cycle.firstIndex(of: layout(of: display)) ?? 0) + 1) % cycle.count
       return .displayLayout(display.key, cycle[next])
+    case .fullscreen:
+      guard layout(of: display) == .fullscreen else {
+        return .displayLayout(display.key, .fullscreen)
+      }
+      // Without an own one before it followed the default, unless that is Fullscreen too.
+      let old = before[display.key] ?? (layout == .fullscreen ? usual : nil)
+      return .displayLayout(display.key, old)
     default: return command
     }
   }
@@ -179,8 +201,20 @@ public struct LayoutSettings: Equatable, Sendable {
   public mutating func apply(_ command: Command) -> Bool {
     let gaps = SavedSettings.gaps
     switch command {
-    case .displayLayout(let display, let new): layouts[display] = new
-    case .defaultLayout(let new): layout = new
+    case .displayLayout(let display, let new):
+      if new != .fullscreen {
+        before[display] = nil
+      } else if layouts[display] != .fullscreen {
+        before[display] = layouts[display]
+      }
+      layouts[display] = new
+    case .defaultLayout(let new):
+      if new != .fullscreen {
+        usualBefore = nil
+      } else if layout != .fullscreen {
+        usualBefore = layout
+      }
+      layout = new
     case .gap(let new): gap = min(max(new, gaps.lowerBound), gaps.upperBound)
     case .widerGap: gap = min(gap + Self.gapStep, gaps.upperBound)
     case .narrowerGap: gap = max(gap - Self.gapStep, gaps.lowerBound)
@@ -226,7 +260,7 @@ public struct CommandQueue: Sendable {
     case nothingThere = "nothing is that way"
     case noDisplay = "no other display shows a desktop"
     case floating = "the window floats"
-    case fullscreen = "Fullscreen Layout is on"
+    case fullscreen = "the layout of this display is Fullscreen"
     case noMain = "the layout of this display has no main window"
     case stacked = "stacked windows all have the same size"
     case unchanged = "there is nothing to change"
