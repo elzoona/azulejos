@@ -660,10 +660,10 @@ func interruptedRandomSessionsKeepEveryInvariant(seed: UInt64) throws {
   try runInterrupted(seed: seed, choices: .recorded)
 }
 
-/// The same with the Main layout too. The last ones found B28, B29 and B30.
+/// The same with the Main layout too. The last ones found B28 to B31.
 @Test(
   arguments: Array(0..<(isStress ? 3000 : 60))
-    + [4880, 5288, 6181, 10249, 13552, 15827, 19857] as [UInt64])
+    + [4880, 5288, 6181, 10249, 13552, 15827, 19857, 9280, 13394, 34484] as [UInt64])
 func interruptedRandomSessionsWithMainKeepEveryInvariant(seed: UInt64) throws {
   try runInterrupted(seed: seed, choices: .withMain)
 }

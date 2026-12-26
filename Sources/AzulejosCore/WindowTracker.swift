@@ -196,6 +196,9 @@ public struct WindowTracker: Sendable {
   /// The slot that had focus in each app at its latest complete read that named one, or was raised
   /// since. The slot can be gone.
   private var focus: [ProcessIdentity: Int] = [:]
+  /// Apps whose latest such read named a window without a slot, such as a dialog or one that has just
+  /// opened. Then `focus` is about the window before.
+  private var focusElsewhere: Set<ProcessIdentity> = []
   private let tolerance: CGFloat
   private let settleCycles = 3
   /// Misses closer together than this count once, so frequent reads cannot shorten the settle period.
@@ -228,8 +231,14 @@ public struct WindowTracker: Sendable {
     slots.first { $0.id == focus[process] && $0.process == process }?.id
   }
 
-  /// One of ours raised it.
-  mutating func focus(on slot: Int, of process: ProcessIdentity) { focus[process] = slot }
+  /// Whether focus was last seen in a window of the app that has no slot.
+  func hasFocusElsewhere(_ process: ProcessIdentity) -> Bool { focusElsewhere.contains(process) }
+
+  /// One of ours raised it, or a read named it.
+  mutating func focus(on slot: Int, of process: ProcessIdentity) {
+    focus[process] = slot
+    focusElsewhere.remove(process)
+  }
 
   /// A confirmed write changed a window's frame. The next tab of that window appears there.
   mutating func moved(_ window: UInt32, of process: ProcessIdentity, to frame: CGRect) {
@@ -244,6 +253,7 @@ public struct WindowTracker: Sendable {
     slots.removeAll { $0.process == process }
     arrivals[process] = nil
     focus[process] = nil
+    focusElsewhere.remove(process)
   }
 
   /// Resume unresolved identities only when a fresh complete read can reconcile them.
@@ -272,6 +282,7 @@ public struct WindowTracker: Sendable {
     nextID = stale.nextID
     arrivals = stale.arrivals
     focus = stale.focus
+    focusElsewhere = stale.focusElsewhere
     restartSettling(at: now)
   }
 
@@ -292,6 +303,7 @@ public struct WindowTracker: Sendable {
       if case .terminated = evidence {
         next.arrivals[process] = nil
         next.focus[process] = nil
+        next.focusElsewhere.remove(process)
         changes += next.slots.filter { $0.process == process }.map { .removed(slot: $0.id) }
         next.slots.removeAll { $0.process == process }
         continue
@@ -319,10 +331,13 @@ public struct WindowTracker: Sendable {
       changes += next.reconcile(
         process, windows, excluded: excluded, existing: existing, spaces: spaces,
         focused: allowsTabs ? focused : nil, surfaces: surfaces, during: read)
-      if let focused,
-        let slot = next.slots.first(where: { $0.process == process && $0.binding?.id == focused })
-      {
-        next.focus[process] = slot.id
+      if let focused {
+        let slot = next.slots.first { $0.process == process && $0.binding?.id == focused }
+        if let slot {
+          next.focus(on: slot.id, of: process)
+        } else {
+          next.focusElsewhere.insert(process)
+        }
       }
     }
     next.revision = cycle
