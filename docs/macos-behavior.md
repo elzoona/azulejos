@@ -192,6 +192,7 @@ A `MenuBarExtra` with the window style has no way for the app to open it, and th
 | `NSMenu.performActionForItem` does nothing in a process that never created `NSApplication.shared` | Seen in the test process, 27.2. The first clicks had no effect until another test created it | The menu helper of the tests creates it. The app always has one | `theMenuCanAlwaysReloadTheSettings` |
 | `codesign --verify --strict` can report `CSSMERR_TP_NOT_TRUSTED` in a restricted sandbox | The same locally signed bundle verified on disk and met its designated requirement outside the sandbox | Verify with access to the user’s normal trust settings. Keep the pinned identity and signature checks | `scripts/build` |
 | SwiftUI settings panes can render without bringing a window onscreen | Seen with `NSHostingView.cacheDisplay` for Apps and Shortcuts at 560 × 540 points | Capture only the pane with an isolated settings folder, example rules and empty running-app and display lists. This avoids desktop content and does not test live input | [Apps](../site/apps.png), [Shortcuts](../site/shortcuts.png) |
+| On a display that is not Retina the icon of a settings tab can jump by a pixel between redraws | Measured, 27.2, see [below](#icons-that-jump-by-a-pixel) | `TabIcon` aligns each symbol by its whole size | `theIconsOfTheSettingsTabsAreAlignedToWholePoints` |
 | A menu template uses the shape’s opacity, so gaps between paths show through | Inspected AppKit renders at 18 and 36 pixels | The website tile would appear as a solid square. Use a transparent background and cut out each petal center so macOS can tint the mark | `tileMenuMarkKeepsOpenPetals` |
 | `codesign --verify --strict` returned `CSSMERR_TP_NOT_TRUSTED` inside the sandbox for a locally signed build | The same bundle passed the same check with normal system access on 2026-12-24 | Verify with access to local trust settings before diagnosing a signing failure | Local app icon build |
 | `iconutil` reported “Invalid Iconset” for a valid set of ten PNGs inside the build sandbox | The same files converted successfully with normal system access | Build the icon with the macOS tools before signing. A failed conversion stops the build before bundle replacement | `Tools/BuildIcon.swift`, `scripts/build` |
@@ -204,3 +205,30 @@ A `MenuBarExtra` with the window style has no way for the app to open it, and th
 | Accessibility access does not follow an app to a new bundle identifier, even with the same certificate | Measured, 27.2, on 2026-12-24: `scripts/check-accessibility` reported denied after the rename from `elzoona.spacegaucho.preview` to `elzoona.azulejos.preview`, and again with `ar.elzoona.azulejos` | Nothing. Grant access to the renamed app once | None |
 | A program can use Accessibility on its own windows without permission, on its main thread. The same calls from a background thread hung | Measured, 27.2.1 | Nothing. Useful for trying things on a disposable window | None |
 | Quitting by force skips restoration | Seen | Originals are on disk before the first move. The next launch reports `Azulejos started with pending restoration`, tries once to restore them and then tiles | [Restoration](architecture.md#restoration) |
+
+### Icons that jump by a pixel
+
+Found on 2026-12-26 in the gear of **Settings → General**, on macOS 27.2. Any app with a `TabView` in a SwiftUI `Settings` scene can have it. The same tabs in an app of their own, without any code of Azulejos, showed the same.
+
+**What happens.** On a display with one pixel for each point, an icon stands now in one place and now one pixel further right and down. Its label stays. A click on another tab or a move of the window can change it. The selected tab does not decide it, because the same tab showed both. Photos of the window, 66 for each row, with 11 changes of tab at each of six window positions:
+
+| Icon | `alignmentRect` at the large scale | Photos in the two places |
+| --- | --- | --- |
+| `gearshape` | 20.5 wide | 42 and 24 |
+| `keyboard` | 24.5 wide | 37 and 29 |
+| `hammer` | 24.5 wide | 33 and 33 |
+| `rectangle.split.3x1` | 23.5 wide | 66 and 0 |
+| `square.grid.2x2` | 19 wide | 66 and 0 |
+
+On a Retina display the gear stood in one place in all 66.
+
+**Why.** Suspected, not proven: AppKit centers the symbol by its alignment frame. With half points the icon falls between two pixels, and two ways of drawing it round differently. The half points alone do not explain it, because `rectangle.split.3x1` has them too and stays.
+
+**What helps.** Copy the symbol and set its `alignmentRect` to its whole size. It stays a symbol, so macOS still picks its size and color. In 132 photos no icon moved. Each is drawn up to about two pixels larger or smaller than before on such a display.
+
+**What does not.**
+
+- Drawing the symbol into an image of a fixed size stops the jump and blurs the icon. The toolbar keeps the size of symbols, but scales any other image up or down to fill its button, which is 32 × 32 points. No size that was tried came out sharp: 26 × 24, 27 × 25, 27 × 27, 28 × 22, 28 × 24, 28 × 25, 28 × 27, 28 × 28, 29 × 23, 29 × 25 and 32 × 32.
+- A symbol configuration is applied on top of the scale of the toolbar. `scale: .large` makes the icons much larger, and 13 points much smaller.
+
+**How to see it.** `NSHostingView.cacheDisplay` draws no toolbar, so the real window has to be on screen. An app can photograph its own window with `CGWindowListCreateImage` and needs no permission for that. Compare the outermost dark pixels of each icon between photos. A single photo looks right.
