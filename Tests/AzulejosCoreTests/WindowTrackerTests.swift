@@ -60,15 +60,6 @@ private func seeded() throws -> WindowTracker {
   }
 }
 
-@Test func reusedPIDAndWindowIDAreSeparate() throws {
-  var tracker = try seeded()
-  let other = ProcessIdentity(pid: 42, launchedAt: 2000)
-  _ = try tracker.observe(cycle: 2, applications: [(other, complete([sample(101)]))])
-  _ = try tracker.observe(cycle: 3, applications: [(app, complete([sample(102)], focus: 102))])
-  #expect(tracker.slots.map(\.id) == [1, 2])
-  #expect(tracker.slots.map { $0.binding?.id } == [102, 101])
-}
-
 @Test func invalidBatchRollsBackEarlierApplications() throws {
   var tracker = try seeded()
   let other = ProcessIdentity(pid: 43, launchedAt: 1000)

@@ -67,6 +67,7 @@ func pendingRecordOfTwoAppsRestoresOneAndClearsTheOther() async throws {
   #expect(host.desk.frames == homes.filter { $0.key > 2 })
   #expect(manager.pending == RecoveryRecord([session(mail, [1, 2])]))
   #expect(try host.journal.load() == manager.pending)
+  #expect(manager.activity.latestError?.contains("Restore") == true)
 
   manager.clearExited()
   #expect(manager.message.contains("still running"))

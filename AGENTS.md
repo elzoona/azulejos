@@ -57,7 +57,8 @@ Run from the root on macOS with Swift 6 Command Line Tools.
 | Command | Coverage |
 | --- | --- |
 | `scripts/test --filter ghosttyReplayPreservesSlot` | Example focused regression |
-| `scripts/test` | Swift suite with the Command Line Tools macro workaround |
+| `scripts/test` | Swift suite, optimized, with the Command Line Tools macro workaround |
+| `AZULEJOS_STRESS=1 scripts/test` | All [random sessions](docs/architecture.md#random-sessions) with more seeds. After changes to layouts, commands, moves or recovery |
 | `scripts/check` | Before merge. Strict formatting, build, Swift tests and staged/unstaged whitespace checks |
 | `scripts/build` | Builds locally signed bundles in `.build/app` without installing them |
 | `scripts/install` | Builds and replaces `/Applications/Azulejos.app`. Only when the user asks |

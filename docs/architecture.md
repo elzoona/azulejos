@@ -154,7 +154,7 @@ The z-order is not ours. macOS raises whatever gets focus, and no public call or
 | Nested, with one corner in common and the first the largest | Nothing. The first covers all others |
 | The window with focus gets the front place and the others are arranged behind it | The same as the diagonal, because it is one. In the usual order whole title bars would show. Not chosen: every click would move and resize windows that nobody touched, a write under way could meet the next change of focus, and two windows that take the focus from each other would move without end |
 
-So the places depend only on which windows there are and in which order they were opened. A change of focus writes nothing and needs no pass, and Azulejos raises a window only for a command. `everyWindowShowsAPlaceToClickInEveryOrder` goes through all orders and `otherShapesHideAWindowInSomeOrder` through the other shapes. `World.check` tests the steps after every pass of every test.
+So the places depend only on which windows there are and in which order they were opened. A change of focus writes nothing and needs no pass, and Azulejos raises a window only for a command. `everyWindowShowsAPlaceToClickInEveryOrder` goes through all orders. With places straight below each other, or with one corner in common, a window is hidden completely in some order. `World.check` tests the steps after every pass of every test.
 
 | Rule | Reason |
 | --- | --- |
@@ -642,10 +642,16 @@ Four rules hold whatever is interrupted. The tests judge every fake native write
 - `App.answersInOrder` says how an app treats a request that timed out. Most tests use apps that answer in order, for which rule B has no exception. The others can change a window at any later time. That such apps exist is [assumed](macos-behavior.md#moving-and-resizing). Only for them the limits of [move batches](#move-batches) apply: a partial delivery and a change by the user look like a write that arrived.
 - `world.press(command)` presses a shortcut at the current time. Any time and any number of passes can go by before it is carried out.
 
-[InvariantTests.swift](../Tests/AzulejosCoreTests/InvariantTests.swift) goes through all short stories: every kind of work interrupted at every write and save, every short sequence of events between a shortcut and its pass, and every short sequence of windows that look alike. `interruptedRandomSessionsKeepEveryInvariant` mixes all of it in random sessions with Spaces, float rules and takeovers. `AZULEJOS_STRESS=1 scripts/test --filter "InvariantTests|interruptedRandom"` makes both longer.
+[InvariantTests.swift](../Tests/AzulejosCoreTests/InvariantTests.swift) goes through all short stories: every kind of work interrupted at every write and save, every short sequence of events between a shortcut and its pass, and every short sequence of windows that look alike. The interrupted [random sessions](#random-sessions) mix all of it, with Spaces, float rules and takeovers. `AZULEJOS_STRESS=1 scripts/test --filter "InvariantTests|interruptedRandom"` makes both longer.
 
 A case that nothing can decide is added to `truth.limits` under the exact condition, with a link to where the docs describe it. An open bug that breaks a rule is a case of `KnownBug`, recognized by exactly what it does. The stories go on after it, and any other violation still fails. `everyKnownBugIsStillThere` finds each of them again within `withKnownIssue`. Once a bug is fixed that test fails with "Known issue was not recorded". Then remove its `KnownBug` case. The compiler names every place that made an exception for it, and from then on every test checks it.
 
 Not covered: the leases that the host itself makes for a restore, windows of real apps, and `BatchTests.swift`, whose own fake makes a move in one step.
 
-A random session repeats only while it draws from the same lists. A new layout or command gets seeds of its own and does not go into `Choices.recorded`.
+### Random sessions
+
+The sessions in [MultiAppRandomTests.swift](../Tests/AzulejosCoreTests/MultiAppRandomTests.swift) run one simulation with other options. They differ in the layouts and commands they draw, and in whether there are Spaces, float rules, takeovers and interruptions. `scripts/test` runs four of them in full, and those with Spaces or float rules only with the seeds that once found a bug. `AZULEJOS_STRESS=1 scripts/test` runs all with more seeds. Use it after a change to layouts, commands, moves or recovery.
+
+The four were chosen on 2026-12-26 by putting faults into a copy of the core. The random sessions caught 19 of 136, none of them with only one session. The four caught all 19. That is a small sample, so the others stay in the stress run.
+
+A session repeats only while it draws from the same lists. A new layout or command gets a list and seeds of its own and does not go into `Choices.recorded`. The interrupted session that runs every time uses `Choices.current`. When a new list replaces that one, the session of the old list moves to the stress run.

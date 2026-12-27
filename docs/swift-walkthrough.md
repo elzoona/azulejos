@@ -142,13 +142,13 @@ After each write the backend reads the frame back. If an app enforces a minimum 
 
 ## Try a failure
 
-Run the [rollback test](../Tests/AzulejosCoreTests/ManagerTests.swift) and the tab replay.
+Run the [rollback test](../Tests/AzulejosCoreTests/MultiAppTests.swift) and the tab replay.
 
 ```sh
-scripts/test --filter partialFailureRestoresEarlierMoves
+scripts/test --filter anAppWhoseMovesFailIsUndoneThenSetAside
 scripts/test --filter ghosttyReplayPreservesSlot
 ```
 
-Find `fake.failMove = 2`. Why does the test check both `fake.frames` and `fake.saved`? The first checks that the earlier move was undone. The second checks that this fresh batch left no recovery work behind.
+Find `stuck = [12]`. Window 12 refuses every move. Why does the test check both `world.frame(11)` and `world.record`? The first checks that the earlier move of the same app was undone. The second checks that this app left no recovery work behind, while the other app stays tiled.
 
 Continue with [design choices](design.md), the [full pass and failure rules](architecture.md#one-pass) or the [macOS observations behind them](macos-behavior.md).

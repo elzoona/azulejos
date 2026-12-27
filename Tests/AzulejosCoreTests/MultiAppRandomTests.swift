@@ -599,6 +599,12 @@ private struct Simulation {
   }
 }
 
+// All sessions run the same simulation with other options, and mostly find the same faults. So a normal
+// run has four of them, and `AZULEJOS_STRESS=1` all. See "Random sessions" in docs/architecture.md.
+
+private let isStress = ProcessInfo.processInfo.environment["AZULEJOS_STRESS"] == "1"
+private let onlyInStress: ConditionTrait = .enabled(if: isStress, "Runs with AZULEJOS_STRESS=1")
+
 @Test(arguments: 0..<300 as Range<UInt64>)
 func longRandomSessionsKeepEveryInvariant(seed: UInt64) throws {
   var simulation = Simulation(seed: seed)
@@ -607,8 +613,9 @@ func longRandomSessionsKeepEveryInvariant(seed: UInt64) throws {
   }
 }
 
-/// The same with two Spaces on every display, fullscreen windows and Mission Control.
-@Test(arguments: 0..<300 as Range<UInt64>)
+/// The same with two Spaces on every display, fullscreen windows and Mission Control. Seed 200 once
+/// found a Space that changes display with its windows.
+@Test(arguments: isStress ? Array(0..<300) : [200] as [UInt64])
 func longRandomSessionsAcrossSpacesKeepEveryInvariant(seed: UInt64) throws {
   var simulation = Simulation(seed: seed, spaces: true)
   do { try simulation.run(steps: 80) } catch {
@@ -616,8 +623,9 @@ func longRandomSessionsAcrossSpacesKeepEveryInvariant(seed: UInt64) throws {
   }
 }
 
-/// The same with rules that make apps float and are removed again, with and without Spaces.
-@Test(arguments: Array(0..<200) + [873, 1421] as [UInt64])
+/// The same with rules that make apps float and are removed again, with and without Spaces. Seeds 873
+/// and 1421 once took a window for a tab of another one.
+@Test(arguments: (isStress ? Array(0..<200) : []) + [873, 1421] as [UInt64])
 func longRandomSessionsWithFloatRulesKeepEveryInvariant(seed: UInt64) throws {
   var simulation = Simulation(seed: seed, spaces: seed % 2 == 1, rules: true)
   do { try simulation.run(steps: 80) } catch {
@@ -626,15 +634,13 @@ func longRandomSessionsWithFloatRulesKeepEveryInvariant(seed: UInt64) throws {
 }
 
 /// The same where the session often starts again before every window could be put back.
-@Test(arguments: 0..<200 as Range<UInt64>)
+@Test(onlyInStress, arguments: 0..<200 as Range<UInt64>)
 func longRandomSessionsWithTakeoversKeepEveryInvariant(seed: UInt64) throws {
   var simulation = Simulation(seed: seed, spaces: seed % 4 != 3, takesOver: true)
   do { try simulation.run(steps: 80) } catch {
     Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
   }
 }
-
-private let isStress = ProcessInfo.processInfo.environment["AZULEJOS_STRESS"] == "1"
 
 /// Combine takeover, float rules and changing Spaces within the same session.
 private let mixedSeeds: [UInt64] =
@@ -655,21 +661,21 @@ func mixedRecoverySessions(seed: UInt64) throws {
 }
 
 /// The same where native writes and saves are interrupted at any point, see `Interruption`.
-@Test(arguments: 0..<(isStress ? 3000 : 60) as Range<UInt64>)
+@Test(onlyInStress, arguments: 0..<3000 as Range<UInt64>)
 func interruptedRandomSessionsKeepEveryInvariant(seed: UInt64) throws {
   try runInterrupted(seed: seed, choices: .recorded)
 }
 
 /// The same with the Main layout too. The last ones found B28 to B31.
 @Test(
-  arguments: Array(0..<(isStress ? 3000 : 60))
+  arguments: (isStress ? Array(0..<3000) : [])
     + [4880, 5288, 6181, 10249, 13552, 15827, 19857, 9280, 13394, 34484] as [UInt64])
 func interruptedRandomSessionsWithMainKeepEveryInvariant(seed: UInt64) throws {
   try runInterrupted(seed: seed, choices: .withMain)
 }
 
 /// The same with the Stacked layout too, and often.
-@Test(arguments: 0..<(isStress ? 3000 : 60) as Range<UInt64>)
+@Test(onlyInStress, arguments: 0..<3000 as Range<UInt64>)
 func interruptedRandomSessionsWithStacksKeepEveryInvariant(seed: UInt64) throws {
   try runInterrupted(seed: seed, choices: .withStacked)
 }
@@ -697,13 +703,13 @@ func longRandomSessionsWithMainKeepEveryInvariant(seed: UInt64) throws {
 }
 
 /// All of these with the Stacked layout too, and often.
-@Test(arguments: 0..<300 as Range<UInt64>)
+@Test(onlyInStress, arguments: 0..<300 as Range<UInt64>)
 func longRandomSessionsWithStacksKeepEveryInvariant(seed: UInt64) throws {
   try runLong(seed: seed, choices: .withStacked)
 }
 
 /// All of these with the Fullscreen layout too, and often.
-@Test(arguments: 0..<300 as Range<UInt64>)
+@Test(onlyInStress, arguments: 0..<300 as Range<UInt64>)
 func longRandomSessionsWithFullscreenKeepEveryInvariant(seed: UInt64) throws {
   try runLong(seed: seed, choices: .current)
 }
