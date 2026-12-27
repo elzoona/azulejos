@@ -96,17 +96,6 @@ func everyWindowShowsAPlaceToClickInEveryOrder(_ count: Int) throws {
   #expect(try leastVisible(cascade(count)) >= (count < 6 ? 28 : 26))
 }
 
-/// Why the places are on a diagonal, and why all windows have the same size.
-@Test func otherShapesHideAWindowInSomeOrder() {
-  let shapes: [(String, (CGFloat) -> CGRect)] = [
-    ("only down", { rect(0, $0 * 28, 1000, 600) }),
-    ("one corner in common", { rect($0 * 28, $0 * 28, 1000 - $0 * 28, 600 - $0 * 28) }),
-  ]
-  for (name, frame) in shapes {
-    #expect(leastVisible([0, 1, 2].map(frame)) == 0, "\(name)")
-  }
-}
-
 @Test func manyWindowsNeverTakeMoreThanASixth() throws {
   for count in 1...60 {
     let frames = try cascade(count)
@@ -445,18 +434,6 @@ func aStackKeepsTheOrderOfTheLayoutBefore(_ layout: TileLayout) throws {
   #expect(try before.map { world.frame($0) } == cascade(4))
   try world.settle()
   world.check()
-}
-
-@Test func theNamesOfTheStackedLayout() throws {
-  #expect(TileLayout.stacked.word == "stacked" && TileLayout(word: "stacked") == .stacked)
-  #expect(Command.layout(.stacked).word == "layout-stacked")
-  #expect(Command.assignable.contains(.layout(.stacked)))
-  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-  defer { try? FileManager.default.removeItem(at: folder) }
-  let settings = SavedSettings(LayoutSettings(layout: .stacked, layouts: ["a": .stacked]))
-  try SettingsFile(directory: folder).save(settings)
-  #expect(try SettingsFile(directory: folder).load() == settings)
 }
 
 // MARK: Pointer

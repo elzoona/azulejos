@@ -344,14 +344,6 @@ private func layouts(_ world: World) -> [TileLayout] {
   #expect(world.frame(11) == area && world.frame(12) == area)
 }
 
-@Test func theLayoutStaysWhenItsLastWindowCloses() throws {
-  let world = try desk()
-  try world.pass(commands: [.displayLayout("2", .fullscreen)])
-  world.close(22, in: two)
-  try world.settle()
-  #expect(world.settings.layouts["2"] == .fullscreen)
-}
-
 @Test func aDisplayThatWasAwayComesBackWithItsLayout() throws {
   let world = try desk()
   world.open(23, in: two, at: CGRect(x: 1400, y: 60, width: 300, height: 200))

@@ -65,7 +65,7 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 | Dwindle layout | Default. New windows split the focused tile along its longer side. | Supported | T2 | Also the default. [LayoutTree](../Sources/AzulejosCore/LayoutTree.swift), `aNewWindowGoesBesideTheFocusedTileOfItsDisplay` |
 | Columns layout | New windows join the focused tile's split as equal siblings | Supported | T2 | [LayoutTree](../Sources/AzulejosCore/LayoutTree.swift), `aNewWindowGoesBesideTheFocusedTileOfItsDisplay`. Swift also has rows. |
 | Inner gap | 0 to 48 points, default 0 | Partial | U1 | Same range, but one value sets both gaps, and defaults to 8. `settingsStartWithDefaultsAndSurviveRelaunch`, `automaticRequiresConsentAndStopsBeforeFirstTick` |
-| Screen-edge gaps | `outer` plus a value per edge, 0 to 128 points | Partial | U1 | The edges use the inner gap. `displaysReconnectAndTabKeepsWeightedSlot` |
+| Screen-edge gaps | `outer` plus a value per edge, 0 to 128 points | Partial | U1 | The edges use the inner gap. `gapsSeparateNeighborsAndPadEachEdge` |
 | Lone-window size limit | `single_window_max_width` and `single_window_max_height` center one tile on wide displays | Unassigned | None | T2 covers minimum sizes, not this limit |
 | Open new windows floating | `float_new_windows` | Planned | U1 | T2 has floats |
 | Reflow on close, minimize or hide | Immediate | Supported | B4, R2 | Minimize and hide reflow at once. A closed window needs a [second look](architecture.md#closed-windows) first, usually within half a second. `minimizedAndHiddenWindowsReturnAndSessionStaysQuiet`, `closingEveryWindowStillRetiresTheSlots` |
@@ -102,7 +102,7 @@ Each display has one fixed workspace with a separate arrangement per macOS Space
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| Independent display layouts | Each display has its own tiles | Supported | B1, T7 | Also its own choice of dwindle, columns, rows, main, stacked or fullscreen. `displaysReconnectAndTabKeepsWeightedSlot`, `aLayoutCommandChangesOnlyTheDisplayWithFocus` |
+| Independent display layouts | Each display has its own tiles | Supported | B1, T7 | Also its own choice of dwindle, columns, rows, main, stacked or fullscreen. `treesReturnAfterADisplayWasAway`, `aLayoutCommandChangesOnlyTheDisplayWithFocus` |
 | Unplug and reconnect | Windows fall back to the main display and return | Partial | T4 | Trees return unchanged. The fallback is the display with the best overlap instead of main. Live check in T4. `treesReturnAfterADisplayWasAway` |
 | Pause on the built-in display | `pause_on_builtin_display` stops tiling without an external display | Unassigned | None | |
 | macOS Spaces | Assumes one Space per display. Holds changes while Spaces move and restores layouts on return. | Supported | W3 | Each Space has its own tiles on every display. Not tried on a real desktop. `longRandomSessionsAcrossSpacesKeepEveryInvariant` |
@@ -134,8 +134,8 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 | Setup tour | Guides permission, suggests an arrangement and offers practice | Planned | U2 | U2 covers onboarding, not the suggested arrangement |
 | Launch at login | Off or on, with approval status | Planned | U2 | |
 | Pause and resume | Pause restores parked windows. Tiling resumes at launch. | Supported | U2 | **Stop Tiling** attempts restoration and **Start Tiling** goes on with the saved places. Tiling starts at launch. `tilingStartsByItselfUntilTheUserStopsIt` |
-| Restore on quit | Tries for 15 seconds, then keeps unrestored entries | Supported | B3 | Swift tries once and keeps failed entries. [App](../Sources/Azulejos/App.swift), `restoreRetainsOnlyUnconfirmedEntriesAndSurvivesWriteFailure` |
-| Recover after a crash | The next launch restores or resumes from saved frames | Partial | R3, R4 | Swift waits for you to click Restore originals. `relaunchReadsPrivateJournalAndRefusesCorruption` |
+| Restore on quit | Tries for 15 seconds, then keeps unrestored entries | Supported | B3 | Swift tries once and keeps failed entries. [App](../Sources/Azulejos/App.swift), `everyFailurePointOfARestoreIsRecoverable` |
+| Recover after a crash | The next launch restores or resumes from saved frames | Partial | R3, R4 | Swift waits for you to click Restore originals. `severalProcessesSurviveARelaunch`, `unusableRecordBlocksMovesAndStaysUntouched` |
 | Single running copy | `control.lock` | Supported | B3 | `recoveryIsExclusiveAndWaitsForConfirmation` |
 | Activity diagnostics | `journal.jsonl`, `agent.log`, `doctor`, `ctl wrong` and anomaly kinds | Partial | B9 | The Activity Log holds 200 events in memory. `activityIsBoundedAndDoesNotCopyErrorPayloads`. No item covers a saved journal or `doctor`. |
 | Updates | `update_channel` is `stable` or `dev`. Installs after restoring windows | Planned | Q3 | Q3 makes automatic updates optional. Channels are not mentioned. |

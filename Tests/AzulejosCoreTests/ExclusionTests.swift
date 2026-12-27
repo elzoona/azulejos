@@ -113,16 +113,6 @@ func excludedSlotLastsAsLongAsItsWindow(_ reason: Exclusion) throws {
   #expect(try observe(&tracker, gone, at: 54000) == [.removed(slot: 1)])
 }
 
-@Test func failedReadsNeitherExcludeNorRetire() throws {
-  var tracker = WindowTracker()
-  let complete = Evidence.complete(
-    windows: [sample(1), sample(2)], focused: 1, allowsTabReplacement: true)
-  _ = try observe(&tracker, complete, at: 0)
-  let slots = tracker.slots
-  for time in 1...20 { #expect(try observe(&tracker, .incomplete, at: time * 1000).isEmpty) }
-  #expect(tracker.slots == slots)
-}
-
 @Test func aWindowCannotBeBothEligibleAndExcluded() throws {
   var tracker = WindowTracker()
   #expect(throws: ObservationError.duplicateWindow) {

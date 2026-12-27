@@ -53,17 +53,6 @@ extension Automatic {
     return report
   }
 
-  /// A read in which every window is eligible.
-  @discardableResult
-  mutating func reflow(
-    windows: [WindowSample], focused: UInt32?, displays: [Display], layout: TileLayout = .columns,
-    gap: CGFloat, backend: any WindowBackend, journal: any Journal
-  ) throws -> Report {
-    try reflow(
-      .complete(windows: windows, focused: focused, allowsTabReplacement: true),
-      displays: displays, layout: layout, gap: gap, backend: backend, journal: journal)
-  }
-
   /// Every slot in display and tree order, whether or not its window can be shown, then the floats.
   /// Without the places that wait for an app.
   var order: [Int] {

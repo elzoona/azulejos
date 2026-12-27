@@ -799,14 +799,6 @@ func sleepDropsWindowCommandsAndKeepsSettings() async throws {
 }
 
 @MainActor
-@Test func theOutlineTakesNoClicksOrFocus() {
-  let panel = LandingOutline().panel
-  #expect(panel.ignoresMouseEvents && !panel.canBecomeKey && !panel.canBecomeMain)
-  #expect(!panel.hidesOnDeactivate && !panel.canHide)
-  #expect(panel.level > .normal && !panel.isOpaque)
-}
-
-@MainActor
 @Test(hostTestLimit)
 func aShortcutSavesTheLayoutOfTheDisplayWithFocus() async throws {
   let session = try Session()

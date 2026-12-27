@@ -584,6 +584,7 @@ func eventThreadCoalescesCallbacksAndEndsOnStop() async throws {
   #expect(received.events.count == 2)
   // Another app is added while the thread runs. Nothing is said about the first one.
   thread.watch([first, second])
+  block(until: posted)
   #expect(await received.next() == .app(second))
   #expect(await received.next() == .notifications(second, true))
   thread.watch([second])

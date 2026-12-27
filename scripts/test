@@ -6,4 +6,5 @@ plugins="${DEVELOPER_DIR:-$(xcode-select -p)}/usr/lib/swift/host/plugins/testing
 if [ -f "$plugins/libTestingMacros.dylib" ]; then
     set -- -Xswiftc -plugin-path -Xswiftc "$plugins" "$@"
 fi
-exec swift test "$@"
+# Optimized, because the random sessions take many times as long without it. Assertions stay on.
+exec swift test -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug "$@"

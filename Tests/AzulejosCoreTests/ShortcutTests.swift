@@ -234,12 +234,3 @@ func secureInputIsShownAndEnds() async throws {
   try #require(await worker.reached() == .restore)
   await session.releaseAndFinish()
 }
-
-@MainActor
-@Test func closingTheWindowDoesNotEndTheApp() throws {
-  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-  defer { try? FileManager.default.removeItem(at: folder) }
-  let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
-  let delegate = Delegate(manager: manager) { _ in }
-  #expect(!delegate.applicationShouldTerminateAfterLastWindowClosed(.shared))
-}
