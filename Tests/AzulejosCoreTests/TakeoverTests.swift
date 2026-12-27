@@ -373,3 +373,84 @@ func aWindowThatWasMinimizedBesideAnotherIsNotItsNextTab(space: UInt64?) throws 
   try world.stop()
   #expect(world.frame(90) == at(20))
 }
+
+/// 12 was back at its original when it was last seen, so nothing of ours is left for a tab of it. 13
+/// has the same size only because the user gives many windows that size.
+@Test(arguments: [0, 65] as [CGFloat])
+func aWindowThatClosedAtItsOriginalLeavesNothingToATab(offset: CGFloat) throws {
+  let world = try world()
+  try world.restart { world.change(12, of: one) { $0.frame = $0.home } }
+  for _ in 0..<2 { try world.pass() }
+  #expect(world.original(12, of: one) == at(20), "It could not be read yet")
+  world.close(12, in: one)
+  world.open(13, in: one, at: at(20 + offset)) { $0.space = 11 }
+  for _ in 0..<4 { try world.pass() }
+  #expect(world.engine.setAside.isEmpty)
+  world.show(11)
+  try world.settle()
+  #expect(world.original(13, of: one) == at(20 + offset))
+  try world.stop()
+  world.show(10)
+  try world.stop()
+  world.expectHome()
+}
+
+/// 12 floated at its original before it was tiled, and that place still waits in the file beside the one
+/// of the tile. The size of the tile is ours all the same.
+@Test func anOldPlaceOfAFloatDoesNotHideThatAWindowWasATile() throws {
+  let world = try world()
+  try world.restart {
+    world.switchTab(of: 12, to: 13, in: one, closing: true)
+    world.change(13, of: one) { $0.frame.origin.x += 30 }
+  }
+  var places = world.savedPlaces
+  let number = places.last + 1
+  places.windows.append(
+    .init(
+      slot: number, app: "test.app1", frames: [at(20)],
+      float: FloatingWindow(at(20), on: world.displays[0])))
+  places.displays[0].desktops[0].floats = [number]
+  #expect(places.isValid)
+  world.engine = Automatic(remembering: places)
+  world.engine.takeOver(world.record, bundles: world.bundles)
+  let report = try world.pass()
+  #expect(report.setAside[one].map { "\($0)" } == MoveError.unknownPlace.description)
+  world.show(11)
+  for _ in 0..<4 { try world.pass() }
+  #expect(world.original(13, of: one) == nil, "The frame it has is one of ours")
+  #expect(world.original(12, of: one) == at(20), "Nothing is dropped")
+}
+
+/// The move of 12 timed out, and then 12 closed. Nothing can move its next tab any more, so that one is
+/// tiled again. If 12 is only in the background, the move can still arrive.
+@Test(arguments: [true, false], [true, false])
+func aTabOfAClosedWindowDoesNotWaitForItsMove(closes: Bool, restarts: Bool) throws {
+  let world = World()
+  world.apps[one] = World.App(queuesMoves: true, answersInOrder: false)
+  world.open(1, in: one, at: at(20))
+  world.open(2, in: one, at: at(300))
+  try world.settle()
+  world.gap = 20
+  world.beforeMove = { [unowned world] _, id in
+    if id == 1 { world.interruptions = [world.point + 1: .queued] }
+  }
+  try world.pass()
+  (world.beforeMove, world.interruptions) = (nil, [:])
+  #expect(world.record[one].first { $0.id == 1 }?.awaitingWrite == true)
+
+  if restarts {
+    try world.relaunch(restores: false) { world.switchTab(of: 1, to: 3, in: one, closing: closes) }
+  } else {
+    world.switchTab(of: 1, to: 3, in: one, closing: closes)
+    world.apps[one]?.focused = 3
+  }
+  let old = world.frame(3)
+  for _ in 0..<6 { try world.pass() }
+  let entry = try #require(world.record[one].first { $0.id == 3 })
+  #expect(entry.frame == at(20))
+  #expect((entry.awaitingWrite == true) == !closes)
+  #expect((world.frame(3) == old) == !closes, "It gets the new gap")
+  world.deliver()
+  try world.stop()
+  if closes { #expect(world.record.isEmpty && world.frame(3) == at(20)) }
+}

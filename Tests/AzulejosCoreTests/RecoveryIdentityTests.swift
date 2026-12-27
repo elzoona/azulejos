@@ -145,3 +145,27 @@ private let original = CGRect(x: 80, y: 90, width: 500, height: 400)
   try w.stop()
   #expect(w.frame(2) == beside)
 }
+
+/// Neither window can fill the display, so both stand in the same place. Once 1 has closed, 2 looks
+/// like a tab of it. It has its own original already and never needs that of 1, also not after that was
+/// put back and retired.
+@Test func aWindowWithAnOriginalIsNeverTheHeirOfAnotherOne() throws {
+  let w = World()
+  let p = app(1)
+  w.layout = .fullscreen
+  let homes = [original, original.offsetBy(dx: 21, dy: 9)]
+  for (id, home) in zip([1, 2] as [UInt32], homes) {
+    w.open(id, in: p, at: home) { $0.maximum = CGSize(width: 700, height: 600) }
+    try w.settle()
+  }
+  try #require(w.frame(1) == w.frame(2))
+  w.close(1, in: p)
+  for _ in 0..<6 { try w.pass() }
+  #expect(w.record[p].map(\.id) == [2])
+  try w.pass([], released: [p])
+  #expect(w.record.isEmpty && w.frame(2) == homes[1])
+  try w.settle()
+  #expect(w.record[p].first?.frame == homes[1])
+  try w.stop()
+  #expect(w.frame(2) == homes[1])
+}
