@@ -86,6 +86,7 @@ final class Accessibility: WindowConnection {
   }
   private(set) var evidence = Evidence.incomplete
   private(set) var fixedSizes: [UInt32: CGRect] = [:]
+  private(set) var updates: Set<UInt32> = []
   private(set) var steps: [String] = []
 
   private static func read<T>(_ element: AXUIElement, _ attribute: String) throws -> T {
@@ -148,6 +149,22 @@ final class Accessibility: WindowConnection {
       modal: flag(window, kAXModalAttribute, absent: lacking),
       movable: settable(window, kAXPositionAttribute),
       resizable: settable(window, kAXSizeAttribute))
+  }
+
+  /// The name that the developer gave the window in its nib file. Users never see it, and no
+  /// translation changes it. Most windows have none.
+  private static func identifier(_ window: AXUIElement) throws -> String? {
+    var raw: CFTypeRef?
+    let status = AXUIElementCopyAttributeValue(window, kAXIdentifierAttribute as CFString, &raw)
+    if lacking.contains(status) { return nil }
+    try AccessError.check(status, "AXUIElementCopyAttributeValue(AXIdentifier)")
+    return raw as? String
+  }
+
+  /// Sparkle, which many apps update themselves with, offers the update in a window of this name. It
+  /// is a standard window, so nothing else tells it from others.
+  static func isUpdate(_ identifier: String?) -> Bool {
+    identifier == "SUUpdateAlert"
   }
 
   private func isHidden() throws -> Bool {
@@ -234,6 +251,7 @@ final class Accessibility: WindowConnection {
           }
         } else {
           samples.append(WindowSample(id: id, frame: try frame(id)))
+          if Self.isUpdate(try Self.identifier(window)) { updates.insert(id) }
         }
         if let active, CFEqual(active, window) { focused = id }
       } catch let error as AccessError where error.isPermissionLoss {

@@ -228,6 +228,9 @@ struct AppList: View {
       return "Set aside, see the log. Turn it off and on, or reopen the app"
     }
     if model.unreadable.contains(app.process) { return "Not responding" }
+    if let count = model.session.leftOut[app.process] {
+      return "\(count) \(count == 1 ? "window" : "windows") left alone, see the log"
+    }
     return switch model.windowCount(app.process) {
     case nil: ""
     case 1: "1 window"

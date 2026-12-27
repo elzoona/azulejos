@@ -189,8 +189,9 @@ func aTabThatChangedWhileNothingWasTiledGetsTheOriginal(_ closed: Bool) throws {
   #expect(world.frame(13) == float && world.original(13, of: one) == at(20))
 }
 
-/// An app without a bundle identifier has no saved places, so nothing says where the window was.
-@Test func anAppIsNotTiledWhileAWindowMayStandInOurFrame() throws {
+/// Two apps on desktop 11, while desktop 10 is shown. The one of window 12 has no bundle identifier and
+/// so no saved places. Only the record can say where the window was.
+private func unnamedWorld() throws -> World {
   let world = World()
   world.unnamed = [1]
   world.displays = [
@@ -201,22 +202,85 @@ func aTabThatChangedWhileNothingWasTiledGetsTheOriginal(_ closed: Bool) throws {
   world.open(21, in: two, at: at(300))
   try world.settle()
   world.show(10)
-  let tile = try #require(world.frame(12))
+  return world
+}
+
+@Test func aClosedWindowWithoutASuccessorIsDiscardedAtTheStart() throws {
+  let world = try unnamedWorld()
+  try world.restart {
+    world.close(12, in: one)
+    world.open(90, in: one, at: at(140)) { $0.space = 11 }
+  }
+  world.show(11)
+  for _ in 0..<4 { try world.pass() }
+  world.check()
+  #expect(Set(world.engine.plan.map(\.window.id)) == [21, 90])
+  #expect(world.original(12, of: one) == nil && world.original(90, of: one) == at(140))
+  try world.stop()
+  world.expectHome()
+}
+
+@Test func theRecordAloneTellsWhichWindowIsTheNextTab() throws {
+  let world = try unnamedWorld()
   try world.restart { world.switchTab(of: 12, to: 13, in: one, closing: true) }
-  let report = try world.pass()
-  #expect(report.setAside[one].map { "\($0)" } == MoveError.unknownPlace.description)
   world.show(11)
   world.gap = 20
-  for _ in 0..<5 { try world.pass() }
-  #expect(world.frame(13) == tile && world.original(13, of: one) == nil)
-  #expect(world.original(12, of: one) == at(20), "Nothing is dropped")
-  #expect(world.engine.plan.map(\.window.id) == [21])
+  try world.settle()
+  world.check()
+  #expect(Set(world.engine.plan.map(\.window.id)) == [13, 21])
+  #expect(world.original(13, of: one) == at(20))
+  try world.stop()
+  world.expectHome()
+}
 
+/// A file of an earlier version does not say where the window was, so 13 may stand in one of our
+/// frames. Only that one is left out, and not a window that opens later.
+@Test func onlyAWindowThatMayStandInOurFrameIsLeftOut() throws {
+  let world = try unnamedWorld()
+  let tile = try #require(world.frame(12))
+  try world.restart {
+    world.switchTab(of: 12, to: 13, in: one, closing: true)
+    var record = world.record
+    record[one][0].place = nil
+    try world.save(record)
+  }
+  try world.pass()
+  #expect(world.engine.leftOut == [one: 1])
+  world.show(11)
+  world.gap = 20
+  world.open(90, in: one, at: at(140))
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.engine.setAside.isEmpty)
+  #expect(Set(world.engine.plan.map(\.window.id)) == [21, 90])
+  #expect(world.frame(13) == tile && world.original(13, of: one) == nil)
+  #expect(world.original(12, of: one) == at(20), "The next start must know of the doubt")
+
+  // Its own next tab is where it was.
+  world.switchTab(of: 13, to: 14, in: one, closing: true)
+  for _ in 0..<5 { try world.pass() }
+  #expect(world.frame(14) == tile && world.original(14, of: one) == nil)
   // Turning the app off and on again tells nothing new.
   for _ in 0..<5 { try world.pass([two], released: [one]) }
-  world.gap = 10
   for _ in 0..<5 { try world.pass() }
-  #expect(world.frame(13) == tile && world.original(13, of: one) == nil)
+  #expect(world.frame(14) == tile && world.original(14, of: one) == nil)
+  #expect(world.original(90, of: one) == at(140))
+
+  world.close(14, in: one)
+  for _ in 0..<4 { try world.pass() }
+  #expect(world.original(12, of: one) == nil, "Nothing is in doubt any more")
+}
+
+/// The next session can then tell, although this one took over a file without places.
+@Test func aRecordOfAnEarlierVersionGetsItsPlaces() throws {
+  let world = try unnamedWorld()
+  try world.restart {
+    var record = world.record
+    record[one][0].place = nil
+    try world.save(record)
+  }
+  for _ in 0..<2 { try world.pass() }
+  #expect(world.record[one].first?.place == world.frame(12))
 }
 
 /// Two windows at the same frame are not tabs if both are on a desktop.
@@ -413,8 +477,8 @@ func aWindowThatClosedAtItsOriginalLeavesNothingToATab(offset: CGFloat) throws {
   #expect(places.isValid)
   world.engine = Automatic(remembering: places)
   world.engine.takeOver(world.record, bundles: world.bundles)
-  let report = try world.pass()
-  #expect(report.setAside[one].map { "\($0)" } == MoveError.unknownPlace.description)
+  try world.pass()
+  #expect(world.engine.leftOut == [one: 1])
   world.show(11)
   for _ in 0..<4 { try world.pass() }
   #expect(world.original(13, of: one) == nil, "The frame it has is one of ours")

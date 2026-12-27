@@ -126,7 +126,8 @@ func passThatGoesStaleBetweenWritesStopsAndStaysRecoverable(_ event: Observation
   #expect(session.manager.automatic)
   let saved = try session.journal.load()
   // Window 3 was never written and needs no entry yet.
-  #expect(saved.originals == [1, 2].map { WindowSample(id: $0, frame: originals[$0]!) })
+  #expect(
+    saved.originals.map(\.original) == [1, 2].map { WindowSample(id: $0, frame: originals[$0]!) })
 
   // The next pass finishes the job without replacing the first originals.
   session.time.advance(by: ms(500))
@@ -135,7 +136,7 @@ func passThatGoesStaleBetweenWritesStopsAndStaysRecoverable(_ event: Observation
   _ = await session.time.idle()
   #expect(worker.fake.moved == all)
   #expect(
-    try session.journal.load().originals
+    try session.journal.load().originals.map(\.original)
       == all.map { WindowSample(id: $0, frame: originals[$0]!) })
   session.keys.action?(.stop)
   try await session.expectRestored(worker)
@@ -277,8 +278,8 @@ func permissionLossEndsTheSessionAndKeepsOriginals(_ loss: PermissionLoss) async
   worker.failConnect = error
   await session.releaseAndFinish()
   #expect(manager.message.contains("Allow access in System Settings"))
-  #expect(manager.pending == saved)
-  #expect(try session.journal.load() == saved)
+  #expect(manager.pending.withoutPlaces == saved.withoutPlaces)
+  #expect(try session.journal.load() == manager.pending)
   #expect(worker.steps == [.tick, .tick, .restore])
 
   // Once access returns the saved frames are still usable.

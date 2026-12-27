@@ -59,6 +59,14 @@ private struct Unreadable: Error {}
   #expect(hidden == .hidden)
 }
 
+/// Sparkle names its window so in every language and version since 1.26.
+@Test func onlyTheNameThatSparkleGivesItsWindowMakesAnUpdateWindow() {
+  #expect(Accessibility.isUpdate("SUUpdateAlert"))
+  for other in [nil, "", "SUStatus", "main", "SUUpdateAlert2", "suupdatealert"] {
+    #expect(!Accessibility.isUpdate(other))
+  }
+}
+
 @Test func lockedSessionsAreRecognizedFromAnySignal() {
   let normal: [String: Any] = [kCGSessionOnConsoleKey: true]
   func locked(
@@ -328,7 +336,9 @@ func stopLeavesAMinimizedWindowAloneAndItsFrameSaved() async throws {
   await session.releaseAndFinish()
   #expect(worker.fake.moved == [1, 3])
   #expect(worker.fake.frames[2] == tiled[2])
-  #expect(session.manager.pending.originals == [WindowSample(id: 2, frame: originals[2]!)])
+  #expect(
+    session.manager.pending.originals.map(\.original) == [WindowSample(id: 2, frame: originals[2]!)]
+  )
   #expect(session.manager.message.contains("minimized, hidden, in fullscreen"))
   worker.fake.excluded = [:]
   session.manager.restore()
@@ -505,7 +515,7 @@ func tabSelectedWhileLockedKeepsItsSlotAndOriginal() async throws {
   #expect(session.manager.tracker.slots.map { $0.binding?.id } == [1, 9, 3])
   #expect(worker.fake.moved == all)
   let saved = try session.journal.load()
-  #expect(saved.originals[1] == WindowSample(id: 9, frame: originals[2]!))
+  #expect(saved.originals[1].original == WindowSample(id: 9, frame: originals[2]!))
   session.keys.action?(.stop)
   try #require(await worker.reached() == .restore)
   await session.releaseAndFinish()

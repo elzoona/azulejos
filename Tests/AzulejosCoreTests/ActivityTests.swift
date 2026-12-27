@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import AzulejosCore
 import Foundation
 import Testing
 
@@ -13,7 +14,7 @@ import Testing
     folder: folder,
     snapshot: { _ in
       try AccessError.check(.cannotComplete, "AXUIElementCopyAttributeValue(AXWindows)")
-      return .incomplete
+      return WindowRead(.incomplete)
     },
     running: {
       [AppEntry(process: .init(pid: 1, launchedAt: 1), name: "Example", bundle: "test.example")]

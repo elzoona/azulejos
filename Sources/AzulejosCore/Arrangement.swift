@@ -93,6 +93,8 @@ public struct Arrangement: Sendable {
   var floating: Set<String> = []
   /// Slots whose window cannot be resized. They only float.
   var fixed: Set<Int> = []
+  /// Slots whose window offers an update of its app.
+  var updates: Set<Int> = []
   /// Where a slot stays while its home display is away. Kept, so that it does not wander.
   var hosts: [Int: Home] = [:]
   /// Desktops with guests that the user edited. See `reshape`.
@@ -184,6 +186,7 @@ public struct Arrangement: Sendable {
     homes = homes.filter { present.contains($0.key) }
     floats = floats.filter { present.contains($0.key) }
     fixed.formIntersection(present)
+    updates.formIntersection(present)
     if changed { replaceFloats(slots) }
     follow(floating, slots, apps: apps)
     floatFixed(slots, apps: apps)

@@ -66,3 +66,24 @@ extension Manager {
   var tracker: WindowTracker { session.tracker }
   var plan: [Placement] { session.plan }
 }
+
+extension WindowSample {
+  /// Only what a restore goes by.
+  var original: WindowSample { WindowSample(id: id, frame: frame) }
+}
+
+extension RecoveryRecord {
+  /// Without where the windows were last.
+  var withoutPlaces: RecoveryRecord {
+    RecoveryRecord(
+      sessions.map { session in
+        Session(
+          process: session.process,
+          originals: session.originals.map {
+            var entry = $0
+            entry.place = nil
+            return entry
+          })
+      })
+  }
+}

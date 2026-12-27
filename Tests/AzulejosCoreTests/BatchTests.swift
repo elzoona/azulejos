@@ -216,7 +216,8 @@ final class Desk: Journal, @unchecked Sendable {
     for (process, windows) in apps {
       for (id, window) in windows where window.frame != window.home {
         #expect(
-          record[process].contains(WindowSample(id: id, frame: window.home)), label,
+          record[process].contains { $0.original == WindowSample(id: id, frame: window.home) },
+          label,
           sourceLocation: sourceLocation)
       }
     }
@@ -251,15 +252,18 @@ final class Desk: Journal, @unchecked Sendable {
 
 // MARK: Success and refusal
 
-@Test func batchMovesTwoAppsAfterOneSave() throws {
+@Test func batchMovesTwoAppsBetweenTwoSaves() throws {
   let desk = Desk()
   let moves = desk.moves()
   let results = try desk.apply(moves)
   #expect(results == moves.map { MoveResult(move: $0, frame: $0.target) })
   #expect(results.allSatisfy { !$0.refused })
   #expect(desk.moved == [1, 3, 2, 4])
-  #expect(desk.saves == 1)
+  #expect(desk.saves == 2, "The originals, and then where the windows are")
   #expect(desk.record.sessions.map(\.process) == [mail, notes])
+  #expect(
+    desk.record.originals.map(\.place)
+      == desk.record.originals.map { entry in moves.first { $0.window.id == entry.id }?.target })
   #expect(try desk.restore().isEmpty)
   #expect(desk.frames == Desk().frames)
   #expect(desk.record.isEmpty)
@@ -387,8 +391,10 @@ func everyFailurePointOfABatchIsRecoverable(_ start: Start) throws {
   try clean.apply(plan, continuing: saved)
   let points = clean.point
   // One load, two connections, four checks of two reads, a compare and save, four moves of four steps, and
-  // another look at the window that refused its size. The tiled start has nothing new to save.
-  #expect(points == 1 + 2 + 8 + (start == .fresh ? 2 : 0) + 16 + 1)
+  // another look at the window that refused its size. The tiled start has no new originals. Both save
+  // where the windows are now.
+  let moved = 1 + 2 + 8 + (start == .fresh ? 2 : 0) + 16 + 1
+  #expect(points == moved + 2)
   for fault in Desk.Fault.allCases {
     for point in 1...points {
       for after in [false, true] {
@@ -403,12 +409,16 @@ func everyFailurePointOfABatchIsRecoverable(_ start: Start) throws {
         case .once, .hang, .exit, .partial:
           #expect(failed, label)
           // Only an app that no longer answers keeps a displaced window. A broken disk displaces none.
-          for (process, windows) in desk.apps where !desk.hung.contains(process) {
+          // Nor is anything undone once all windows are in place.
+          for (process, windows) in desk.apps
+          where !desk.hung.contains(process) && point <= moved {
             #expect(windows.allSatisfy { before[$0.key] == $0.value.frame }, label)
           }
           if fault == .once || fault == .partial {
             // The entries this batch added are gone unless the disk refused that.
-            #expect(desk.record == record || desk.saves == 0 || point == 13, label)
+            #expect(
+              desk.record.withoutPlaces == record.withoutPlaces || desk.saves == 0 || point == 13
+                || point > moved, label)
           }
         case .crash: #expect(failed, label)
         case .revoke, .minimize:
@@ -600,8 +610,8 @@ private struct Plain: WindowBackend {
   desk.restart()
   try desk.apply(desk.moves(20), continuing: record)
   #expect(desk.moved.count == 4)
-  #expect(desk.record == record)
-  #expect(desk.saves == 0)
+  #expect(desk.record.withoutPlaces == record.withoutPlaces)
+  #expect(desk.saves == 1, "Only where they are now")
   #expect(try desk.restore().isEmpty)
   #expect(desk.frames == Desk().frames)
 }

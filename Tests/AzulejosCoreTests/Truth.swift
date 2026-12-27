@@ -283,12 +283,14 @@ extension World {
     apps[key.process]?.windows[key.window]?.home = original
   }
 
-  /// An app is set aside with `unknownPlace` only if a window may stand in the tile of one that closed.
-  func judgeSetAside(_ report: Automatic.Report) {
-    for (process, error) in report.setAside {
-      guard case MoveError.unknownPlace = error, let app = apps[process] else { continue }
+  /// A window is left out only if it may stand in the tile of one that closed.
+  func judgeLeftOut() {
+    for process in engine.leftOut.keys {
+      guard let app = apps[process] else { continue }
       let gone = record[process].filter { app.windows[$0.id] == nil }
-      let others = app.windows.keys.filter { id in !record[process].contains { $0.id == id } }
+      let others = engine.doubts[process]?.windows.keys.filter { app.windows[$0] != nil } ?? []
+      // They closed, and the app has not been read since.
+      guard !others.isEmpty else { continue }
       func areSeparate(_ pairs: Set<Set<Key>>) -> Bool {
         gone.allSatisfy { entry in
           others.allSatisfy { id in
@@ -302,7 +304,8 @@ extension World {
         truth.limits.append("moved")
       } else if areSeparate(truth.separate) {
         violate(
-          .original, "App \(process.pid) is set aside, although \(others) are no tabs of \(gone)")
+          .original,
+          "\(others) of app \(process.pid) are left out, although they are no tabs of \(gone)")
       }
     }
   }

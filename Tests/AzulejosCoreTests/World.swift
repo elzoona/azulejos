@@ -27,6 +27,8 @@ final class World: Journal, @unchecked Sendable {
     var ignoresLessThan: CGFloat = 0
     /// It can be moved but not resized.
     var hasFixedSize = false
+    /// It offers an update of its app.
+    var isUpdate = false
     var listed = true
     /// The window server shows it. One that is not listed either has closed or is a tab in the
     /// background.
@@ -106,6 +108,8 @@ final class World: Journal, @unchecked Sendable {
   var unnamed: Set<Int32> = []
   /// Processes that the session may write or restore now.
   var allowed: Set<ProcessIdentity> = []
+  /// Runs before an app is read.
+  var beforeRead: ((ProcessIdentity) -> Void)?
   /// Runs before every write.
   var beforeMove: ((ProcessIdentity, UInt32) -> Void)?
   /// The host keeps its record in a file.
@@ -231,7 +235,7 @@ final class World: Journal, @unchecked Sendable {
     do {
       let result = Result { try run(managed, due, resting, exited, released, &report) }
       judge(report)
-      judgeSetAside(report)
+      judgeLeftOut()
       try result.get()
       // The host finds out what ended the lease before the result counts.
       if isDiscarded { throw Superseded() }
@@ -292,6 +296,7 @@ final class World: Journal, @unchecked Sendable {
   func connect(_ process: ProcessIdentity) throws -> any WindowConnection {
     #expect(allowed.contains(process), "\(process.pid) must not be read")
     reads.append(process)
+    beforeRead?(process)
     if let refusal { throw refusal }
     guard apps[process]?.hangs == false else { throw Timeout() }
     try ask(process)
@@ -324,7 +329,8 @@ final class World: Journal, @unchecked Sendable {
           }),
       fixedSizes: app.hidden
         ? [:]
-        : Dictionary(uniqueKeysWithValues: fixed.map { ($0, app.windows[$0]!.frame) }))
+        : Dictionary(uniqueKeysWithValues: fixed.map { ($0, app.windows[$0]!.frame) }),
+      updates: app.hidden ? [] : Set(listed.filter { app.windows[$0]!.isUpdate }))
   }
 
   private struct Connection: WindowConnection {
@@ -333,6 +339,7 @@ final class World: Journal, @unchecked Sendable {
     let process: ProcessIdentity
     let evidence: Evidence
     let fixedSizes: [UInt32: CGRect]
+    let updates: Set<UInt32>
     private func reach(_ id: UInt32) throws -> Window {
       guard let app = world.apps[process], !app.hangs, let window = app.windows[id],
         window.listed, world.isShown(window)

@@ -118,9 +118,12 @@ private let original = CGRect(x: 80, y: 90, width: 500, height: 400)
     open: { process, _ in try w.connect(process) })
   try #require(report.hasRetirements)
   w.truth.isTampered = true
+  // The one that stays has the whole display now.
+  let before = w.record
+  #expect(before.withoutPlaces == saved.withoutPlaces)
   try w.save(RecoveryRecord())
   #expect(throws: MoveError.pending) { try report.commitRetirements(to: w) }
-  #expect(w.record == saved)
+  #expect(w.record == before)
 }
 
 /// Window 1 waits for a write and was moved since, so its slot is still at its original. Window 2 is at

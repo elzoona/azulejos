@@ -294,3 +294,51 @@ private func calculator() throws -> World {
   #expect(!world.engine.tracker.slots.contains { $0.lastSeen.id == 12 })
   world.check()
 }
+
+// MARK: Update windows
+
+/// 21 is the window in which an app offers its update. It looks like any other to Accessibility.
+@Test func anUpdateWindowFloatsWhileItsAppIsTiled() throws {
+  let world = World()
+  world.open(11, in: one, at: at(20))
+  world.open(21, in: one, at: at(100)) { $0.isUpdate = true }
+  try world.settle()
+  world.check()
+  #expect(world.floats == [21] && world.tiles == [11])
+  #expect(world.frame(21) == at(100) && world.record[one].map(\.id) == [11])
+
+  world.focus(21, of: one)
+  try world.pass(commands: [.float])
+  try world.settle()
+  world.check()
+  #expect(world.tiles == [11, 21], "The user can still tile it")
+}
+
+/// The app quits to install the update. Its next window must not take the place of that window.
+@Test func anUpdateWindowLeavesNoPlaceAndTakesNone() throws {
+  let world = World()
+  world.open(21, in: two, at: at(100))
+  try world.settle()
+  world.open(22, in: two, at: at(500)) { $0.isUpdate = true }
+  try world.settle()
+  world.apps[two] = nil
+  try world.pass(exited: [two])
+  #expect(world.engine.places.windows.count == 1)
+  world.open(31, in: again, at: at(500)) { $0.isUpdate = true }
+  try world.pass()
+  world.open(32, in: again, at: at(700))
+  try world.settle()
+  world.check()
+  #expect(world.floats == [31] && world.tiles == [32])
+}
+
+@Test func aRuleThatEndsLeavesAnUpdateWindowFloating() throws {
+  let world = World()
+  world.floating = rule
+  world.open(21, in: two, at: at(100))
+  world.open(22, in: two, at: at(500)) { $0.isUpdate = true }
+  try world.settle()
+  world.floating = []
+  try world.settle()
+  #expect(world.floats == [22] && world.tiles == [21])
+}

@@ -77,8 +77,9 @@ final class FakeKeyboard: KeyboardSource {
   let manager = Manager(
     folder: folder, shortcuts: keys, keyboard: FakeKeyboard(), secureInput: { false },
     snapshot: { _ in
-      .complete(
-        windows: [WindowSample(id: 1, frame: frame)], focused: 1, allowsTabReplacement: true)
+      WindowRead(
+        .complete(
+          windows: [WindowSample(id: 1, frame: frame)], focused: 1, allowsTabReplacement: true))
     },
     connect: { _, _ in throw AccessError.exited },
     running: { [AppEntry(process: process, name: "Fake App", bundle: "test.fake")] },
@@ -324,7 +325,7 @@ struct AutomaticSession {
     manager = Manager(
       folder: folder, shortcuts: keys, keyboard: keyboard,
       secureInput: { desktop.secure },
-      snapshot: { _ in worker.evidence },
+      snapshot: { _ in WindowRead(worker.evidence) },
       connect: { _, restoring in try worker.connect(restoring: restoring) },
       running: {
         desktop.presence == .running

@@ -36,7 +36,7 @@ private final class Host {
 
   lazy var manager = Manager(
     folder: folder, shortcuts: FakeKeys(), keyboard: FakeKeyboard(),
-    snapshot: { [desk] in try desk.connect($0).evidence },
+    snapshot: { [desk] in try WindowRead(desk.connect($0)) },
     connect: { [desk] process, _ in try desk.connect(process) }, running: { [] },
     screens: { [unowned self] in displays }, sources: sources, held: { false }, locked: { false },
     transition: { _ in nil },

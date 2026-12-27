@@ -348,7 +348,7 @@ private func shareAFloatPlace(_ change: (inout World.Window) -> Void) throws -> 
   world.open(22, in: two, at: place(70))
   try world.settle()
   try #require(world.frame(22) == place(20) && world.frame(21) == place(20))
-  try #require(world.record[two] == [WindowSample(id: 22, frame: place(70))])
+  try #require(world.record[two].map(\.original) == [WindowSample(id: 22, frame: place(70))])
   return world
 }
 
