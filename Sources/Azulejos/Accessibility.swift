@@ -5,8 +5,23 @@ import os
 
 extension ProcessIdentity {
   init?(_ app: NSRunningApplication) {
-    guard let date = app.launchDate, !app.isTerminated else { return nil }
-    self.init(pid: app.processIdentifier, launchedAt: UInt64(date.timeIntervalSince1970 * 1000))
+    let pid = app.processIdentifier
+    guard !app.isTerminated else { return nil }
+    // Saved records have the launch date, and the two differ by some milliseconds. So it goes first.
+    let date = app.launchDate.map { UInt64($0.timeIntervalSince1970 * 1000) }
+    guard let launchedAt = date ?? Self.processStart(pid) else { return nil }
+    self.init(pid: pid, launchedAt: launchedAt)
+  }
+
+  /// When the kernel started a process, in milliseconds. macOS gives no launch date to Finder and to
+  /// apps that something other than Launch Services started.
+  private static func processStart(_ pid: pid_t) -> UInt64? {
+    var info = kinfo_proc()
+    var size = MemoryLayout<kinfo_proc>.stride
+    var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+    guard sysctl(&name, UInt32(name.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
+    let start = info.kp_proc.p_starttime
+    return UInt64(start.tv_sec) * 1000 + UInt64(start.tv_usec) / 1000
   }
 }
 

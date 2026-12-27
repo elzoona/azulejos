@@ -635,6 +635,36 @@ private final class LaunchedApp: NSRunningApplication, @unchecked Sendable {
   override var isTerminated: Bool { false }
 }
 
+/// Like Finder, which macOS gives no launch date.
+private final class UndatedApp: NSRunningApplication, @unchecked Sendable {
+  let pid: pid_t
+  let hasExited: Bool
+  init(pid: pid_t, hasExited: Bool = false) {
+    (self.pid, self.hasExited) = (pid, hasExited)
+    super.init()
+  }
+  override var processIdentifier: pid_t { pid }
+  override var launchDate: Date? { nil }
+  override var isTerminated: Bool { hasExited }
+}
+
+@Test func anAppWithoutALaunchDateIsKnownByTheStartOfItsProcess() throws {
+  let process = try #require(ProcessIdentity(UndatedApp(pid: getpid())))
+  #expect(process.pid == getpid())
+  #expect(process == ProcessIdentity(UndatedApp(pid: getpid())), "Every read has to agree")
+  let now = UInt64(Date().timeIntervalSince1970 * 1000)
+  #expect(process.launchedAt <= now && process.launchedAt > now - 86_400_000)
+  #expect(ProcessIdentity(UndatedApp(pid: getpid(), hasExited: true)) == nil)
+}
+
+@Test func aProcessThatIsGoneHasNoStart() throws {
+  let child = Process()
+  child.executableURL = URL(filePath: "/usr/bin/true")
+  try child.run()
+  child.waitUntilExit()
+  #expect(ProcessIdentity(UndatedApp(pid: child.processIdentifier)) == nil)
+}
+
 /// Private notification centers stand in for the workspace, and no window is registered.
 @MainActor
 @Test(hostTestLimit)

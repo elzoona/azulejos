@@ -59,6 +59,7 @@ The reference app handles more cases than are listed here. Add them when their b
 
 | Behavior | Known by | What the code does | Evidence |
 | --- | --- | --- | --- |
+| `NSRunningApplication.launchDate` is `nil` for Finder, and for apps that Launch Services did not start. It does not get a value later. The kernel knows the start of every process, up to 55 ms after the launch date where there is one | Measured, 27.2, on 2026-12-27 with Finder, five other apps and a disposable app, started with `open` and directly | Uses the launch date and otherwise the start from the kernel. Before, such apps were left out without a word in the log. The launch date stays first, because saved originals are found by it | `anAppWithoutALaunchDateIsKnownByTheStartOfItsProcess` |
 | An app that quits can close its windows one by one before its process exits | Rust app | Remembers windows that closed less than 10 s before the exit | `windowsClosedJustBeforeTheExitAreRemembered` |
 | A relaunched app can open its windows at their last frames | Assumed. Depends on the app and on **Close windows when quitting an application** in System Settings | Prefers the place with the same frame, then the same size | `aRelaunchedAppGetsItsTilesBack` |
 | Its windows can appear one by one over several seconds | Assumed | Keeps places for 60 s after the app has windows | `windowsThatAppearOneByOneEachGetAPlace` |
