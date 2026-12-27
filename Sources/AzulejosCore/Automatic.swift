@@ -141,8 +141,8 @@ public struct Automatic: Sendable {
   private struct LastPlace {
     /// Empty if it is not known. Several if saved places cannot be told apart.
     var frames: [CGRect]
-    /// Then its size is ours. The user gives a float its size.
-    var isTile: Bool
+    /// Those of them that are tiles. Then the size is ours. The user gives a float its size.
+    var tiles: [CGRect]
   }
   /// Unrestored slots stay out of the layout until the app rejoins.
   private var releasedSlots: [ProcessIdentity: [Slot]] = [:]
@@ -164,8 +164,8 @@ public struct Automatic: Sendable {
     /// For each of them the others that were open at the same time as windows of their own, and where
     /// it was itself when it was last seen with that one.
     var apart: [UInt32: [UInt32: CGRect]] = [:]
-    /// Tabs that came to a desktop where another one just was, with the original of that. Kept until
-    /// they are saved, because they cannot always be tiled at once.
+    /// Tabs without an original that came to a desktop where another one just was, with the original of
+    /// that. Kept until they are saved, because they cannot always be tiled at once.
     var heirs: [UInt32: WindowSample] = [:]
   }
   /// Where each window was at the end of a pass, or where one of ours put it. A window that is
@@ -240,7 +240,8 @@ public struct Automatic: Sendable {
       for entry in session.originals {
         let own = known.filter { $0.frames.last == entry.frame }
         takenOver[session.process, default: [:]][entry.id] = LastPlace(
-          frames: own.compactMap(\.frames.first), isTile: own.allSatisfy { $0.float == nil })
+          frames: own.compactMap(\.frames.first),
+          tiles: own.filter { $0.float == nil }.compactMap(\.frames.first))
       }
     }
   }
@@ -801,8 +802,14 @@ extension Automatic {
     // Resolve the whole batch before transferring any original. Matching a size
     // alone cannot distinguish display migration from an unrelated new window.
     for entry in saved {
-      if let frame = frame(entry.id) { places[entry.id]?.frames = [frame] }
+      if let frame = frame(entry.id), let last = places[entry.id] {
+        places[entry.id] = LastPlace(frames: [frame], tiles: last.tiles.isEmpty ? [] : [frame])
+      }
       guard !open.contains(entry.id), let last = places[entry.id] else { continue }
+      // It was at its original, so whatever is there now is in none of our frames.
+      if !last.frames.isEmpty, last.frames.allSatisfy({ tracker.matches($0, entry.frame) }) {
+        continue
+      }
       let candidates = unsaved.filter { id in
         guard let place = beside[process]?.apart[id]?[entry.id] else { return true }
         // One that has come to its place since can have become its tab, see `look`.
@@ -817,17 +824,15 @@ extension Automatic {
       guard let id = matches.first else {
         if !existing.contains(entry.id), !candidates.isEmpty {
           if last.frames.isEmpty { return (saved, false) }
-          if last.isTile,
-            candidates.contains(where: { id in
-              guard let size = frame(id)?.size else { return false }
-              let candidate = CGRect(origin: .zero, size: size)
-              return last.frames.contains {
-                tracker.matches(CGRect(origin: .zero, size: $0.size), candidate)
-              }
-            })
-          {
-            return (saved, false)
+          let isInOurSize = candidates.contains { id in
+            guard let size = frame(id)?.size else { return false }
+            let candidate = CGRect(origin: .zero, size: size)
+            return last.tiles.contains {
+              !tracker.matches($0, entry.frame)
+                && tracker.matches(CGRect(origin: .zero, size: $0.size), candidate)
+            }
           }
+          if isInOurSize { return (saved, false) }
         }
         continue
       }
@@ -839,8 +844,8 @@ extension Automatic {
           CGRect(origin: .zero, size: current.size),
           CGRect(origin: .zero, size: entry.frame.size))
       else { return (saved, false) }
-      result.append(entry.rebound(to: id))
-      places[id] = LastPlace(frames: [frame(id)].compactMap { $0 }, isTile: last.isTile)
+      result.append(entry.rebound(to: id, hasClosed: !existing.contains(entry.id)))
+      places[id] = LastPlace(frames: [current], tiles: last.tiles.isEmpty ? [] : [current])
     }
     let ids = Set(result.map(\.id))
     places = places.filter { ids.contains($0.key) }
@@ -911,6 +916,8 @@ extension Automatic {
         }
       }
       next.apart[id] = others
+      // It has an original of its own, or got that of the other one.
+      guard !saved.contains(where: { $0.id == id }) else { continue }
       next.heirs[id] = last.heirs[id]
       // New here, or come to the place of one that it was beside before.
       let isNew = last.open[id] == nil
@@ -933,6 +940,10 @@ extension Automatic {
     from before: [Slot], now after: [Slot],
     evidence: Evidence
   ) -> [WindowSample] {
+    func hasClosed(_ window: UInt32) -> Bool {
+      guard case .complete(_, _, let existing, _, _, _, _) = evidence else { return false }
+      return !existing.contains(window)
+    }
     var result = saved
     var tiles = vacated[process] ?? [:]
     for slot in before { tiles[slot.lastSeen.id] = slot.lastSeen.frame }
@@ -964,7 +975,7 @@ extension Automatic {
         if let index = result.firstIndex(where: { $0.id == old }),
           !result.contains(where: { $0.id == current })
         {
-          result[index] = result[index].rebound(to: current)
+          result[index] = result[index].rebound(to: current, hasClosed: hasClosed(old))
         }
       case .inserted(let id, let window):
         guard !result.contains(where: { $0.id == window }) else { continue }

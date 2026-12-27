@@ -37,8 +37,11 @@ public struct WindowSample: Codable, Equatable, Sendable {
     pendingSource = nil
   }
 
-  func rebound(to id: UInt32) -> Self {
+  /// The entry of the next tab. A write that is under way goes to the window before. It moves the
+  /// whole group if that one is a tab in the background now, and nothing if it has closed.
+  func rebound(to id: UInt32, hasClosed: Bool) -> Self {
     var copy = WindowSample(id: id, frame: frame)
+    guard !hasClosed else { return copy }
     copy.awaitingWrite = awaitingWrite
     copy.pendingTarget = pendingTarget
     copy.pendingSource = pendingSource
