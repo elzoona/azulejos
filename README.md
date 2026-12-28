@@ -76,6 +76,7 @@ Under **Settings → Layout → Main Apps** you can list apps and give each a sh
 
 - The first window that a listed app opens on a display with the Main layout becomes the main one, unless the main window is already from a listed app. Each Space counts for itself. When tiling starts, windows that are open then count as new.
 - Further windows of that app always join the stack.
+- If the app with the main window quits, an open window of a listed app becomes main and stays that when the other app returns.
 - You go first: **Make Main** and choosing the Main layout still make the focused window main. If the listed app then quits and returns, its window goes back to its place in the stack.
 - The main window has the share from the list while its app is listed. If you resize it, your size stays until a window of another app becomes main. The list does not change. The next time it has the share from the list again. Other windows have the share they had before.
 - Changing a share in the list applies at once. Adding an app moves no open window. Use Make Main, or open the app again.
