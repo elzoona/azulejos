@@ -23,18 +23,20 @@ extension Arrangement {
 
   /// Make the first window of a listed app the main one, if it has just opened on this desktop.
   /// `returned` are those of the new slots that got the place their app had left.
+  /// One that was open already takes the place of an app that quit, which it only filled in for.
   func promote(
     in tiling: inout Tiling, new: Set<Int>, returned: Set<Int>, focused: Int?
   ) {
     guard let main = tiling.main else { return }
-    let waits = departed.contains { $0.id == main.slot }
+    let waiting = Set(departed.map(\.id))
+    let waits = waiting.contains(main.slot)
     let isListed = mainRules[main.slot] != nil
     guard !isListed || waits else { return }
     let old = Set(tiling.tree.slots.filter { !new.contains($0) }.compactMap { mainRules[$0]?.app })
     let candidates = tiling.tree.slots.filter { slot in
-      guard new.contains(slot), let app = mainRules[slot]?.app, !old.contains(app) else {
-        return false
-      }
+      guard let app = mainRules[slot]?.app else { return false }
+      if waits, !isListed, !waiting.contains(slot) { return !main.over.contains(app) }
+      guard new.contains(slot), !old.contains(app) else { return false }
       // Its place may be in the stack because the user wanted another one to be main. After a login
       // the listed app that is main may also start later than this one.
       return !returned.contains(slot) || !isListed && !main.over.contains(app)

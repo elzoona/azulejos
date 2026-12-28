@@ -130,9 +130,10 @@ The stack is what shares a split with the main tile: the innermost one along the
 
 | Rule | How |
 | --- | --- |
-| Only a window that opens can take the place | `Arrangement.update` knows which slots had no home before. Moves between displays or Spaces, floats that return and windows that are shown again do not count |
+| Only a window that opens can take the place of an open one | `Arrangement.update` knows which slots had no home before. Moves between displays or Spaces, floats that return and windows that are shown again do not count |
 | Only the first tile of an app on a desktop | Any other tile of that app there rules it out, also a minimized one. Floats do not count |
 | Not if the main window is of a listed app | Unless that one is a place that waits for its app. A saved order survives a login where the apps start in turn |
+| The place of an app that quit does not wait for it if a listed app has a window there | That window becomes main at once, so the other app returns to the stack. It does wait if the user chose it over the listed app |
 | Several at once | The one with focus, then one that is visible, then the first in the tree |
 | What the user chose goes first | `MainTile.over` has the apps that were listed when the user chose the main window. A window of these that returns to its place in the stack stays there. One added later is not in it |
 | The share | `MainTile.rule` is the app and percent that were applied, and `usual` the share before that. Only a difference changes the tree. So a share changed by hand stays while the rule does, and `usual` returns when another app is main |

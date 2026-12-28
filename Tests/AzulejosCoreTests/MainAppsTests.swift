@@ -237,6 +237,40 @@ private func quit(_ process: ProcessIdentity, _ world: World) throws {
   #expect(world.frame(1) == main(80))
 }
 
+@Test func anAppThatReturnsDoesNotTakeMainFromAListedOne() throws {
+  let world = desk(listed: [:])
+  try open(2, in: terminal, world)
+  try open(1, in: web, world)
+  try open(3, in: post, world)
+  try world.pass(commands: [.mainApp("test.app1", 80)])
+  try quit(terminal, world)
+  #expect(world.frame(1) == main(80))
+  // Also if the terminal quits again, and after a restart.
+  for launch: UInt64 in 2...3 {
+    let again = app(2, launch: launch)
+    world.open(UInt32(8 + launch), in: again, at: home)
+    try focus(UInt32(8 + launch), world)
+    #expect(world.frame(1) == main(80))
+    try quit(again, world)
+    try world.restart()
+    try world.settle()
+  }
+  world.check()
+}
+
+@Test func aPlaceTheUserMadeMainWaitsAlsoForAnAppThatIsNotListed() throws {
+  let world = desk()
+  try open(1, in: web, world)
+  try open(2, in: terminal, world)
+  try open(3, in: post, world)
+  try world.pass(commands: [.makeMain])
+  try world.settle()
+  try quit(post, world)
+  world.open(8, in: app(3, launch: 2), at: home)
+  try focus(8, world)
+  #expect(world.frame(8) == main(75))
+}
+
 // MARK: Changing the list
 
 @Test func anAppAddedToTheListIsMainWhenItOpensNext() throws {
