@@ -137,25 +137,9 @@ public struct Automatic: Sendable {
   /// Released processes with windows that could not be put back. Their exit still matters.
   public private(set) var unrestored: Set<ProcessIdentity> = []
   /// Windows of an earlier session that could not be put back.
-  private var takenOver: [ProcessIdentity: [UInt32: LastPlace]] = [:]
-  private struct LastPlace {
-    /// Empty if it is not known. Several if saved places cannot be told apart.
-    var frames: [CGRect]
-    /// Those of them that are tiles. Then the size is ours. The user gives a float its size.
-    var tiles: [CGRect]
-  }
-  /// How many windows of each app are left alone, because they may be in one of our frames and no
-  /// original is known for them.
-  public var leftOut: [ProcessIdentity: Int] { doubts.mapValues(\.windows.count) }
-  /// See `leaveOut`.
-  private(set) var doubts: [ProcessIdentity: Doubt] = [:]
-  struct Doubt {
-    /// Where each of them was at the latest read.
-    var windows: [UInt32: CGRect] = [:]
-    /// The originals of windows that they may have followed. Kept, so that the next start knows of
-    /// the doubt too.
-    var entries: Set<UInt32> = []
-  }
+  /// With the frames in which each was last. None if that is not known, several if saved places
+  /// cannot be told apart.
+  private var takenOver: [ProcessIdentity: [UInt32: [CGRect]]] = [:]
   /// Unrestored slots stay out of the layout until the app rejoins.
   private var releasedSlots: [ProcessIdentity: [Slot]] = [:]
   /// Includes writes from a pass that may still be discarded, before closure retirement.
@@ -255,10 +239,8 @@ public struct Automatic: Sendable {
         let own = known.filter { $0.frames.last == entry.frame }
         // The record knows the frames that we gave it, and `places.json` those that the user did.
         let given = [entry.place, entry.pendingSource, entry.pendingTarget].compactMap { $0 }
-        let isTile = own.isEmpty || own.contains { $0.float == nil }
-        takenOver[session.process, default: [:]][entry.id] = LastPlace(
-          frames: own.compactMap(\.frames.first) + given,
-          tiles: own.filter { $0.float == nil }.compactMap(\.frames.first) + (isTile ? given : []))
+        takenOver[session.process, default: [:]][entry.id] =
+          own.compactMap(\.frames.first) + given
       }
     }
   }
@@ -294,7 +276,6 @@ public struct Automatic: Sendable {
     unrestored = stale.unrestored
     releasedSlots = stale.releasedSlots
     takenOver = stale.takenOver
-    doubts = stale.doubts
     originals = stale.durable
     durable = stale.durable
     answers = stale.answers
@@ -478,7 +459,6 @@ extension Automatic {
       setAside.remove(process)
       unrestored.remove(process)
       takenOver[process] = nil
-      doubts[process] = nil
       var record = pass.record
       record[process] = []
       try pass.save(record)
@@ -687,13 +667,12 @@ extension Automatic {
     if case .complete = evidence, let slots = releasedSlots.removeValue(forKey: process) {
       tracker.resume(slots)
     }
-    let (known, doubt) = succeeded(pass.record[process], of: process, evidence)
+    let known = succeeded(pass.record[process], of: process, evidence)
     if known != pass.record[process] {
       var record = pass.record
       record[process] = known
       try pass.save(record)
     }
-    let evidence = leaveOut(doubt, of: process, evidence, known)
     let before = tracker.slots.filter { $0.process == process }
     let saved = pass.record[process]
     let reachable = Self.reachable(evidence, displays) { window in
@@ -724,8 +703,7 @@ extension Automatic {
         .union(after.map(\.lastSeen.id))
       let tracked = Set(before.map(\.lastSeen.id))
       var waiting: [UInt32: Duration] = [:]
-      for entry in record[process]
-      where !known.contains(entry.id) && doubts[process]?.entries.contains(entry.id) != true {
+      for entry in record[process] where !known.contains(entry.id) {
         let since = absent[process]?[entry.id] ?? read.upperBound
         if tracked.contains(entry.id) || read.lowerBound - since >= WindowTracker.settleSpacing {
           pass.retired[process, default: []].insert(entry.id)
@@ -818,125 +796,62 @@ extension Automatic {
   /// tells. The window that is there now is where we put the other one, so it gets the original of
   /// that. Otherwise its own frame, which is one of ours, would be saved as one.
   ///
-  /// `doubt` has windows that may be in one of our frames, while nothing tells whose original is
-  /// theirs.
+  /// If it cannot be told whose place a window is in, it counts as a new one. Its frame may be one of
+  /// ours then, and stopping puts it back there.
   private mutating func succeeded(
     _ saved: [WindowSample], of process: ProcessIdentity, _ evidence: Evidence
-  ) -> (originals: [WindowSample], doubt: Doubt) {
+  ) -> [WindowSample] {
     guard var places = takenOver[process],
       case .complete(let windows, let excluded, let existing, let spaces, _, _, _) = evidence
-    else { return (saved, Doubt()) }
+    else { return saved }
     // One on a desktop is a window of its own. A tab in the background is on none.
     let open = Set(windows.map(\.id)).union(excluded.keys).union(spaces.keys)
-    let unsaved = open.subtracting(saved.map(\.id)).subtracting(
-      (doubts[process] ?? Doubt()).windows.keys)
-    /// The only window in the place of a closed one, with the entry of that.
+    let unsaved = open.subtracting(saved.map(\.id))
+    /// The only window in the place of one that is gone, with the entry of that.
     var heirs: [UInt32: WindowSample] = [:]
-    /// Those of which several are in one place, or one in several, and those that could be anything.
+    /// Windows that share a place, or that are in the places of several.
     var contested: Set<UInt32> = []
-    var suspected: Set<UInt32> = []
-    var entries: Set<UInt32> = []
-    // Resolve the whole batch before transferring any original. Matching a size
-    // alone cannot distinguish display migration from an unrelated new window.
+    // Resolve the whole batch before transferring any original.
     for entry in saved {
-      if let frame = evidence.frame(of: entry.id), let last = places[entry.id] {
-        places[entry.id] = LastPlace(frames: [frame], tiles: last.tiles.isEmpty ? [] : [frame])
+      if places[entry.id] != nil, let frame = evidence.frame(of: entry.id) {
+        places[entry.id] = [frame]
       }
       guard !open.contains(entry.id), let last = places[entry.id] else { continue }
       // It was at its original, so whatever is there now is in none of our frames.
-      if !last.frames.isEmpty, last.frames.allSatisfy({ tracker.matches($0, entry.frame) }) {
-        continue
-      }
-      let candidates = unsaved.filter { id in
-        guard let place = beside[process]?.apart[id]?[entry.id] else { return true }
+      if last.allSatisfy({ tracker.matches($0, entry.frame) }) { continue }
+      let matches = unsaved.filter { id in
+        guard let frame = evidence.frame(of: id),
+          last.contains(where: { tracker.matches($0, frame) })
+        else { return false }
         // One that has come to its place since can have become its tab, see `look`.
-        return evidence.frame(of: id).map { frame in
-          !tracker.matches(place, frame) && last.frames.contains { tracker.matches($0, frame) }
-        } ?? false
+        return beside[process]?.apart[id]?[entry.id].map { !tracker.matches($0, frame) } ?? true
       }
-      let matches = candidates.filter { id in
-        guard let current = evidence.frame(of: id) else { return false }
-        return last.frames.contains { tracker.matches($0, current) }
-      }
-      guard let id = matches.first else {
-        guard !existing.contains(entry.id) else { continue }
-        let isInOurSize = candidates.filter { id in
-          guard let size = evidence.frame(of: id)?.size else { return false }
-          let candidate = CGRect(origin: .zero, size: size)
-          return last.tiles.contains {
-            !tracker.matches($0, entry.frame)
-              && tracker.matches(CGRect(origin: .zero, size: $0.size), candidate)
-          }
-        }
-        let doubtful = last.frames.isEmpty ? candidates : isInOurSize
-        if !doubtful.isEmpty {
-          suspected.formUnion(doubtful)
-          entries.insert(entry.id)
-        }
-        continue
-      }
+      guard let id = matches.first else { continue }
+      // Once the others have moved, the last one would look like the only one.
+      places[entry.id] = nil
       // A translated original (a common float placement) can be another
       // window's own frame. It supplies no evidence of a layout resize.
-      guard matches.count == 1, heirs[id] == nil, let current = evidence.frame(of: id),
+      guard matches.count == 1, heirs[id].map({ $0.frame == entry.frame }) ?? true,
+        let current = evidence.frame(of: id),
         !tracker.matches(
           CGRect(origin: .zero, size: current.size),
           CGRect(origin: .zero, size: entry.frame.size))
       else {
         contested.formUnion(matches)
-        entries.insert(entry.id)
-        if let other = heirs[id] { entries.insert(other.id) }
         continue
       }
-      heirs[id] = entry
+      // A write to one that still exists can arrive, so its marker counts.
+      if heirs[id] == nil || existing.contains(entry.id) { heirs[id] = entry }
     }
     var result = saved
     for (id, entry) in heirs.sorted(by: { $0.key < $1.key }) where !contested.contains(id) {
-      guard let current = evidence.frame(of: id), let last = places[entry.id] else { continue }
       result.append(entry.rebound(to: id, hasClosed: !existing.contains(entry.id)))
-      places[id] = LastPlace(frames: [current], tiles: last.tiles.isEmpty ? [] : [current])
+      places[id] = evidence.frame(of: id).map { [$0] }
     }
-    suspected.subtract(heirs.keys)
-    var doubt = Doubt()
-    for id in contested.union(suspected) { doubt.windows[id] = evidence.frame(of: id) }
-    if !doubt.windows.isEmpty { doubt.entries = entries }
-    // What is in doubt stays so. Windows that open later are not.
-    let ids = Set(result.map(\.id)).subtracting(doubt.entries)
+    let ids = Set(result.map(\.id))
     places = places.filter { ids.contains($0.key) }
     takenOver[process] = places.isEmpty ? nil : places
-    return (result, doubt)
-  }
-
-  /// The read without the windows that may be in one of our frames. If one of them were tiled, that
-  /// frame would be saved as its original.
-  private mutating func leaveOut(
-    _ found: Doubt, of process: ProcessIdentity, _ evidence: Evidence, _ saved: [WindowSample]
-  ) -> Evidence {
-    guard case .complete(let windows, let excluded, let existing, let spaces, _, _, _) = evidence
-    else { return evidence }
-    let old = doubts[process] ?? Doubt()
-    var doubt = old
-    // The next tab of one of them is where that one was. If that one still is there, it is no tab.
-    let known = Set(saved.map(\.id)).union(old.windows.keys)
-      .union(tracker.slots.filter { $0.process == process }.map(\.lastSeen.id))
-    let listed = Set(windows.map(\.id)).union(excluded.keys)
-    for id in listed.union(spaces.keys).subtracting(known) {
-      guard let frame = evidence.frame(of: id) else { continue }
-      let follows = old.windows.contains { other, place in
-        tracker.matches(place, frame)
-          && !(listed.contains(other)
-            && evidence.frame(of: other).map { tracker.matches(place, $0) } == true)
-      }
-      if follows { doubt.windows[id] = frame }
-    }
-    doubt.windows.merge(found.windows) { _, new in new }
-    doubt.entries.formUnion(found.entries)
-    doubt.windows = doubt.windows.filter { existing.contains($0.key) || listed.contains($0.key) }
-      .reduce(into: [:]) { $0[$1.key] = evidence.frame(of: $1.key) ?? $1.value }
-    doubts[process] = doubt.windows.isEmpty ? nil : doubt
-    let ids = Set(doubt.windows.keys)
-    // Those of the preview had tiles there.
-    tracker.forget(ids, of: process)
-    return evidence.leaving(ids)
+    return result
   }
 
   /// Whether an earlier read of this session showed both to be windows of their own, see `look`.

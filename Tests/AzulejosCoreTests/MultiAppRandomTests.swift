@@ -572,21 +572,14 @@ private struct Simulation {
       let visible = world.apps[process]!.order.filter { id in
         displays.contains { $0.area.intersects(world.frame(id)!) }
       }
-      // One that may be in our frame is left alone, see `World.judgeLeftOut`.
-      let doubtful = world.engine.doubts[process]?.windows.keys
-      #expect(
-        Set(visible).subtracting(doubtful.map(Array.init) ?? []).isSubset(of: tiled),
-        "A window has no tile")
+      #expect(Set(visible).isSubset(of: tiled), "A window has no tile")
     }
     let forgotten = world.engine.unrestored
-    let doubts = world.engine.doubts
     var left: [Unrestored] = []
     try eachPair { left = try world.stop() }
     // Nobody reads an app that was released, so a window closed there keeps its entry.
     let lost = isInterruptible ? world.truth.lost : []
-    #expect(
-      Set(left.map(\.process)).isSubset(of: forgotten.union(lost.map(\.process)).union(doubts.keys))
-    )
+    #expect(Set(left.map(\.process)).isSubset(of: forgotten.union(lost.map(\.process))))
     for session in world.record.sessions {
       for entry in session.originals {
         #expect(
@@ -600,7 +593,9 @@ private struct Simulation {
       for (id, window) in app.windows {
         // Nor does it find out that a tab changed there while nothing was tiled.
         if takesOver, forgotten.contains(process) { continue }
-        if doubts[process]?.windows[id] != nil { continue }
+        // It counts as new, and is where it was.
+        let key = World.Key(process: process, window: id)
+        if world.truth.saved[key] == nil, world.isNewToAll(key, window) { continue }
         #expect(window.frame == window.home, "Window \(id) was not restored")
       }
     }

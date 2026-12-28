@@ -111,19 +111,6 @@ public enum Evidence: Equatable, Sendable {
     if case .complete(_, let excluded, _, _, _, _, _) = self { excluded } else { [:] }
   }
 
-  /// The same without some eligible windows. They are left alone like a panel, and are not closed.
-  func leaving(_ ids: Set<UInt32>) -> Evidence {
-    guard
-      case .complete(
-        let windows, var excluded, let existing, let spaces, let focused, let allowsTabs,
-        let surfaces) = self
-    else { return self }
-    for window in windows where ids.contains(window.id) { excluded[window.id] = .auxiliary }
-    return .complete(
-      windows: windows.filter { !ids.contains($0.id) }, excluded: excluded, existing: existing,
-      spaces: spaces, focused: focused, allowsTabReplacement: allowsTabs, surfaces: surfaces)
-  }
-
   /// Where a window is, also one that is excluded or on another Space.
   func frame(of id: UInt32) -> CGRect? {
     guard case .complete(let windows, _, _, _, _, _, let surfaces) = self else { return nil }
@@ -328,11 +315,6 @@ public struct WindowTracker: Sendable {
     arrivals[process] = nil
     focus[process] = nil
     focusElsewhere.remove(process)
-  }
-
-  /// Give up the slots of windows that must not be managed.
-  mutating func forget(_ windows: Set<UInt32>, of process: ProcessIdentity) {
-    slots.removeAll { $0.process == process && windows.contains($0.lastSeen.id) }
   }
 
   /// Resume unresolved identities only when a fresh complete read can reconcile them.

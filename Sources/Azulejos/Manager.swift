@@ -1336,12 +1336,6 @@ extension Manager {
       activity.failure(
         "Stopped tiling this app", target: names[process], error)
     }
-    for (process, count) in update.engine.leftOut where session.leftOut[process] == nil {
-      activity.record(
-        "Left \(count) \(count == 1 ? "window" : "windows") alone · \(name(process)) — "
-          + "another window of it closed while nothing was tiled, and these may be where Azulejos "
-          + "put them. To tile them, quit and reopen the app")
-    }
     report.shortened.forEach(show)
     report.unrestored.forEach(show)
     for process in session.members.subtracting(update.engine.members)

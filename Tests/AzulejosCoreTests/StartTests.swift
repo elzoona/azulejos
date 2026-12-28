@@ -557,33 +557,31 @@ func aBrokenFileThatIsDeletedMeansTheDefaults() async throws {
   await waitWhile { manager.busy }
 }
 
-/// Tiling starts from the preview, in which every window had a tile. Window 1 has the size of the tile
-/// of one that closed, but is elsewhere, for example because a display came since.
+/// Like Firefox on 2026-12-27: a file of an earlier version has the original of a window that closed
+/// while its app went on running, and nothing says where that window was.
 @MainActor
 @Test(hostTestLimit)
-func aWindowInDoubtLeavesItsTileToTheOthers() async throws {
+func aClosedWindowDoesNotKeepItsAppFromBeingTiled() async throws {
   let launch = try Launch()
-  var closed = WindowSample(id: 9, frame: CGRect(x: 30, y: 70, width: 300, height: 250))
-  closed.place = CGRect(x: 500, y: 200, width: 400, height: 300)
-  launch.world.apps[safari]?.windows[2]?.frame.size.width = 350
-  launch.world.apps[safari]?.windows[2]?.home.size.width = 350
-  let before = try #require(launch.world.frame(1))
   try FileJournal(directory: launch.folder).save(
-    RecoveryRecord([Session(process: safari, originals: [closed])]))
+    RecoveryRecord([
+      Session(
+        process: safari,
+        originals: [WindowSample(id: 9, frame: CGRect(x: 30, y: 70, width: 300, height: 250))])
+    ]))
+  let homes = [launch.world.frame(1), launch.world.frame(2)]
   let manager = launch.manager
   manager.begin()
   await launch.settle()
   _ = await launch.time.idle()
+  #expect(manager.automatic && manager.session.setAside.isEmpty)
+  #expect(manager.plan.map(\.window.id) == [1, 2])
   await launch.wait()
   _ = await launch.time.idle()
-  #expect(manager.automatic && manager.session.setAside.isEmpty)
-  #expect(manager.plan.map(\.window.id) == [2])
-  #expect(launch.world.frame(2) == launch.world.displays[0].area.insetBy(dx: 8, dy: 8))
-  #expect(launch.world.frame(1) == before)
-  #expect(manager.activity.transcript.contains("Left 1 window alone · Safari"))
   manager.perform(.stop)
   await waitWhile { manager.busy }
-  #expect(launch.world.frame(1) == before)
+  #expect(manager.pending.isEmpty)
+  #expect([launch.world.frame(1), launch.world.frame(2)] == homes)
 }
 
 @MainActor
