@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 
 @testable import Azulejos
@@ -135,4 +136,60 @@ func aRestoreThatFailsRemembersThatTheLateWriteArrived(_ call: Int, _ failure: I
   #expect(world.frame(1)?.width != home.width, "The late write moves it away")
   #expect(try world.stop().isEmpty)
   #expect(world.frame(1)?.width == home.width && world.record.isEmpty)
+}
+
+/// A move timed out, and then putting the window back ended half way. The frame between its tile and
+/// its original is no sign that the move has arrived. Reduced from the random seed 40171.
+@Test(arguments: 1...3, [.refused, .crashAfter, .crashBefore] as [Interruption])
+func aRestoreThatEndsHalfWayIsNotTakenForTheLateWrite(_ call: Int, _ failure: Interruption) throws {
+  let world = World()
+  let process = app(1)
+  let home = CGRect(x: 71, y: 55, width: 405, height: 304)
+  world.open(1, in: process, at: home)
+  world.open(2, in: app(2), at: CGRect(x: 90, y: 50, width: 400, height: 300))
+  world.apps[process]?.queuesMoves = true
+  world.apps[process]?.answersInOrder = false
+  try world.settle()
+
+  world.gap = 20
+  world.beforeMove = { [unowned world] _, id in
+    if id == 1 { world.interruptions = [world.point + 1: .queued] }
+  }
+  try world.pass()
+  world.beforeMove = { [unowned world] _, id in
+    if id == 1 { world.interruptions = [world.point + call: failure] }
+  }
+  do { try world.stop() } catch is Crashed {}
+  world.beforeMove = nil
+  world.interruptions = [:]
+
+  if world.crashed { try world.relaunch() } else { try world.stop() }
+  #expect(world.frame(1) == home)
+  #expect(world.record[process].first?.frame == home, "The write can still arrive")
+  world.deliver()
+  #expect(world.frame(1) != home, "The late write moves it away")
+  #expect(try world.stop().isEmpty)
+  #expect(world.frame(1) == home && world.record.isEmpty)
+}
+
+@Test func theFileKeepsThatARestoreIsUnderWay() throws {
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+  let tile = CGRect(x: 0, y: 0, width: 600, height: 800)
+  var entry = WindowSample(id: 1, frame: homeFrame)
+  (entry.pendingSource, entry.awaitingWrite) = (tile, true)
+  entry.pendingTarget = tile.insetBy(dx: 20, dy: 20)
+  var record = RecoveryRecord()
+  for isReturning in [nil, true] as [Bool?] {
+    entry.isReturning = isReturning
+    record[app(1)] = [entry]
+    try FileJournal(directory: folder).save(record)
+    let loaded = try FileJournal(directory: folder).load()
+    #expect(loaded == record)
+    let halfWay = CGRect(origin: tile.origin, size: homeFrame.size)
+    #expect(
+      loaded[app(1)].first?.stillWaiting(at: halfWay, on: World().displays) == (isReturning == true)
+    )
+  }
 }

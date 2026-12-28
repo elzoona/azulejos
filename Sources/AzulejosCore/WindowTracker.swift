@@ -18,6 +18,9 @@ public struct WindowSample: Codable, Equatable, Sendable {
   var awaitingWrite: Bool?
   var pendingTarget: CGRect?
   var pendingSource: CGRect?
+  /// A restore began while that write could still arrive, and is not known to have ended. The window
+  /// can be anywhere between its tile and its original, so only the destination shows the delivery.
+  var isReturning: Bool?
   /// Where the window was when one of ours put it there or first looked. If the window closes while
   /// nothing is tiled, this tells whether another one is its next tab.
   var place: CGRect?
@@ -29,7 +32,7 @@ public struct WindowSample: Codable, Equatable, Sendable {
     let isRestored = Moves.isRestored(current, to: frame, on: displays)
     guard let target = pendingTarget else { return isRestored }
     if current == target { return false }
-    guard let source = pendingSource else { return true }
+    guard let source = pendingSource, isReturning != true else { return true }
     return current == source || isRestored
   }
 
@@ -38,6 +41,7 @@ public struct WindowSample: Codable, Equatable, Sendable {
     awaitingWrite = nil
     pendingTarget = nil
     pendingSource = nil
+    isReturning = nil
   }
 
   /// The entry of the next tab. A write that is under way goes to the window before. It moves the
@@ -49,6 +53,7 @@ public struct WindowSample: Codable, Equatable, Sendable {
     copy.awaitingWrite = awaitingWrite
     copy.pendingTarget = pendingTarget
     copy.pendingSource = pendingSource
+    copy.isReturning = isReturning
     return copy
   }
 

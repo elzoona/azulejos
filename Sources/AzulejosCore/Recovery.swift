@@ -356,12 +356,18 @@ public enum Moves {
     let current = try backend.frame(window.id)
     let uncertain = window.stillWaiting(at: current, on: displays)
     guard current != window.frame else {
-      if uncertain { throw MoveError.awaitingWrite }
-      return
+      guard uncertain else { return }
+      window.isReturning = nil
+      throw MoveError.awaitingWrite
     }
     // Reading the frame takes time, and nothing may come between this check and the write.
     if let reason = try backend.exclusion(window.id) { throw MoveError.excluded(reason) }
     if !uncertain { window.clearMarker() }
+    // This can end half way, at a frame that looks as if the older write had arrived.
+    if uncertain, window.pendingTarget != nil, window.isReturning != true, let save {
+      window.isReturning = true
+      try save(window)
+    }
     let area = displays.area(holding: window.frame)
     // Unknown if this fails half way.
     window.place = nil
@@ -377,6 +383,7 @@ public enum Moves {
         var marked = window
         (marked.pendingSource, marked.pendingTarget) = (frame, detour)
         marked.awaitingWrite = true
+        marked.isReturning = nil
         try save(marked)
         window = marked
       }
@@ -394,7 +401,10 @@ public enum Moves {
     }
     // Put an earlier tile back even if the queued write never arrives.
     // Keep recovery until we see evidence that the outstanding move landed.
-    if uncertain { throw MoveError.awaitingWrite }
+    if uncertain {
+      window.isReturning = nil
+      throw MoveError.awaitingWrite
+    }
     guard isBack(frame, window.frame) else {
       throw MoveError.misplaced(wanted: window.frame, got: frame, area: area, steps: backend.steps)
     }

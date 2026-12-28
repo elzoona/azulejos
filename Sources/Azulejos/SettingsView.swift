@@ -224,7 +224,7 @@ private struct FileRow: View {
     }
     if model.settingsFailed || model.blocked {
       Label(
-        "The file could not be read or written, so changes may not be saved. Open Log for the reason. After a repair, choose Reload Settings in the menu.",
+        "The file could not be read or written, or was edited and not reloaded, so changes may not be saved. Open Log for the reason. Then choose Reload Settings in the menu.",
         systemImage: "exclamationmark.triangle"
       ).foregroundStyle(.red)
     }
