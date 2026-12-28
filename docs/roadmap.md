@@ -92,6 +92,12 @@ These milestones record earlier versions. T1 replaced the single-app workflow, T
   - 40171: a write timed out, and Azulejos died while it put the window back. The next start takes the half-restored frame for the late write. 39002: the size of a move arrived after a restore had seen its position. The second is a known limit, see [move batches](architecture.md#move-batches). 17516, 26944, 43802, 47122 and 49559 report the same as 40171, but were not looked into.
 - [ ] B40 — Look into four sessions in which a command is about another window (16540, 33734 and 50973) or runs without the command before it (52954). Found by the same scan. The causes are not known.
 - [ ] B41 — Find out why a floating window is written without a reason in the seeds 11402 and 55600. Found by the same scan. The check is in `MultiAppRandomTests.swift`, and the cause is not known.
+- [x] B42 — Finder was never tiled, and neither was any other app without a launch date. Reported on 2026-12-27. Such apps got no process identity, so they were missing from the list of apps, from Settings and from the log. They now get the [start of their process](macos-behavior.md#quitting-and-launching-apps).
+  - Evidence: `anAppWithoutALaunchDateIsKnownByTheStartOfItsProcess` and `aProcessThatIsGoneHasNoStart`. Tiling the real Finder was not tried and is part of P2.
+- [ ] B43 — Give the user a way out when an app is set aside with `unknownPlace`. Reported on 2026-12-27 with Firefox: none of its windows was tiled after an update of Azulejos, and stopping and starting tiling did not help.
+  - The log shows the cause. One saved original belonged to a window that was gone while Firefox still ran, and nothing said where that window had been. Another window could have been its next tab and stand in one of our frames, so the [takeover](architecture.md#take-over-an-earlier-session) set the app aside.
+  - It repeats at every start until the app quits: an app that is set aside loses its remembered places, so the next start knows no more. Simulated with the core of `7943f76` and of `1584fdd`, with the same result, so B32 did not cause this. Why the place was missing at the first start is not known.
+  - To do: choose what the user gets. Leaving out only the windows in doubt does not help an app with one window. Taking the current frame as the original without asking could save one of our tiles. `anAppIsNotTiledWhileAWindowMayStandInOurFrame` holds the present rule.
 
 ## 1 · Qualify the preview
 
