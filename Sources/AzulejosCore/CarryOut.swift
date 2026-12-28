@@ -27,25 +27,25 @@ extension Automatic {
       report.subjects[entry.id] = subject
       let outcome = try carryOut(entry.command, entry.id, about: subject, &pass, &report)
       report.outcomes[entry.id] = outcome
-      if outcome == .waiting { return holdBack(after: entry, pass, &report) }
+      if outcome == .waiting {
+        guard !entry.command.onlyFocuses else { return }
+        return holdBack(pass.request.commands.drop { $0.id <= entry.id }, pass, &report)
+      }
       isBehindLost = isBehindLost || outcome.losesFollowers
     }
   }
 
-  /// Those behind a command that waits wait too. They are about what has focus now, until one of them
-  /// changes that.
-  private func holdBack(
-    after waiting: CommandQueue.Entry, _ pass: Pass, _ report: inout Report
+  /// These commands wait, because one before them does or because the pass ends before it gets to
+  /// them. They are about what has focus now, until one of them changes that.
+  func holdBack(
+    _ entries: ArraySlice<CommandQueue.Entry>, _ pass: Pass, _ report: inout Report
   ) {
-    var isKnown = !waiting.command.onlyFocuses
-    for entry in pass.request.commands where entry.id > waiting.id {
-      guard isKnown else { return }
-      isKnown = !entry.command.onlyFocuses
-      guard !entry.command.isSetting, !entry.command.namesWindow, entry.origin == nil else {
-        continue
+    for entry in entries {
+      if !entry.command.isSetting, !entry.command.namesWindow, entry.origin == nil {
+        report.subjects[entry.id] = current(pass)
+        report.outcomes[entry.id] = .waiting
       }
-      report.subjects[entry.id] = current(pass)
-      report.outcomes[entry.id] = .waiting
+      if entry.command.onlyFocuses { return }
     }
   }
 

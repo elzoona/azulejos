@@ -1240,3 +1240,16 @@ func theLandingIsWhereTheWindowGoes(_ seed: UInt64) throws {
   #expect(read(CGRect(x: 100, y: 80, width: 450, height: 320)) == .resized)
   #expect(read(CGRect(x: 600, y: 200, width: 300, height: 200)) == .moved)
 }
+
+/// The pass found out that 11 has the keyboard, but lost its lease before it got to the command. Then
+/// the user goes to 12.
+@Test func aCommandKeepsItsWindowIfThePassEndsWhileItReads() throws {
+  let world = try desk()
+  world.beforeRead = { [unowned world] process in if process == two { world.lease.revoke() } }
+  #expect(throws: Superseded.self) { try world.pass(commands: [.float]) }
+  (world.beforeRead, world.lease) = (nil, PassLease())
+  world.focus(12, in: one)
+  try world.settle()
+  let floats = world.engine.tracker.slots.filter { world.engine.arrangement.floats[$0.id] != nil }
+  #expect(floats.map(\.lastSeen.id) == [11])
+}

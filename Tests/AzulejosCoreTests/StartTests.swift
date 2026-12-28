@@ -1,8 +1,8 @@
-import AzulejosCore
 import Foundation
 import Testing
 
 @testable import Azulejos
+@testable import AzulejosCore
 
 private let safari = ProcessIdentity(pid: 7, launchedAt: 1)
 private let area = CGRect(x: 0, y: 0, width: 1000, height: 600)
@@ -43,7 +43,7 @@ private final class Launch {
   private func makeManager() -> Manager {
     Manager(
       folder: folder, shortcuts: keys, keyboard: FakeKeyboard(), secureInput: { false },
-      snapshot: { [world] in try world.connect($0).evidence },
+      snapshot: { [world] in try WindowRead(world.connect($0)) },
       connect: { [world] process, _ in try world.connect(process) },
       running: { [unowned self] in running }, frontmost: { safari }, activate: { _ in },
       screens: { [world] in world.displays }, time: time, sources: FakeSources(), held: { false },
@@ -192,7 +192,7 @@ func tilingStartsAlthoughAWindowOnAnotherSpaceWaits(_ quits: Bool) async throws 
     await waitWhile { manager.busy }
   }
   #expect(launch.world.frame(2) == launch.world.window(2)?.home)
-  #expect(launch.world.record[safari] == [WindowSample(id: 1, frame: home)])
+  #expect(launch.world.record[safari].map(\.original) == [WindowSample(id: 1, frame: home)])
   #expect(manager.pending == launch.world.record && !manager.blocked)
 
   // The next start takes it over again, and this time the user goes there.
@@ -553,6 +553,50 @@ func aBrokenFileThatIsDeletedMeansTheDefaults() async throws {
   #expect(manager.automatic && !manager.settingsFailed)
   manager.gap = 20
   #expect(try SettingsFile(directory: launch.folder).load()?.arranged.gap == 20)
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+}
+
+/// Like Firefox on 2026-12-27: a file of an earlier version has the original of a window that closed
+/// while its app went on running, and nothing says where that window was.
+@MainActor
+@Test(hostTestLimit)
+func aClosedWindowDoesNotKeepItsAppFromBeingTiled() async throws {
+  let launch = try Launch()
+  try FileJournal(directory: launch.folder).save(
+    RecoveryRecord([
+      Session(
+        process: safari,
+        originals: [WindowSample(id: 9, frame: CGRect(x: 30, y: 70, width: 300, height: 250))])
+    ]))
+  let homes = [launch.world.frame(1), launch.world.frame(2)]
+  let manager = launch.manager
+  manager.begin()
+  await launch.settle()
+  _ = await launch.time.idle()
+  #expect(manager.automatic && manager.session.setAside.isEmpty)
+  #expect(manager.plan.map(\.window.id) == [1, 2])
+  await launch.wait()
+  _ = await launch.time.idle()
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+  #expect(manager.pending.isEmpty)
+  #expect([launch.world.frame(1), launch.world.frame(2)] == homes)
+}
+
+@MainActor
+@Test(hostTestLimit)
+func anUpdateWindowThatIsOpenAtTheStartFloats() async throws {
+  let launch = try Launch()
+  launch.world.apps[safari]?.windows[2]?.isUpdate = true
+  let before = launch.world.frame(2)
+  let manager = launch.manager
+  await manager.preview()?.value
+  #expect(manager.plan.map(\.window.id) == [1])
+  manager.begin()
+  await launch.settle()
+  _ = await launch.time.idle()
+  #expect(manager.plan.map(\.window.id) == [1] && launch.world.frame(2) == before)
   manager.perform(.stop)
   await waitWhile { manager.busy }
 }

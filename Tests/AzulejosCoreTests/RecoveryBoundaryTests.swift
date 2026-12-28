@@ -57,7 +57,7 @@ func timedOutWriteThatLandsAfterRollbackStillHasAnOriginal(stopBeforeDelivery: B
       continuing: prior, connect: { _ in backend }, journal: journal, lease: PassLease())
   }
   let reopened = FileJournal(directory: folder)
-  let record = try reopened.load()
+  var record = try reopened.load()
   #expect(record[p].first?.frame == area)
   #expect(record[p].first?.pendingTarget == move.target)
   #expect(record[p].first?.pendingSource == move.window.frame)
@@ -69,7 +69,8 @@ func timedOutWriteThatLandsAfterRollbackStillHasAnOriginal(stopBeforeDelivery: B
       shortened: &shortened)
     #expect(left.count == 1)
     #expect(backend.frameNow == area)
-    #expect(try reopened.load() == record)
+    #expect(try reopened.load().withoutPlaces == record.withoutPlaces)
+    record = try reopened.load()
   }
   backend.frameNow = try #require(backend.pending)
   _ = try Moves.restore(
@@ -116,7 +117,9 @@ func timedOutWriteThatLandsAfterRollbackStillHasAnOriginal(stopBeforeDelivery: B
   try data.write(to: file)
   let m = Manager(
     folder: folder, shortcuts: FakeKeys(), keyboard: FakeKeyboard(),
-    snapshot: { _ in .complete(windows: [], focused: nil, allowsTabReplacement: false) },
+    snapshot: { _ in
+      WindowRead(.complete(windows: [], focused: nil, allowsTabReplacement: false))
+    },
     running: { [AppEntry(process: app(1), name: "Safari", bundle: "test.safari")] },
     frontmost: { nil }, screens: { [Display(id: 1, area: area)] })
   await m.preview()?.value

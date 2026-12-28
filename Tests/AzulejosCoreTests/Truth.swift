@@ -95,10 +95,6 @@ struct Truth {
 
   /// Pairs that one read of this session showed to be separate windows.
   var separate: Set<Set<Key>> = []
-  /// Those of them of which one was new in that read while the other one had moved. A tab that is left
-  /// behind when the other one is dragged out looks the same, see "Windows and tabs" in
-  /// docs/architecture.md.
-  var vague: Set<Set<Key>> = []
   /// Where a window was at the first read of this session, and at the latest one.
   var appeared: [Key: CGRect] = [:]
   var seen: [Key: CGRect] = [:]
@@ -132,6 +128,11 @@ struct Truth {
   var focus: [ProcessIdentity: UInt32] = [:]
   /// The window that has the keyboard as a pass starts.
   var front: Key?
+  /// Windows of which nothing could tell whose tabs they are as the entries of those went. They stay
+  /// new, also if they come back to the place of one.
+  var untold: Set<Key> = []
+  /// Where the record on disk says that each window was last, or may be once a write arrives.
+  var recorded: [Key: [CGRect]] = [:]
   /// A test changed the record from outside, so it says nothing about the app.
   var isTampered = false
 
@@ -208,12 +209,18 @@ extension World {
           truth.lost.insert(key)
         }
         truth.saved[key] = entry.frame
+        truth.recorded[key] = [entry.place, entry.pendingSource, entry.pendingTarget]
+          .compactMap { $0 }
       }
     }
     for session in old.sessions {
       for entry in session.originals
       where !next[session.process].contains(where: { $0.id == entry.id }) {
         retired(Key(process: session.process, window: entry.id), in: next)
+        for (id, window) in apps[session.process]?.windows ?? [:] where window.home == entry.frame {
+          let key = Key(process: session.process, window: id)
+          if truth.saved[key] == nil, isNewToAll(key, window) { truth.untold.insert(key) }
+        }
       }
     }
     for key in truth.ours where !next[key.process].contains(where: { $0.id == key.window }) {
@@ -247,6 +254,30 @@ extension World {
     }
   }
 
+  /// A tab that followed a window of an earlier session, while the record could not tell that. It can if
+  /// this one alone was in the place of that window at the first read, and has another size than at the
+  /// original.
+  func isNewToAll(_ key: Key, _ window: Window) -> Bool {
+    if truth.untold.contains(key) { return true }
+    guard let appeared = truth.appeared[key] else { return false }
+    let gone = truth.saved.keys.filter { other in
+      other.process == key.process && other != key
+        && apps[key.process]?.windows[other.window]?.listed != true
+    }
+    guard gone.contains(where: { truth.saved[$0] == window.home }) else { return false }
+    let places = gone.filter { other in
+      truth.recorded[other]?.contains { Self.matches($0, appeared) } == true
+    }
+    let rivals = truth.appeared.filter {
+      $0.key.process == key.process && $0.key != key && Self.matches($0.value, appeared)
+        && !gone.contains($0.key)
+    }
+    let isOriginalSize = Self.matches(
+      CGRect(origin: .zero, size: appeared.size), CGRect(origin: .zero, size: window.home.size))
+    return Set(places.compactMap { truth.saved[$0] }).count != 1 || !rivals.isEmpty
+      || isOriginalSize
+  }
+
   private func judge(_ original: CGRect, savedFor key: Key, _ window: Window) {
     let donors = truth.saved.filter {
       $0.key.process == key.process && $0.key != key && $0.value == original
@@ -260,6 +291,14 @@ extension World {
     }
     let detail =
       "Window \(key.window) from \(window.home) has the original \(original) of \(donors.map(\.window))"
+    if donors.isEmpty, truth.saved[key] == nil, window.frame == original,
+      isNewToAll(key, window)
+    {
+      // "It is tiled like a new one", docs/architecture.md#take-over-an-earlier-session.
+      truth.limits.append("new")
+      apps[key.process]?.windows[key.window]?.home = original
+      return
+    }
     guard !donors.isEmpty else {
       return violate(.original, "Window \(key.window) from \(window.home) has \(original) saved")
     }
@@ -281,30 +320,6 @@ extension World {
     }
     // The session goes on with it.
     apps[key.process]?.windows[key.window]?.home = original
-  }
-
-  /// An app is set aside with `unknownPlace` only if a window may stand in the tile of one that closed.
-  func judgeSetAside(_ report: Automatic.Report) {
-    for (process, error) in report.setAside {
-      guard case MoveError.unknownPlace = error, let app = apps[process] else { continue }
-      let gone = record[process].filter { app.windows[$0.id] == nil }
-      let others = app.windows.keys.filter { id in !record[process].contains { $0.id == id } }
-      func areSeparate(_ pairs: Set<Set<Key>>) -> Bool {
-        gone.allSatisfy { entry in
-          others.allSatisfy { id in
-            pairs.contains([
-              Key(process: process, window: entry.id), Key(process: process, window: id),
-            ])
-          }
-        }
-      }
-      if areSeparate(truth.separate), !areSeparate(truth.separate.subtracting(truth.vague)) {
-        truth.limits.append("moved")
-      } else if areSeparate(truth.separate) {
-        violate(
-          .original, "App \(process.pid) is set aside, although \(others) are no tabs of \(gone)")
-      }
-    }
   }
 
   /// An entry may only go when its window is back for good, is gone, or left it to its next tab.
@@ -359,10 +374,6 @@ extension World {
   /// not shown it can look like a window, see "Windows and tabs" in docs/architecture.md.
   func noteRead(_ process: ProcessIdentity, _ app: App, listed: [UInt32]) {
     let windows = app.windows.filter { listed.contains($0.key) || $0.value.space != nil }
-    let (known, before) = (truth.appeared, truth.seen)
-    func isNew(_ key: Key, whileMoved other: Key, to frame: CGRect) -> Bool {
-      known[key] == nil && known[other] != nil && before[other] != frame
-    }
     for (id, window) in windows {
       let key = Key(process: process, window: id)
       if truth.appeared[key] == nil { truth.appeared[key] = window.frame }
@@ -374,12 +385,7 @@ extension World {
           && listed.contains(id) && listed.contains(other)
         if space != next || areOnScreen {
           let next = Key(process: process, window: other)
-          if truth.separate.insert([key, next]).inserted,
-            isNew(key, whileMoved: next, to: beside.frame)
-              || isNew(next, whileMoved: key, to: window.frame)
-          {
-            truth.vague.insert([key, next])
-          }
+          truth.separate.insert([key, next])
         }
       }
     }

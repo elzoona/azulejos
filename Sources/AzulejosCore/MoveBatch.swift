@@ -60,12 +60,15 @@ public struct MoveBatch: Sendable {
     var saved = record
     for move in moves where move.window.frame != move.target {
       if !saved[move.process].contains(where: { $0.id == move.window.id }) {
-        saved[move.process].append(move.window)
+        var original = move.window
+        original.place = original.frame
+        saved[move.process].append(original)
       }
     }
     // Save all originals before the first move, but mark only the call that
     // is about to start. A crash cannot leave later windows falsely armed.
     var armed = record
+    var hasOriginals = saved == record
     try lease.check()
     var started: [Move] = []
     let results: [MoveResult]
@@ -87,16 +90,20 @@ public struct MoveBatch: Sendable {
           next[move.process][index].pendingTarget = move.target
           next[move.process][index].awaitingWrite = true
         }
-        if next != armed {
+        if backend.canQueueWrites ? next != armed : !hasOriginals {
           try lease.check()
           try journal.replace(armed, with: next)
           armed = next
+          hasOriginals = true
         }
         // Earlier writes and the journal sync may have taken long enough for a drag.
         guard try backend.frame(move.window.id) == move.window.frame else { throw MoveError.stale }
         if let reason = try backend.exclusion(move.window.id) { throw MoveError.excluded(reason) }
         started.append(move)
-        return MoveResult(move: move, frame: try write(move, backend))
+        let frame = try write(move, backend)
+        // Saved with the next move or after the last one. Until then the marker has it.
+        saved[move.process][index].place = frame
+        return MoveResult(move: move, frame: frame)
       }
     } catch {
       let uncertain = (error as? any WindowWriteError)?.mayApplyLater == true ? started.last : nil
@@ -173,16 +180,19 @@ public struct MoveBatch: Sendable {
       if move == uncertain || record.waiting(for: move.process, window: move.window, on: displays) {
         continue
       }
-      if let index = remaining[move.process].firstIndex(where: { $0.id == move.window.id }),
-        move.window.frame != move.target
-      {
+      let index = remaining[move.process].firstIndex { $0.id == move.window.id }
+      if let index, move.window.frame != move.target {
         remaining[move.process][index].clearMarker()
       }
       if started.contains(move) {
         var window = move.window
         guard let backend = backends[move.process],
           (try? Moves.putBack(&window, backend, displays)) != nil
-        else { continue }
+        else {
+          if let index { remaining[move.process][index].place = nil }
+          continue
+        }
+        if let index { remaining[move.process][index].place = window.frame }
       }
       // An older entry holds the first original, which is not where this batch found the window.
       guard !record[move.process].contains(where: { $0.id == move.window.id }) else { continue }

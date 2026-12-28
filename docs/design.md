@@ -54,6 +54,8 @@ Since the same day the neighbors of a tile take what its window cannot fill. So 
 
 Floats snap to edges like windows do in macOS and Rectangle. This is our own snapping. The one of macOS has a single switch for all windows, so with it on, macOS would also move the tiles.
 
+The update window of Sparkle floats in every app since 2026-12-27. Only the name that Sparkle gives its window counts. Titles depend on the language, and a guess by size or buttons could float windows that should be tiled. Rules for single windows (U1) can use the same identifier.
+
 ## Empty places
 
 Since 2026-12-24 a tile can also have a half or a quarter when nothing else is on the display. The tree then keeps the rest empty and the next window goes there. The alternative was to turn such a tile into a float, but then the next window would cover it.
@@ -90,6 +92,7 @@ The built part is in [architecture](architecture.md#remembered-places). The reas
 
 - **The tree itself is kept, not a frame per window.** A window that returns to its leaf gets its split, share and neighbors back with no code of its own. It is the same thing as a minimized window.
 - **One mechanism for all three restarts.** An app that exits, Azulejos that quits and a Mac that restarts all leave places that wait for a window.
+- **A window that nothing is known about counts as new.** Decided on 2026-12-27. After a start it can be unknown whether a window is the next tab of one that closed. It is tiled like a new one, because a window that is ignored is not intuitive. The cost is that it may stand in one of our tiles, which is then saved as its original, so Stop leaves it there. Dropped were setting aside the whole app or only that window, a button for the user to decide, and giving it the original of the closed one, which could stack several windows in one place. The record now has the last place of each window, so the case is rare.
 - **No titles.** Two windows of the same size can swap their places. That is the price of saving nothing private.
 - **Limits of time and number.** The 60 s and 10 s come from the Rust app and the 50 places are a guess well below what a [worker thread can save](architecture.md#remembered-places). They were confirmed on 2026-12-24.
 

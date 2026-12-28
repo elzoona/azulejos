@@ -247,6 +247,8 @@ A float leaves the layout and stays where you put it, at any size. It belongs to
 
 Calculator, Digital Color Meter, Stickies and System Settings float by default. System Settings has a fixed width and could not fill a tile. If you tile it or another app like that, its neighbors take the space it leaves. Alone on a display it leaves the rest empty. Windows above or below it get the same width. Calculator cannot be resized at all, so it only floats. The shortcuts still take it to other displays. Set any other app to float in **Settings → Apps** or with its button in the [menu](#menu-bar). This changes its open windows once and applies to those it opens later. You can still tile or float a single one with `⌃⌥⌘F`. Apps without a bundle identifier cannot be set to float.
 
+The window in which an app offers an update also floats, while the app stays tiled. This works for apps that use Sparkle, such as iTerm2. `⌃⌥⌘F` tiles it.
+
 Drag a float to an edge of any display to snap it there. It uses the same edge and corner targets as a tile. It stays a float and the tiles do not change. Drag it away and it gets its previous size back unless you resized it meanwhile. An outline shows the result while you drag, and there is none where the float stays as you drop it.
 
 ### Pointer
@@ -282,7 +284,7 @@ Workspaces are macOS Spaces. Azulejos adds none of its own.
 
 - **Moving a window to another Space:** drag it in Mission Control. There is no shortcut for this, because macOS offers no supported way for one app to move another app's window between Spaces.
 - **Each Space has its own tiles.** They stay as they are while you are on another one. Automatic tiling waits when it detects a Space transition or Mission Control. Wait for the desktop to settle before stopping or restoring. Space detection relies on [private macOS calls](docs/architecture.md#spaces).
-- **Stopping:** windows on another Space cannot be restored until you go there. The app shows the pending count. When it recognizes a Space or fullscreen display as the blocker, it retries after a Space change. If entries remain, show the windows and choose **Restore originals**. If you quit first, the next launch tiles again and keeps their saved originals. If one of these windows closed meanwhile and Azulejos cannot tell what took its place, it leaves that app alone and says so in **Log**. Quit and reopen the app to tile it.
+- **Stopping:** windows on another Space cannot be restored until you go there. The app shows the pending count. When it recognizes a Space or fullscreen display as the blocker, it retries after a Space change. If entries remain, show the windows and choose **Restore originals**. If you quit first, the next launch tiles again and keeps their saved originals. If a window closed while tiling was off and Azulejos cannot tell what took its place, it tiles the others like new windows. One of them may then stay in its old tile when you stop.
 - **Windows assigned to all desktops** are skipped for tiling when macOS reports multiple Space memberships. Restoration keeps the saved frame until you assign the window to one visible desktop and retry. If the display that held the original title bar is missing, reconnect it before retrying.
 
 ## Development

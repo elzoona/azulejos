@@ -18,6 +18,9 @@ public struct WindowSample: Codable, Equatable, Sendable {
   var awaitingWrite: Bool?
   var pendingTarget: CGRect?
   var pendingSource: CGRect?
+  /// Where the window was when one of ours put it there or first looked. If the window closes while
+  /// nothing is tiled, this tells whether another one is its next tab.
+  var place: CGRect?
 
   /// AX can round or constrain a requested size. The old tile and the
   /// original, as close as a restore gets to it, cannot establish delivery.
@@ -41,6 +44,7 @@ public struct WindowSample: Codable, Equatable, Sendable {
   /// whole group if that one is a tab in the background now, and nothing if it has closed.
   func rebound(to id: UInt32, hasClosed: Bool) -> Self {
     var copy = WindowSample(id: id, frame: frame)
+    copy.place = place
     guard !hasClosed else { return copy }
     copy.awaitingWrite = awaitingWrite
     copy.pendingTarget = pendingTarget
@@ -105,6 +109,12 @@ public enum Evidence: Equatable, Sendable {
 
   public var excluded: [UInt32: Exclusion] {
     if case .complete(_, let excluded, _, _, _, _, _) = self { excluded } else { [:] }
+  }
+
+  /// Where a window is, also one that is excluded or on another Space.
+  func frame(of id: UInt32) -> CGRect? {
+    guard case .complete(let windows, _, _, _, _, _, let surfaces) = self else { return nil }
+    return windows.first { $0.id == id }?.frame ?? surfaces?[id]?.frame
   }
 
   /// The same with windows that cannot be resized as eligible ones. Only for an app whose windows

@@ -18,7 +18,9 @@ extension Arrangement {
         guard homes[slot.id] != nil else { continue }
         remove(slot.id)
         float(slot)
-      } else if !fixed.contains(slot.id), let float = floats.removeValue(forKey: slot.id) {
+      } else if !fixed.contains(slot.id), !updates.contains(slot.id),
+        let float = floats.removeValue(forKey: slot.id)
+      {
         homes[slot.id] = home(of: float, in: slot.space)
       }
     }
@@ -43,13 +45,14 @@ extension Arrangement {
     }
   }
 
-  /// Float the windows without a place that have a rule. They stay where they opened, unless they go
+  /// Float the windows without a place that have a rule or offer an update. They stay where they opened, unless they go
   /// to the display with focus.
   mutating func floatNew(
     _ slots: [Slot], apps: [ProcessIdentity: String], opened: [Int: UInt32]
   ) {
     for slot in slots where homes[slot.id] == nil && floats[slot.id] == nil {
-      guard let app = apps[slot.process], floating.contains(app) else { continue }
+      guard updates.contains(slot.id) || apps[slot.process].map(floating.contains) == true
+      else { continue }
       float(slot)
       if let wanted = opened[slot.id].flatMap(display), wanted.showsDesktop,
         floats[slot.id]?.home != wanted.id

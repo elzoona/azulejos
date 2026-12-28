@@ -49,7 +49,7 @@ public struct RecoveryRecord: Equatable, Sendable {
           && Set(session.originals.map(\.id)).count == session.originals.count
           && session.originals.allSatisfy {
             $0.id != 0 && $0.frame.isUsable && $0.pendingTarget?.isUsable != false
-              && $0.pendingSource?.isUsable != false
+              && $0.pendingSource?.isUsable != false && $0.place?.isUsable != false
           }
       }
   }
@@ -83,9 +83,6 @@ public enum MoveError: Error, Equatable, CustomStringConvertible {
   case pending, stale, invalid, awaitingWrite
   /// Minimized, hidden, fullscreen or otherwise excluded. It has to be shown before it can move.
   case excluded(Exclusion)
-  /// A window of an earlier session closed meanwhile, and nothing says where it was last. One that
-  /// took its place, such as another tab, could not be told from one that the user put there.
-  case unknownPlace
   /// The original frame is on a display that is not connected.
   case displayMissing(CGRect)
   /// It is on a display that shows a fullscreen window now.
@@ -103,9 +100,6 @@ public enum MoveError: Error, Equatable, CustomStringConvertible {
     case .pending: return "Windows of an earlier session have not been restored yet"
     case .stale:
       return "A window or the recovery file changed between reading and writing. Nothing was moved"
-    case .unknownPlace:
-      return
-        "A window closed while Azulejos was off, and its last position is not known. Other windows of this app may be where Azulejos put them. Quit and reopen the app to tile it"
     case .invalid: return "The planned positions cannot be used. Nothing was moved"
     case .excluded(let reason):
       return "A window was left alone because it is \(reason.explanation)"
@@ -207,11 +201,29 @@ public protocol WindowConnection: WindowBackend {
   /// Windows that can be moved but not resized, like the one of Calculator. `evidence` has them as
   /// `.fixed`, because they cannot be tiled. They can float.
   var fixedSizes: [UInt32: CGRect] { get }
+  /// Windows in which an app offers its update. They float unless the user tiles them.
+  var updates: Set<UInt32> { get }
   func raise(_ id: UInt32) throws
 }
 
 extension WindowConnection {
   public var fixedSizes: [UInt32: CGRect] { [:] }
+  public var updates: Set<UInt32> { [] }
+}
+
+/// What a preview keeps of a connection.
+public struct WindowRead: Sendable {
+  public let evidence: Evidence
+  /// See `WindowConnection`.
+  public let updates: Set<UInt32>
+
+  public init(_ evidence: Evidence, updates: Set<UInt32> = []) {
+    self.evidence = evidence
+    self.updates = updates
+  }
+  public init(_ connection: any WindowConnection) {
+    self.init(connection.evidence, updates: connection.updates)
+  }
 }
 
 /// Open the windows of exactly this launch, or throw.
@@ -351,8 +363,11 @@ public enum Moves {
     if let reason = try backend.exclusion(window.id) { throw MoveError.excluded(reason) }
     if !uncertain { window.clearMarker() }
     let area = displays.area(holding: window.frame)
+    // Unknown if this fails half way.
+    window.place = nil
     try backend.move(window.id, to: window.frame, within: area)
     var frame = try backend.frame(window.id)
+    window.place = frame
     if let save, let detour = detour(from: current, to: window.frame, got: frame),
       try backend.exclusion(window.id) == nil
     {
@@ -375,6 +390,7 @@ public enum Moves {
       }
       try backend.move(window.id, to: window.frame, within: area)
       frame = try backend.frame(window.id)
+      window.place = frame
     }
     // Put an earlier tile back even if the queued write never arrives.
     // Keep recovery until we see evidence that the outstanding move landed.

@@ -593,6 +593,9 @@ private struct Simulation {
       for (id, window) in app.windows {
         // Nor does it find out that a tab changed there while nothing was tiled.
         if takesOver, forgotten.contains(process) { continue }
+        // It counts as new, and is where it was.
+        let key = World.Key(process: process, window: id)
+        if world.truth.saved[key] == nil, world.isNewToAll(key, window) { continue }
         #expect(window.frame == window.home, "Window \(id) was not restored")
       }
     }

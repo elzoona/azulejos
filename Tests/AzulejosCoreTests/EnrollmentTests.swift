@@ -65,7 +65,7 @@ private final class Session {
   private func makeManager() -> Manager {
     Manager(
       folder: folder, shortcuts: keys, keyboard: FakeKeyboard(), secureInput: { false },
-      snapshot: { [world] in try world.connect($0).evidence },
+      snapshot: { [world] in try WindowRead(world.connect($0)) },
       connect: { [world] process, _ in try world.connect(process) },
       running: { [unowned self] in running }, frontmost: { [unowned self] in frontmost },
       activate: { [unowned self] in activated.append($0) },

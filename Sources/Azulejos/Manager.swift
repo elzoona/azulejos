@@ -10,7 +10,7 @@ final class Manager: ObservableObject {
   let menuFocus = MenuFocus()
   @Published private(set) var menuFront: ProcessIdentity?
   private(set) var menuGeneration = UUID()
-  typealias Snapshot = @Sendable (ProcessIdentity) throws -> Evidence
+  typealias Snapshot = @Sendable (ProcessIdentity) throws -> WindowRead
   private let snapshot: Snapshot
   private let readFocus: @Sendable (ProcessIdentity) -> UInt32?
   /// Called on a background worker, which must not let the connection escape.
@@ -77,7 +77,7 @@ final class Manager: ObservableObject {
   /// The previewed or running session.
   @Published private(set) var session = Automatic()
   /// What the last preview read. Windows of excluded apps are never in it.
-  private var evidence: [(process: ProcessIdentity, evidence: Evidence)] = []
+  private var evidence: [(process: ProcessIdentity, read: WindowRead)] = []
   /// Included apps that the last preview or pass could not read.
   @Published private(set) var unreadable: Set<ProcessIdentity> = []
   @Published private(set) var displays: [Display] = []
@@ -182,7 +182,7 @@ final class Manager: ObservableObject {
     rival: @escaping @MainActor () -> String? = { Desktop.rival() }
   ) {
     if let snapshot {
-      readFocus = { try? snapshot($0).focused }
+      readFocus = { try? snapshot($0).evidence.focused }
     } else {
       readFocus = { Accessibility.focusedWindow(of: $0) }
     }
@@ -190,7 +190,7 @@ final class Manager: ObservableObject {
       snapshot ?? { [menuTitles] process in
         let connection = try Accessibility(process)
         connection.readMenuTitles(into: menuTitles)
-        return connection.evidence
+        return WindowRead(connection)
       }
     let openConnection: Connect =
       connect ?? { [menuTitles] process, restoring in
@@ -860,7 +860,8 @@ final class Manager: ObservableObject {
     unreadable.formIntersection(included)
     do {
       session = try Automatic(
-        previewing: evidence.map { ($0.process, $0.evidence) }, displays: displays,
+        previewing: evidence.map { ($0.process, $0.read.evidence) },
+        updates: evidence.reduce(into: []) { $0.formUnion($1.read.updates) }, displays: displays,
         settings: arranged, remembering: places, bundles: bundles,
         floating: choice.floating)
       describePreview()
@@ -883,7 +884,7 @@ final class Manager: ObservableObject {
     busy = true
     return Task {
       defer { finish() }
-      var results: [(process: ProcessIdentity, result: Result<Evidence, any Error>)] = []
+      var results: [(process: ProcessIdentity, result: Result<WindowRead, any Error>)] = []
       for process in processes {
         let result = await worker.run { Result { try read(process) } }
         results.append((process, result))
@@ -900,15 +901,15 @@ final class Manager: ObservableObject {
         case .failure: unreadable.insert(process)
         }
       }
-      for item in evidence { menuFocus.record(item.evidence.focused, for: item.process) }
+      for item in evidence { menuFocus.record(item.read.evidence.focused, for: item.process) }
       updateMenuFront(ownsKeyWindow: NSApp?.keyWindow != nil)
       displays = screens()
       hasPreview = true
-      let windows = evidence.reduce(0) { $0 + $1.evidence.windows.count }
+      let windows = evidence.reduce(0) { $0 + $1.read.evidence.windows.count }
       activity.record(
         ([
           "Snapshot complete", "\(windows) eligible windows", "\(displays.count) displays",
-        ] + Self.count(evidence.flatMap(\.evidence.excluded.values))).joined(separator: " · "))
+        ] + Self.count(evidence.flatMap(\.read.evidence.excluded.values))).joined(separator: " · "))
       replan()
     }
   }
