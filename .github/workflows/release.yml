@@ -23,7 +23,7 @@ concurrency:
 jobs:
   build:
     name: Build the disk image
-    # The newest SDK, which decides how the controls look.
+    # The newest compiler of the three that CI uses. The build is for macOS 15 all the same.
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
