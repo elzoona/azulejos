@@ -1253,3 +1253,18 @@ func theLandingIsWhereTheWindowGoes(_ seed: UInt64) throws {
   let floats = world.engine.tracker.slots.filter { world.engine.arrangement.floats[$0.id] != nil }
   #expect(floats.map(\.lastSeen.id) == [11])
 }
+
+/// A pass that ends while it reads must not say that a command waits which is too old already. Reduced
+/// from seed 68117 of the interrupted sessions.
+@Test func anOldCommandDoesNotGoOnWaitingIfThePassEndsWhileItReads() throws {
+  let world = try desk()
+  world.press(.float)
+  world.now += CommandQueue.patience
+  world.beforeRead = { [unowned world] process in if process == two { world.lease.revoke() } }
+  #expect(throws: Superseded.self) { try world.pass() }
+  #expect(world.queue.entries.map(\.subject) == [nil])
+  (world.beforeRead, world.lease) = (nil, PassLease())
+  try world.pass()
+  #expect(world.queue.entries.isEmpty && world.givenUp == [.float])
+  #expect(world.engine.arrangement.floats.isEmpty)
+}

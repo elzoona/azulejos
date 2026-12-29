@@ -444,6 +444,15 @@ final class World: Journal, @unchecked Sendable {
     // What the earlier session saw is gone with it.
     (truth.separate, truth.appeared, truth.presses, truth.focus) = ([], [:], [:], [:])
     truth.givenUp = []
+    truth.remembered = [:]
+    for session in record.sessions {
+      let app = bundles[session.process]?.lowercased()
+      for entry in session.originals {
+        truth.remembered[.init(process: session.process, window: entry.id)] =
+          places.windows.filter { $0.app == app && $0.frames.last == entry.frame }
+          .compactMap(\.frames.first)
+      }
+    }
     return isRestored
   }
 

@@ -517,3 +517,69 @@ func aTabOfAClosedWindowDoesNotWaitForItsMove(closes: Bool, restarts: Bool) thro
   try world.stop()
   if closes { #expect(world.record.isEmpty && world.frame(3) == at(20)) }
 }
+
+/// The move of 12 timed out, and 12 closed. 13 stands where that move was to go. If it arrived, 13 is
+/// the next tab of 12. If not, 13 was there before. The files are the same in both cases, so 13 gets
+/// the original of 12. Reduced from seed 66576 of the interrupted sessions.
+@Test(arguments: [true, false])
+func aWindowWhereAnotherWasSentLooksLikeItsNextTab(arrived: Bool) throws {
+  let world = try unnamedWorld()
+  let target = CGRect(x: 500, y: 200, width: 420, height: 320)
+  world.open(13, in: one, at: target, home: arrived ? at(20) : target) { $0.space = 11 }
+  try world.restart {
+    var record = world.record
+    let place = record[one][0].place
+    (record[one][0].pendingSource, record[one][0].pendingTarget) = (place, target)
+    record[one][0].awaitingWrite = true
+    try world.save(record)
+    world.close(12, in: one)
+  }
+  world.show(11)
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.original(13, of: one) == at(20) && world.original(12, of: one) == nil)
+  #expect(world.truth.limits == (arrived ? [] : ["unarrived"]))
+  try world.stop()
+  #expect(world.record.isEmpty && world.frame(13) == at(20))
+}
+
+/// 12 was sent to where 14 was, that timed out, and both closed. 13 stands there and can be the next tab
+/// of either one, so it gets no original. Only the saved places say where 14 was. Reduced from seed
+/// 26325 of the interrupted sessions.
+@Test(arguments: [12, 14] as [UInt32])
+func aTabInAPlaceThatTwoClaimGetsNoOriginal(of owner: UInt32) throws {
+  let world = World()
+  world.apps[one] = World.App(queuesMoves: true, answersInOrder: false)
+  world.displays = [
+    Display(
+      id: 1, area: CGRect(x: 0, y: 0, width: 1200, height: 800), space: 11, desktops: [10, 11])
+  ]
+  world.layout = .fullscreen
+  world.open(12, in: one, at: at(20))
+  world.open(14, in: one, at: at(300))
+  world.apps[one]?.stuck = [12]
+  try world.pass()
+  try world.pass()
+  let tile = try #require(world.frame(14))
+  #expect(world.record[one].first { $0.id == 12 }?.pendingTarget == tile)
+  #expect(world.frame(12) == at(20))
+  world.show(10)
+  try world.restart {
+    var record = world.record
+    let index = try #require(record[one].firstIndex { $0.id == 14 })
+    record[one][index].place = nil
+    try world.save(record)
+    let home = owner == 12 ? at(20) : at(300)
+    world.open(13, in: one, at: tile, home: home) { $0.space = 11 }
+    for id in [12, 14] as [UInt32] { world.close(id, in: one) }
+  }
+  world.show(11)
+  world.layout = .dwindle
+  world.gap = 20
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.original(13, of: one) == tile)
+  #expect(world.truth.limits == ["new"])
+  try world.stop()
+  #expect(world.record.isEmpty && world.frame(13) == tile)
+}
