@@ -8,7 +8,21 @@ It is written from scratch and inspired by some features of [Spaceman](https://g
 
 ## Install
 
-There is no download yet. Use the macOS Command Line Tools with Swift 6. From the repository root, run
+### Download
+
+Previews for Apple silicon Macs are on the [releases page](https://github.com/elzoona/azulejos/releases). If it is empty, there is none yet, so [build it yourself](#build-it-yourself).
+
+1. Open the `.dmg` and drag **Azulejos** to **Applications**. Do not open it inside the disk image.
+2. Open it from Applications. macOS says that it could not check the app, because it is not notarized by Apple. Close that message.
+3. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. The button is there for about an hour after you tried to open the app. Then go on with the [first launch](#first-launch).
+
+Only do this with a file from that page. To compare it with its checksum, put the `.sha256` file beside it and run `shasum -a 256 -c Azulejos-*.dmg.sha256` in that folder.
+
+To update, choose **Quit Azulejos** in its menu, then replace the app in Applications and allow it under **Open Anyway** again. Accessibility access can be lost with each update, even if its switch is still on. Then remove Azulejos from **System Settings → Privacy & Security → Accessibility** with the minus button, and allow it again. Your settings stay.
+
+### Build it yourself
+
+This avoids the message about an app that could not be checked. Use the macOS Command Line Tools with Swift 6. From the repository root, run
 
 ```sh
 scripts/install
@@ -16,6 +30,8 @@ open -a Azulejos
 ```
 
 This builds the app and puts it into `/Applications`. To update, choose **Quit Azulejos** in its menu and run it again. `scripts/build` only builds, into `.build/app`.
+
+### First launch
 
 1. Quit other window managers. Azulejos waits while AeroSpace, Amethyst, Spaceman or Spacegaucho runs. If one starts later, tiling waits until it exits. Quit Rectangle too, because it uses the same shortcuts.
 2. Allow **Azulejos** under Accessibility when macOS asks. Tiling starts by itself then, and at every later launch.
@@ -291,6 +307,15 @@ Workspaces are macOS Spaces. Azulejos adds none of its own.
 ## Development
 
 Run `scripts/test` to build the Swift package and run its tests. CI runs `scripts/check` on pull requests and pushes to `main`. It also checks signing selection, formatting and local Git whitespace errors. See the [contributor guide](AGENTS.md).
+
+### Make a release
+
+`scripts/dmg` builds the disk image and its checksum into `.build/dmg`, and publishes nothing. It signs ad hoc, also on a Mac with a certificate. Your installed app is not touched.
+
+1. Change `VERSION` and merge that into `main`.
+2. Tag that commit and push the tag, for example `git tag v0.1.0 && git push origin v0.1.0`. The tag must be `v` and the version.
+3. The [release workflow](.github/workflows/release.yml) runs the checks, builds the image, starts the app from it on macOS 15 and makes a draft release. If it fails, nothing is drafted.
+4. Download the image from the draft in a browser, so that macOS treats it as a download. Install it, try it and edit the notes. Then publish the draft.
 
 ## History
 
