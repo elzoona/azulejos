@@ -51,7 +51,7 @@ Files of earlier previews lack some of these keys and still load. A shortcut ent
 
 Change the file in any editor, save it, then choose **Reload Settings** in the [menu](#menu-bar) or press `⌃⌥⌘R` while tiling is on. This has the same effect as making the changes in the settings window. Windows of apps that you ignore now get their original frames back, a new float rule changes the open windows once, and the shortcuts are registered again. A key that you removed has its default. Reloading a file without changes moves nothing.
 
-Azulejos reads the file only when it opens and when you reload it. Any change in the settings window, the menu or by a layout or gap shortcut writes the whole file, with everything that is in force. So reload right after you edit, or that change overwrites your edit. Reloading itself never writes the file. A change that was not carried out yet when you reload, such as a layout shortcut that waits, is dropped.
+Azulejos reads the file only when it opens and when you reload it. Any change in the settings window, the menu or by a layout or gap shortcut writes the whole file, with everything that is in force. If you edited the file and did not reload it, Azulejos leaves it as it is. The log says so, and **Settings → Layout → Settings file** shows a warning. Changes you make in Azulejos then count but are not saved, and the file replaces them once you reload. Reloading itself never writes the file. A change that was not carried out yet when you reload, such as a layout shortcut that waits, is dropped.
 
 | File | What a reload does |
 | --- | --- |
@@ -121,7 +121,7 @@ If `newApps` is `false`, it is the other way around: only apps set to **Tile** o
 
 ### Back up the settings
 
-With [chezmoi](https://www.chezmoi.io), run `chezmoi add ~/.config/azulejos/settings.json`. If the file is a link, Azulejos writes to its target and keeps the link. After you apply a changed file, choose [Reload Settings](#edit-the-file), or the next change in Azulejos overwrites it. The keys in `layouts` name displays, so those of another Mac have no effect.
+With [chezmoi](https://www.chezmoi.io), run `chezmoi add ~/.config/azulejos/settings.json`. If the file is a link, Azulejos writes to its target and keeps the link. After you apply a changed file, choose [Reload Settings](#edit-the-file). Until then Azulejos saves no changes of its own. The keys in `layouts` name displays, so those of another Mac have no effect.
 
 Add only this file. The others in the folder belong to this Mac and change while you work. `restore.json` has the original frames of windows that are tiled now. If an old copy replaces it, those are lost.
 

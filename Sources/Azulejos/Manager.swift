@@ -133,8 +133,8 @@ final class Manager: ObservableObject {
   private let journal: FileJournal
   private let settings: SettingsFile
   let settingsURL: URL
-  /// Off while the file is not the one in force, because it could not be loaded, so nothing overwrites
-  /// what the user is repairing. A second copy never saves.
+  /// Off while the file is not the one in force, because it could not be loaded or was edited since, so
+  /// nothing overwrites what the user typed. A second copy never saves.
   private(set) var savesSettings = false
   /// Valid settings are in force, or no file existed. Without them no app may be tiled, because the
   /// user may have excluded it.
@@ -335,7 +335,7 @@ final class Manager: ObservableObject {
     switch error as? SettingsError {
     case .wrong(let reason): reason
     case .unreadable: "it cannot be read"
-    case .invalid, nil: "it is invalid"
+    case .invalid, .changed, nil: "it is invalid"
     }
   }
 
@@ -403,6 +403,13 @@ final class Manager: ObservableObject {
     do {
       try settings.save(inForce)
       settingsFailed = false
+    } catch SettingsError.changed {
+      // Only a reload can tell what the user meant.
+      savesSettings = false
+      settingsFailed = true
+      activity.record(
+        "Save settings — settings.json was edited and not reloaded. It stays as it is, and changes made here are not saved until you choose Reload Settings, which puts the file in force instead.",
+        isError: true)
     } catch {
       settingsFailed = true
       activity.failure("Save settings", error)

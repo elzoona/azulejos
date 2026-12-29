@@ -343,6 +343,52 @@ private func entry(_ pid: Int32, _ name: String, _ bundle: String?) -> AppEntry 
   }
 }
 
+/// A change in the app would write the whole file, and with it over what the user typed.
+@Test(arguments: [
+  #"{"version":1,"layout":"rows","gap":12}"#, #"{"version":1,"layout":"rows","#,
+])
+@MainActor func anEditThatWasNotReloadedIsNeverOverwritten(_ text: String) throws {
+  try withFolder { folder, file in
+    let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
+    manager.gap = 20
+    try Data(text.utf8).write(to: file)
+    manager.gap = 30
+    manager.menuShows = .hidden
+    #expect(try String(contentsOf: file, encoding: .utf8) == text)
+    #expect(manager.gap == 30 && manager.menuShows == .hidden && manager.settingsFailed)
+    let errors = manager.activity.entries.filter { $0.isError && $0.line.contains("not reloaded") }
+    #expect(errors.count == 1, "It is said once")
+
+    // A reload takes the file, and from then on changes are saved again.
+    let whole = #"{"version":1,"layout":"rows","gap":12}"#
+    try Data(whole.utf8).write(to: file)
+    manager.perform(.reload)
+    #expect(manager.gap == 12 && manager.menuShows == .floats && !manager.settingsFailed)
+    #expect(try String(contentsOf: file, encoding: .utf8) == whole)
+    manager.gap = 24
+    #expect(try SettingsFile(directory: folder).load()?.arranged.gap == 24)
+  }
+}
+
+@Test @MainActor func aFileThatAppearedOrOnlyLooksNewIsToldApart() throws {
+  try withFolder { folder, file in
+    let settings = SettingsFile(directory: folder)
+    #expect(try settings.load() == nil)
+    try Data(#"{"version":1,"layout":"rows","gap":12}"#.utf8).write(to: file)
+    #expect(throws: SettingsError.changed) { try settings.save(SavedSettings()) }
+    var saved = try #require(try settings.load())
+    // The same text again, as from a dotfile manager.
+    try Data(contentsOf: file).write(to: file, options: .atomic)
+    saved.arranged.gap = 20
+    try settings.save(saved)
+    #expect(try settings.load() == saved)
+    // There is nothing to lose in a file that is gone.
+    try FileManager.default.removeItem(at: file)
+    try settings.save(saved)
+    #expect(try settings.load() == saved)
+  }
+}
+
 @Test @MainActor func aSecondCopyReloadsAndWritesNothing() throws {
   try withFolder { folder, file in
     let manager = Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })

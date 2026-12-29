@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// What the menu shows of the windows.
 public enum MenuWindows: String, CaseIterable, Sendable {
@@ -119,6 +120,8 @@ public struct AppChoice: Equatable, Sendable {
 
 public enum SettingsError: Error, Equatable {
   case invalid, unreadable
+  /// Someone else changed the file since it was last read or written here.
+  case changed
   /// What is wrong with the file, for the user who edits it.
   case wrong(String)
 }
@@ -206,6 +209,8 @@ public struct SettingsFile: Sendable {
   }
 
   private let file: URL
+  /// What the file had when this was last read or written. Nil if it did not exist. Shared by copies.
+  private let seen = OSAllocatedUnfairLock<Data?>(initialState: nil)
   public init(directory: URL) { file = directory.appendingPathComponent("settings.json") }
 
   private static let usual = "default"
@@ -229,12 +234,19 @@ public struct SettingsFile: Sendable {
     return (settings, added)
   }
 
-  private func read() throws -> (settings: SavedSettings, knownFloats: Set<String>)? {
-    let data: Data
-    do { data = try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile {
+  /// Nil if there is no file.
+  private func text() throws -> Data? {
+    do { return try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile {
       return nil
     } catch {
       throw SettingsError.unreadable
+    }
+  }
+
+  private func read() throws -> (settings: SavedSettings, knownFloats: Set<String>)? {
+    guard let data = try text() else {
+      seen.withLock { $0 = nil }
+      return nil
     }
     let contents: Contents
     do { contents = try JSONDecoder().decode(Contents.self, from: data) } catch {
@@ -276,6 +288,7 @@ public struct SettingsFile: Sendable {
       menuWindows: menuWindows ?? .floats, whenQuitting: whenQuitting ?? .restore,
       badWords: badWords)
     let known = contents.knownFloats.map { Set($0.map { $0.lowercased() }) }
+    seen.withLock { $0 = data }
     return (settings, known ?? AppChoice.firstUtilities)
   }
 
@@ -300,7 +313,9 @@ public struct SettingsFile: Sendable {
     }
   }
 
+  /// Throws `changed` instead of replacing what the user typed and did not load yet.
   public func save(_ settings: SavedSettings) throws {
+    if let found = try text(), found != seen.withLock({ $0 }) { throw SettingsError.changed }
     let encoder = JSONEncoder.forFiles
     let arranged = settings.arranged
     let mainApps = settings.badMainApps.merging(arranged.mainApps.mapValues(String.init)) { $1 }
@@ -323,7 +338,9 @@ public struct SettingsFile: Sendable {
         ? settings.badWords["whenQuitting"].map { Entry($0, isNumber: true) }
         : Entry(settings.whenQuitting.rawValue))
     // An atomic write replaces a link, which would cut the file off from a dotfile manager.
-    try encoder.encode(contents).write(to: file.resolvingSymlinksInPath(), options: .atomic)
+    let data = try encoder.encode(contents)
+    try data.write(to: file.resolvingSymlinksInPath(), options: .atomic)
+    seen.withLock { $0 = data }
   }
 }
 

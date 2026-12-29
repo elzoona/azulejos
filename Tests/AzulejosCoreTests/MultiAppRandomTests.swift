@@ -669,11 +669,12 @@ func interruptedRandomSessionsKeepEveryInvariant(seed: UInt64) throws {
   try runInterrupted(seed: seed, choices: .recorded)
 }
 
-/// The same with the Main layout too. The last ones found B28 to B32.
+/// The same with the Main layout too. The last ones found B28 to B32 and B39.
 @Test(
   arguments: (isStress ? Array(0..<3000) : [])
     + [
       4880, 5288, 6181, 10249, 13552, 15827, 19857, 9280, 13394, 34484, 29405, 30675, 35359, 36237,
+      40171, 43802, 49559,
     ] as [UInt64])
 func interruptedRandomSessionsWithMainKeepEveryInvariant(seed: UInt64) throws {
   try runInterrupted(seed: seed, choices: .withMain)
@@ -685,8 +686,9 @@ func interruptedRandomSessionsWithStacksKeepEveryInvariant(seed: UInt64) throws 
   try runInterrupted(seed: seed, choices: .withStacked)
 }
 
-/// The same with the Fullscreen layout too, and often.
-@Test(arguments: 0..<(isStress ? 3000 : 60) as Range<UInt64>)
+/// The same with the Fullscreen layout too, and often. In 22518 a tab follows a window whose restore
+/// was interrupted while a write could still arrive.
+@Test(arguments: Array(0..<(isStress ? 3000 : 60)) + [22518] as [UInt64])
 func interruptedRandomSessionsWithFullscreenKeepEveryInvariant(seed: UInt64) throws {
   try runInterrupted(seed: seed, choices: .current)
 }
