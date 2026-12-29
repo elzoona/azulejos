@@ -133,6 +133,10 @@ struct Truth {
   var untold: Set<Key> = []
   /// Where the record on disk says that each window was last, or may be once a write arrives.
   var recorded: [Key: [CGRect]] = [:]
+  /// Where a write was to put each window, as long as the record says that it can still arrive.
+  var sent: [Key: CGRect] = [:]
+  /// Where the saved places had each window with an entry, as this session began.
+  var remembered: [Key: [CGRect]] = [:]
   /// A test changed the record from outside, so it says nothing about the app.
   var isTampered = false
 
@@ -211,6 +215,7 @@ extension World {
         truth.saved[key] = entry.frame
         truth.recorded[key] = [entry.place, entry.pendingSource, entry.pendingTarget]
           .compactMap { $0 }
+        truth.sent[key] = entry.pendingTarget
       }
     }
     for session in old.sessions {
@@ -266,7 +271,9 @@ extension World {
     }
     guard gone.contains(where: { truth.saved[$0] == window.home }) else { return false }
     let places = gone.filter { other in
-      truth.recorded[other]?.contains { Self.matches($0, appeared) } == true
+      // The saved places count until this session has seen the window itself.
+      let remembered = truth.appeared[other] == nil ? truth.remembered[other] ?? [] : []
+      return ((truth.recorded[other] ?? []) + remembered).contains { Self.matches($0, appeared) }
     }
     let rivals = truth.appeared.filter {
       $0.key.process == key.process && $0.key != key && Self.matches($0.value, appeared)
@@ -312,7 +319,15 @@ extension World {
         }
       })
     {
-      return violate(.original, detail + ", which was elsewhere")
+      // One of them closed before this session saw it, and a write was to put it exactly here. Nobody
+      // can know whether that arrived, docs/architecture.md#take-over-an-earlier-session.
+      guard
+        donors.contains(where: { donor in
+          apps[donor.process]?.windows[donor.window] == nil && truth.appeared[donor] == nil
+            && truth.sent[donor].map { Self.matches($0, appeared) } == true
+        })
+      else { return violate(.original, detail + ", which was elsewhere") }
+      truth.limits.append("unarrived")
     } else {
       // "A tab and a window cannot be told apart if a new window opens in the place of another one
       // between the same two reads in which that one leaves", docs/architecture.md#windows-and-tabs.

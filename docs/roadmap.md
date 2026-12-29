@@ -103,7 +103,9 @@ These milestones record earlier versions. T1 replaced the single-app workflow, T
   - `mixedRecoverySessions` still reports the seeds 7624 and 9432, which are not in the suite. In both a display change moved a window between two reads, and nothing saved tells whose place it has. `Truth.swift` does not allow for that yet.
 - [x] B44 — A shortcut could act on another window than the one that had the keyboard. A pass that lost its lease while it still read did not note which window its commands were about, and by the next pass the focus could have changed. Found on 2026-12-27 by the seed 1666 of `runInterrupted`. See `aCommandKeepsItsWindowIfThePassEndsWhileItReads`. It was not the cause of B40.
 - [x] B45 — An app that returned became main although a listed main app was open. Reported on 2026-12-27 with Firefox on the list and iTerm2. The main place waited for iTerm2 after it quit, and Firefox only filled in. See the [main apps](architecture.md#main-apps) and `anAppThatReturnsDoesNotTakeMainFromAListedOne`.
-- [ ] B46 — Look into three more seeds that the scan of B39 found on 2026-12-28. They failed before that fix too. In 26325 and 66576 a window gets the wrong original, and in 68117 a command still waits after 7 s. The causes are not known.
+- [x] B46 — Three more seeds that the scan of B39 found on 2026-12-28. They failed before that fix too. Looked into on 2026-12-29.
+  - 68117: a pass that lost its lease while it read reported a command as waiting that was older than 5 s. The next pass gave it up, so nothing was carried out late. Fixed in `holdBack`. See `anOldCommandDoesNotGoOnWaitingIfThePassEndsWhileItReads`.
+  - 26325 and 66576: a write to a window timed out, the window closed, and another one stands where that write was to go. The files do not tell whether it arrived, so this is a [limit](architecture.md#take-over-an-earlier-session) and the app did not change. `Truth.swift` now allows exactly these two cases. See `aTabInAPlaceThatTwoClaimGetsNoOriginal` and `aWindowWhereAnotherWasSentLooksLikeItsNextTab`. All three seeds are in the suite.
 
 ## 1 · Qualify the preview
 

@@ -41,7 +41,9 @@ extension Automatic {
     _ entries: ArraySlice<CommandQueue.Entry>, _ pass: Pass, _ report: inout Report
   ) {
     for entry in entries {
-      if !entry.command.isSetting, !entry.command.namesWindow, entry.origin == nil {
+      // The next pass gives up one that is too old.
+      let isOld = pass.time() - entry.givenAt >= CommandQueue.patience
+      if !entry.command.isSetting, !entry.command.namesWindow, entry.origin == nil, !isOld {
         report.subjects[entry.id] = current(pass)
         report.outcomes[entry.id] = .waiting
       }
