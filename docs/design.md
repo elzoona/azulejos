@@ -104,4 +104,4 @@ Decided on 2026-12-29. Previews are disk images on GitHub Releases, not files in
 
 ## Testing on real windows
 
-Automated work uses fakes. Agents never start a session on real windows. Tests with everyday apps are done by hand, starting with a few apps included. See the [walkthrough](../README.md#test-real-windows).
+Automated work uses fakes. Agents never start a session on real windows. Tests with everyday apps are done by hand, starting with a few apps included. See the [walkthrough](building.md#test-real-windows).
