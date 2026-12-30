@@ -61,9 +61,22 @@ private struct Unreadable: Error {}
 
 /// Sparkle names its window so in every language and version since 1.26.
 @Test func onlyTheNameThatSparkleGivesItsWindowMakesAnUpdateWindow() {
-  #expect(Accessibility.isUpdate("SUUpdateAlert"))
+  #expect(WindowKind(identifier: "SUUpdateAlert", bundle: "test.app") == .update)
   for other in [nil, "", "SUStatus", "main", "SUUpdateAlert2", "suupdatealert"] {
-    #expect(!Accessibility.isUpdate(other))
+    #expect(WindowKind(identifier: other, bundle: "test.app") == nil)
+  }
+}
+
+/// The name comes from Finder on macOS 27.3. It is a common word, so it means nothing in other apps.
+@Test func onlyFinderHasACopyWindow() {
+  for finder in ["com.apple.finder", "com.apple.Finder"] {
+    #expect(WindowKind(identifier: "Progress", bundle: finder) == .finderCopy)
+    for other in [nil, "", "progress", "FinderSettings", "GoToWindow"] {
+      #expect(WindowKind(identifier: other, bundle: finder) == nil)
+    }
+  }
+  for other in [nil, "test.app", "com.apple.finder2"] {
+    #expect(WindowKind(identifier: "Progress", bundle: other) == nil)
   }
 }
 

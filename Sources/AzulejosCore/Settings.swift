@@ -29,11 +29,13 @@ public struct SavedSettings: Equatable, Sendable {
   public var whenQuitting: QuitChoice
   /// The same for `menuWindows` and `whenQuitting`, by their key.
   public var badWords: [String: String]
+  /// The same for `tiledWindows`.
+  public var badWindows: [String]
   public init(
     _ arranged: LayoutSettings = LayoutSettings(), choice: AppChoice = AppChoice(),
     shortcuts: ShortcutSettings = ShortcutSettings(), badMainApps: [String: String] = [:],
     menuWindows: MenuWindows = .floats, whenQuitting: QuitChoice = .restore,
-    badWords: [String: String] = [:]
+    badWords: [String: String] = [:], badWindows: [String] = []
   ) {
     self.arranged = arranged
     self.choice = choice
@@ -42,6 +44,7 @@ public struct SavedSettings: Equatable, Sendable {
     self.menuWindows = menuWindows
     self.whenQuitting = whenQuitting
     self.badWords = badWords
+    self.badWindows = badWindows
   }
 }
 
@@ -53,6 +56,8 @@ public struct AppChoice: Equatable, Sendable {
   public private(set) var decided: [String: Bool]
   /// Apps whose windows float when they are included.
   public private(set) var floating: Set<String>
+  /// Windows that float by default, but not for this user.
+  public private(set) var tiledKinds: Set<WindowKind>
   /// Small Apple apps, which float until the user decides otherwise. System Settings cannot be wider
   /// than about 740 points, so a tile would keep an empty strip beside it.
   public static let utilities: Set<String> = firstUtilities.union(["com.apple.systempreferences"])
@@ -63,8 +68,9 @@ public struct AppChoice: Equatable, Sendable {
 
   public init(
     newApps: Bool = true, included: [String] = [], excluded: [String] = [],
-    floating: some Sequence<String> = AppChoice.utilities
+    floating: some Sequence<String> = AppChoice.utilities, tiledKinds: Set<WindowKind> = []
   ) {
+    self.tiledKinds = tiledKinds
     self.newApps = newApps
     self.floating = Set(floating.map { $0.lowercased() })
     decided = [:]
@@ -102,6 +108,11 @@ public struct AppChoice: Equatable, Sendable {
     } else {
       floating.remove(bundle.lowercased())
     }
+  }
+
+  public func floats(_ kind: WindowKind) -> Bool { !tiledKinds.contains(kind) }
+  public mutating func float(_ kind: WindowKind, _ floats: Bool) {
+    if floats { tiledKinds.remove(kind) } else { tiledKinds.insert(kind) }
   }
 
   /// Whether the user decided anything about an app.
@@ -163,6 +174,8 @@ public struct SettingsFile: Sendable {
     /// The default floats of the version that saved `floating`. One that is missing there was then
     /// turned off by the user.
     var knownFloats: [String]?
+    /// The kinds of windows that would float by default.
+    var tiledWindows: [Entry]?
     var shortcuts: [String: Entry]?
     /// Percent by bundle identifier.
     var mainApps: [String: Entry]?
@@ -273,6 +286,7 @@ public struct SettingsFile: Sendable {
       TileLayout(word: $0.text)
     }.filter { $0.value != .fullscreen }
     arranged.usualBefore = arranged.before.removeValue(forKey: Self.usual)
+    let windows = (contents.tiledWindows ?? []).map(\.text)
     var badWords: [String: String] = [:]
     if menuWindows == nil { badWords["menuWindows"] = contents.menuWindows?.text }
     if whenQuitting == nil { badWords["whenQuitting"] = contents.whenQuitting?.text }
@@ -281,12 +295,13 @@ public struct SettingsFile: Sendable {
       choice: AppChoice(
         newApps: contents.newApps ?? true, included: contents.included ?? [],
         excluded: contents.excluded ?? [],
-        floating: contents.floating ?? AppChoice.utilities.sorted()),
+        floating: contents.floating ?? AppChoice.utilities.sorted(),
+        tiledKinds: Set(windows.compactMap(WindowKind.init(rawValue:)))),
       shortcuts: ShortcutSettings(changes: contents.shortcuts?.mapValues(\.text) ?? [:]),
       badMainApps: entries.filter { percents[$0.key] == nil },
       // A mistake in one of these costs nothing else.
       menuWindows: menuWindows ?? .floats, whenQuitting: whenQuitting ?? .restore,
-      badWords: badWords)
+      badWords: badWords, badWindows: windows.filter { WindowKind(rawValue: $0) == nil })
     let known = contents.knownFloats.map { Set($0.map { $0.lowercased() }) }
     seen.withLock { $0 = data }
     return (settings, known ?? AppChoice.firstUtilities)
@@ -321,6 +336,7 @@ public struct SettingsFile: Sendable {
     let mainApps = settings.badMainApps.merging(arranged.mainApps.mapValues(String.init)) { $1 }
     var before = arranged.before
     before[Self.usual] = arranged.usualBefore
+    let windows = settings.choice.tiledKinds.map(\.rawValue).sorted() + settings.badWindows
     let contents = Contents(
       layout: arranged.layout.word,
       layouts: arranged.layouts.isEmpty ? nil : arranged.layouts.mapValues(\.word),
@@ -328,6 +344,7 @@ public struct SettingsFile: Sendable {
       gap: arranged.gap, newApps: settings.choice.newApps,
       included: settings.choice.included, excluded: settings.choice.excluded,
       floating: settings.choice.floating.sorted(), knownFloats: AppChoice.utilities.sorted(),
+      tiledWindows: windows.isEmpty ? nil : windows.map { Entry($0, isNumber: true) },
       shortcuts: settings.shortcuts.changes.isEmpty
         ? nil : settings.shortcuts.changes.mapValues { Entry($0) },
       mainApps: mainApps.isEmpty ? nil : mainApps.mapValues { Entry($0, isNumber: true) },

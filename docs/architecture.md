@@ -282,9 +282,18 @@ The user can set an app to float. It is known by its bundle identifier, so one w
 
 `Arrangement.floating` has the rules that were applied last, and only a difference changes windows that are here. A discarded pass loses both together, so the next one applies the change again. `places.json` has them too. Otherwise a rule made while nothing is tiled could not be told from a window that the user tiled on purpose.
 
-### Update windows
+### Window kinds
 
-Many apps update themselves with [Sparkle](https://sparkle-project.org). Its window floats at the size it opens with, while the other windows of the app are tiled. Accessibility calls it a standard window, and only the [identifier](macos-behavior.md#reading-windows) that its developers gave it tells it from others. `WindowConnection.updates` has these windows, also for the preview that a session starts from, and `Arrangement.floatNew` floats them. The user can tile one like any float. It leaves and takes no [remembered place](#remembered-places): the app often quits from it, and its next window would get the place.
+Some windows float at the size they open with, while the other windows of their app are tiled. Accessibility calls them standard windows, and only the [identifier](macos-behavior.md#reading-windows) that their developers gave them tells them from others. [`WindowKind`](../Sources/AzulejosCore/WindowKind.swift) has them all:
+
+| Kind | Window | Known by |
+| --- | --- | --- |
+| `finderCopy` | Finder shows the progress of a copy in it and asks whether to replace a file | `Progress`, only in `com.apple.finder` |
+| `update`, saved as `appUpdate` | [Sparkle](https://sparkle-project.org), which many apps update themselves with, offers the update in it | `SUUpdateAlert`, in any app |
+
+`WindowConnection.kinds` has these windows, also for the preview that a session starts from, and `Arrangement.floatNew` floats them. The user can tile one like any float, or all of a kind in the settings. `AppChoice.tiledKinds` and `tiledWindows` in `settings.json` list the kinds that are tiled, so one that a later version adds floats without a change of the file. A change of the setting acts like a [float rule](#float-rules) that is made or removed: it changes the open windows once. If the app has a float rule too, a window is tiled only if neither rule floats it. See `tilingAKindChangesItsOpenWindowsOnce` and `aTiledKindStillFloatsWithItsApp`.
+
+Such a window leaves and takes no [remembered place](#remembered-places), also as a tile. It is gone once its app is back, for example because the app quit to install the update, and the next window would get its place.
 
 ### Remembered places
 
@@ -600,7 +609,7 @@ The files were in Application Support until 2026-12-24, in `Azulejos Swift Previ
 
 A record without a version is the earlier format with one process at the top level. It is still read, and only the next ordinary save rewrites it. An earlier preview refuses the new format.
 
-Azulejos keeps `settings.json` beside the recovery record. `places.json` has the [remembered places](#remembered-places). All three are written with indentation and sorted keys. A file from before 2026-12-26 with everything on one line is still read, and the next save formats it. Only the copy holding the session lock writes them, and an invalid file is never overwritten. The keys added for app choices are optional, so files of earlier previews still load. `included` and `excluded` hold decisions of the user. Changing `newApps` adds one only for a running app whose state would otherwise change, see `AppChoice.setDefault`. Without `floating`, the small utilities in `AppChoice.utilities` float. Once saved, the list is complete for the defaults in `knownFloats`, even if it is empty. So a default that the user turned off does not return. One that a later version adds is not in `knownFloats`. At launch it is added and the file is saved at once, unless the user decided about that app, so the file always says what is in force. Files without the key know `AppChoice.firstUtilities`. A reload takes the file as it is. See `aNewDefaultFloatReachesSavedSettingsOnce`. Entries that mean nothing stay in the file as text until the user changes them.
+Azulejos keeps `settings.json` beside the recovery record. `places.json` has the [remembered places](#remembered-places). All three are written with indentation and sorted keys. A file from before 2026-12-26 with everything on one line is still read, and the next save formats it. Only the copy holding the session lock writes them, and an invalid file is never overwritten. The keys added for app choices are optional, so files of earlier previews still load. `included` and `excluded` hold decisions of the user. Changing `newApps` adds one only for a running app whose state would otherwise change, see `AppChoice.setDefault`. Without `floating`, the small utilities in `AppChoice.utilities` float. Once saved, the list is complete for the defaults in `knownFloats`, even if it is empty. So a default that the user turned off does not return. One that a later version adds is not in `knownFloats`. At launch it is added and the file is saved at once, unless the user decided about that app, so the file always says what is in force. Files without the key know `AppChoice.firstUtilities`. A reload takes the file as it is. See `aNewDefaultFloatReachesSavedSettingsOnce`. Unknown words in `tiledWindows` are reported and stay in the file. Other entries that mean nothing stay there as text until the user changes them.
 
 ### Reload of the settings
 
@@ -672,7 +681,7 @@ Not covered: the leases that the host itself makes for a restore, windows of rea
 
 ### Random sessions
 
-The sessions in [MultiAppRandomTests.swift](../Tests/AzulejosCoreTests/MultiAppRandomTests.swift) run one simulation with other options. They differ in the layouts and commands they draw, and in whether there are Spaces, float rules, takeovers and interruptions. `scripts/test` runs four of them in full, and those with Spaces or float rules only with the seeds that once found a bug. `AZULEJOS_STRESS=1 scripts/test` runs all with more seeds. Use it after a change to layouts, commands, moves or recovery.
+The sessions in [MultiAppRandomTests.swift](../Tests/AzulejosCoreTests/MultiAppRandomTests.swift) run one simulation with other options. They differ in the layouts and commands they draw, and in whether there are Spaces, float rules, takeovers and interruptions. `scripts/test` runs four of them in full, those with [window kinds](#window-kinds) with a few seeds, and those with Spaces or float rules only with the seeds that once found a bug. `AZULEJOS_STRESS=1 scripts/test` runs all with more seeds. Use it after a change to layouts, commands, moves or recovery.
 
 The four were chosen on 2026-12-26 by putting faults into a copy of the core. The random sessions caught 19 of 136, none of them with only one session. The four caught all 19. That is a small sample, so the others stay in the stress run.
 

@@ -57,6 +57,7 @@ final class ObservationLoop {
     let bundles: [ProcessIdentity: String]
     /// Bundle identifiers in lowercase of apps whose windows float.
     let floating: Set<String>
+    let tiledKinds: Set<WindowKind>
   }
 
   struct Update {
@@ -344,7 +345,8 @@ final class ObservationLoop {
         reads: pass.reads, resting: pass.resting, exited: exited, released: released,
         frontmost: request.frontmost, commands: commands.entries, heldAt: heldAt,
         pointer: heldPointer, overview: overview, bundles: request.bundles,
-        floating: request.floating, stack: windows(), startedAt: startedAt),
+        floating: request.floating, tiledKinds: request.tiledKinds, stack: windows(),
+        startedAt: startedAt),
       lease: lease, connect: connect, journal: journal, time: time)
     let worker = worker
     Task {

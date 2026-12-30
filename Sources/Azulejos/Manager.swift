@@ -48,6 +48,7 @@ final class Manager: ObservableObject {
     }
   }
   private var badWords: [String: String] = [:]
+  private var badWindows: [String] = []
   /// The user turned tiling off and the session is about to end.
   private var isStopping = false
   /// Whether a quit now leaves the windows in their tiles. After Stop they are restored anyway.
@@ -278,7 +279,8 @@ final class Manager: ObservableObject {
   private var inForce: SavedSettings {
     SavedSettings(
       arranged, choice: choice, shortcuts: keys, badMainApps: badMainApps,
-      menuWindows: menuShows, whenQuitting: whenQuitting, badWords: badWords)
+      menuWindows: menuShows, whenQuitting: whenQuitting, badWords: badWords,
+      badWindows: badWindows)
   }
 
   /// Put the settings file in force again, as if the user had made its changes here. This never
@@ -364,6 +366,7 @@ final class Manager: ObservableObject {
       menuShows = saved.menuWindows
       whenQuitting = saved.whenQuitting
       badWords = saved.badWords
+      badWindows = saved.badWindows
     }
     (savesSettings, knowsSettings, settingsFailed) = (true, true, false)
   }
@@ -378,6 +381,10 @@ final class Manager: ObservableObject {
     for (key, word) in badWords.sorted(by: { $0.key < $1.key }) {
       activity.record(
         "\(operation) — “\(key)” cannot be “\(word)”. Its default is used.", isError: true)
+    }
+    for word in badWindows {
+      activity.record(
+        "\(operation) — “tiledWindows” does not know “\(word)”. It is ignored.", isError: true)
     }
     for word in keys.unknown {
       activity.record("\(operation) — no command is called “\(word)”", isError: true)
@@ -657,6 +664,13 @@ final class Manager: ObservableObject {
     floatsChanged()
   }
 
+  func floats(_ kind: WindowKind) -> Bool { choice.floats(kind) }
+  func float(_ kind: WindowKind, _ floats: Bool) {
+    guard choice.floats(kind) != floats else { return }
+    choice.float(kind, floats)
+    floatsChanged()
+  }
+
   private func floatsChanged() {
     saveSettings()
     if automatic {
@@ -868,9 +882,9 @@ final class Manager: ObservableObject {
     do {
       session = try Automatic(
         previewing: evidence.map { ($0.process, $0.read.evidence) },
-        updates: evidence.reduce(into: []) { $0.formUnion($1.read.updates) }, displays: displays,
+        kinds: evidence.reduce(into: [:]) { $0.merge($1.read.kinds) { $1 } }, displays: displays,
         settings: arranged, remembering: places, bundles: bundles,
-        floating: choice.floating)
+        floating: choice.floating, tiledKinds: choice.tiledKinds)
       describePreview()
     } catch {
       activity.failure("Preview", error)
@@ -1254,7 +1268,8 @@ extension Manager {
         refreshApps()
         checkSecureInput()
         return .init(
-          apps: included, frontmost: currentFront(), bundles: bundles, floating: choice.floating)
+          apps: included, frontmost: currentFront(), bundles: bundles, floating: choice.floating,
+          tiledKinds: choice.tiledKinds)
       },
       report: { [weak self] in self?.handle($0) })
   }

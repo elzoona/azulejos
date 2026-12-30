@@ -315,6 +315,38 @@ private func entry(_ pid: Int32, _ name: String, _ bundle: String?) -> AppEntry 
   }
 }
 
+/// Only the kinds that the user tiles are in the file. So one that a later version adds floats.
+@Test @MainActor func tiledKindsAreSavedAndAMistakeCostsNothingElse() throws {
+  try withFolder { folder, file in
+    @MainActor func launched() -> Manager {
+      Manager(folder: folder, keyboard: FakeKeyboard(), running: { [] })
+    }
+    do {
+      let manager = launched()
+      #expect(WindowKind.allCases.allSatisfy(manager.floats))
+      manager.gap = 20
+      #expect(try !String(contentsOf: file, encoding: .utf8).contains("tiledWindows"))
+      manager.float(.finderCopy, false)
+    }
+    do {
+      let manager = launched()
+      #expect(!manager.floats(.finderCopy) && manager.floats(.update))
+      manager.float(.finderCopy, true)
+      #expect(try !String(contentsOf: file, encoding: .utf8).contains("tiledWindows"))
+    }
+    try Data(#"{"version":1,"layout":"rows","gap":12,"tiledWindows":["appUpdate","odd",3]}"#.utf8)
+      .write(to: file)
+    let manager = launched()
+    #expect(!manager.floats(.update) && manager.floats(.finderCopy) && manager.gap == 12)
+    let errors = manager.activity.entries.filter(\.isError).map(\.line)
+    #expect(errors.count == 2 && errors.contains { $0.contains("“odd”") })
+    // What is wrong stays in the file, as a later version may know it.
+    manager.float(.update, true)
+    let saved = try #require(try SettingsFile(directory: folder).load())
+    #expect(saved.choice.tiledKinds.isEmpty && saved.badWindows == ["odd", "3"])
+  }
+}
+
 // MARK: Reload
 
 @Test @MainActor func aReloadReportsEachMistakeAndKeepsTheRest() throws {

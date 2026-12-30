@@ -74,7 +74,7 @@ Rust defaults are shown. Swift has its own [defaults](../README.md#shortcuts), a
 | Native tabs | A tab change keeps the slot, order and weight. Unclear changes wait. | Supported | B2, R2 | `ghosttyReplayPreservesSlot`, `ambiguityCanResolveBeforeExpiry`, `reportedCaseReplay`, `tabSwitchAfterADiscardedPassKeepsSlotAndFirstOriginal` |
 | Standard windows | Tiled by default | Supported | B4 | [Accessibility](../Sources/Azulejos/Accessibility.swift) requires a movable, resizable standard window |
 | Dialogs and fixed-size windows | Float on their workspace | Partial | T2 | Swift leaves them alone, so they stay where the app puts them. Fixed-size windows of apps that are set to float can be moved with the shortcuts, see `aFloatThatCannotBeResizedGoesToOtherDisplays`. `reportedCaseReplay` |
-| Built-in floating utilities | A list of 20 bundle IDs floats by default | Supported | U1 | Only Calculator, Digital Color Meter, Stickies and System Settings. The user decides about all others. `onlySmallUtilitiesFloatUntilTheUserDecides`, `aNewDefaultFloatReachesSavedSettingsOnce` |
+| Built-in floating utilities | A list of 20 bundle IDs floats by default | Supported | U1 | Only Calculator, Digital Color Meter, Stickies and System Settings. The user decides about all others. The copy window of Finder and update windows of Sparkle float too. `onlySmallUtilitiesFloatUntilTheUserDecides`, `aNewDefaultFloatReachesSavedSettingsOnce` |
 | Overlays, sheets and popovers | Never managed | Partial | R2, U1 | [Exclusion](../Sources/AzulejosCore/Exclusion.swift) skips other subroles and raised window levels. Popups that present as standard windows are tiled until U1 adds rules. |
 
 ## Workspaces
@@ -114,7 +114,7 @@ The Rust schema is version 1 TOML and rejects unknown keys. Swift uses its own J
 
 | Feature | Rust behavior | Swift status | Roadmap | Evidence or note |
 | --- | --- | --- | --- | --- |
-| `float` and `tile` rules | Force a matching window to float or tile | Partial | U1 | Whole apps can float. `windowsOfAFloatingAppAreNeverWritten`, `aRuleAppliesToOpenWindowsOnce`. Rules for single windows need U1 |
+| `float` and `tile` rules | Force a matching window to float or tile | Partial | U1 | Whole apps can float. `windowsOfAFloatingAppAreNeverWritten`, `aRuleAppliesToOpenWindowsOnce`. Two built-in [kinds of windows](architecture.md#window-kinds) float or tile. Rules of the user for single windows need U1 |
 | `pin` rule | Pins a matching window | Dropped | None | Use `float` |
 | `ignore` rule | Never manages the window | Partial | T1, U1 | Whole apps can be excluded in the window. `thePreviewShowsTheExactSetAndExcludedAppsAreNeverRead`. Rules for single windows need U1. |
 | `route` rule | Sends an app's first or every new window to a workspace | Planned | U1 | |

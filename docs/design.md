@@ -56,6 +56,8 @@ Floats snap to edges like windows do in macOS and Rectangle. This is our own sna
 
 The update window of Sparkle floats in every app since 2026-12-27. Only the name that Sparkle gives its window counts. Titles depend on the language, and a guess by size or buttons could float windows that should be tiled. Rules for single windows (U1) can use the same identifier.
 
+The copy window of Finder floats since 2026-12-30, because it opens for a moment and would resize the tiles twice. It is known by its name in Finder alone. Each of these kinds has a row in Settings → Apps, so that nobody is bound to our choice. The file lists the kinds that are tiled, not those that float, so a new kind needs no second list like `knownFloats`.
+
 ## Empty places
 
 Since 2026-12-24 a tile can also have a half or a quarter when nothing else is on the display. The tree then keeps the rest empty and the next window goes there. The alternative was to turn such a tile into a float, but then the next window would cover it.

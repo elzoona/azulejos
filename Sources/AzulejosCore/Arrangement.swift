@@ -93,8 +93,10 @@ public struct Arrangement: Sendable {
   var floating: Set<String> = []
   /// Slots whose window cannot be resized. They only float.
   var fixed: Set<Int> = []
-  /// Slots whose window offers an update of its app.
-  var updates: Set<Int> = []
+  /// Slots whose window has a rule of its own, and the kinds that the user tiles as of the latest
+  /// update.
+  var kinds: [Int: WindowKind] = [:]
+  var tiledKinds: Set<WindowKind> = []
   /// Where a slot stays while its home display is away. Kept, so that it does not wander.
   var hosts: [Int: Home] = [:]
   /// Desktops with guests that the user edited. See `reshape`.
@@ -151,11 +153,11 @@ public struct Arrangement: Sendable {
   /// `overview`, which is Mission Control, a window on another display was taken there by the user.
   /// `apps` has the bundle identifiers by which apps get their places back. `opened` has the
   /// displays for windows that go to another one than they are on. See `Opening`. `floating` has the
-  /// apps whose windows float.
+  /// apps whose windows float, and `tiledKinds` the windows that do not float by default.
   public mutating func update(
     _ slots: [Slot], displays: [Display], settings: LayoutSettings, focused: Int? = nil,
     overview: Bool = false, apps: [ProcessIdentity: String] = [:], opened: [Int: UInt32] = [:],
-    floating: Set<String> = []
+    floating: Set<String> = [], tiledKinds: Set<WindowKind> = []
   ) {
     let changed = !isCurrent(displays)
     if changed {
@@ -186,9 +188,9 @@ public struct Arrangement: Sendable {
     homes = homes.filter { present.contains($0.key) }
     floats = floats.filter { present.contains($0.key) }
     fixed.formIntersection(present)
-    updates.formIntersection(present)
+    kinds = kinds.filter { present.contains($0.key) }
     if changed { replaceFloats(slots) }
-    follow(floating, slots, apps: apps)
+    follow(floating, tiled: tiledKinds, slots, apps: apps)
     floatFixed(slots, apps: apps)
     recency.removeAll { !present.contains($0) }
     let known = Set(homes.keys).union(floats.keys)

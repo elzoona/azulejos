@@ -26,6 +26,9 @@ private struct Simulation {
   /// Whether apps can be told to float.
   private let hasRules: Bool
 
+  /// Whether windows can be of a kind that has a rule of its own.
+  private let hasKinds: Bool
+
   /// Whether the session starts again while windows wait, and tabs change meanwhile.
   private let takesOver: Bool
 
@@ -35,12 +38,14 @@ private struct Simulation {
   private let choices: Choices
 
   init(
-    seed: UInt64, spaces: Bool = false, rules: Bool = false, takesOver: Bool = false,
+    seed: UInt64, spaces: Bool = false, rules: Bool = false, kinds: Bool = false,
+    takesOver: Bool = false,
     interrupted: Bool = false, choices: Choices = .recorded
   ) {
     self.choices = choices
     world.settings.cycle = TileLayout.allCases.filter(choices.layouts.contains)
     hasRules = rules
+    hasKinds = kinds
     self.takesOver = takesOver
     isInterruptible = interrupted
     dice = Dice(state: seed)
@@ -274,8 +279,18 @@ private struct Simulation {
     world.log.append("take over \(changes), left \(world.record.count)")
   }
 
-  /// Also for an app that is not running.
+  /// Also for an app that is not running, or for a kind of windows.
   private mutating func rule() {
+    if hasKinds, chance(30) {
+      if let (process, id) = anyWindow(), chance(60) {
+        world.apps[process]?.windows[id]?.kind = .finderCopy
+        world.log.append("kind of \(id)")
+      } else {
+        world.tiledKinds.formSymmetricDifference([.finderCopy])
+        world.log.append("tiled \(world.tiledKinds)")
+      }
+      return
+    }
     let app = "test.app\(Int.random(in: 1..<nextApp, using: &dice))"
     if world.floating.remove(app) == nil { world.floating.insert(app) }
     world.log.append("float \(world.floating.sorted())")
@@ -658,6 +673,16 @@ private let mixedSeeds: [UInt64] =
 @Test(arguments: mixedSeeds)
 func mixedRecoverySessions(seed: UInt64) throws {
   var simulation = Simulation(seed: seed, spaces: true, rules: true, takesOver: true)
+  do { try simulation.run(steps: 100) } catch {
+    Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
+  }
+}
+
+/// The same with kinds of windows that float by default, and the user tiles and floats them again.
+@Test(arguments: 0..<(isStress ? 3000 : 60) as Range<UInt64>)
+func longRandomSessionsWithWindowKindsKeepEveryInvariant(seed: UInt64) throws {
+  var simulation = Simulation(
+    seed: seed, spaces: seed % 2 == 1, rules: true, kinds: true, takesOver: seed % 3 == 0)
   do { try simulation.run(steps: 100) } catch {
     Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
   }
