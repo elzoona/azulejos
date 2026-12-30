@@ -86,7 +86,7 @@ final class Accessibility: WindowConnection {
   }
   private(set) var evidence = Evidence.incomplete
   private(set) var fixedSizes: [UInt32: CGRect] = [:]
-  private(set) var updates: Set<UInt32> = []
+  private(set) var kinds: [UInt32: WindowKind] = [:]
   private(set) var steps: [String] = []
 
   private static func read<T>(_ element: AXUIElement, _ attribute: String) throws -> T {
@@ -161,12 +161,6 @@ final class Accessibility: WindowConnection {
     return raw as? String
   }
 
-  /// Sparkle, which many apps update themselves with, offers the update in a window of this name. It
-  /// is a standard window, so nothing else tells it from others.
-  static func isUpdate(_ identifier: String?) -> Bool {
-    identifier == "SUUpdateAlert"
-  }
-
   private func isHidden() throws -> Bool {
     var raw: CFTypeRef?
     let status = AXUIElementCopyAttributeValue(app, kAXHiddenAttribute as CFString, &raw)
@@ -216,6 +210,7 @@ final class Accessibility: WindowConnection {
     do { known = try WindowList.shared.windows(process.pid) } catch {
       if !restoring { throw error }
     }
+    let bundle = NSRunningApplication(processIdentifier: process.pid)?.bundleIdentifier
     var samples: [WindowSample] = []
     var excluded: [UInt32: Exclusion] = [:]
     var focused: UInt32?
@@ -251,7 +246,7 @@ final class Accessibility: WindowConnection {
           }
         } else {
           samples.append(WindowSample(id: id, frame: try frame(id)))
-          if Self.isUpdate(try Self.identifier(window)) { updates.insert(id) }
+          kinds[id] = WindowKind(identifier: try Self.identifier(window), bundle: bundle)
         }
         if let active, CFEqual(active, window) { focused = id }
       } catch let error as AccessError where error.isPermissionLoss {

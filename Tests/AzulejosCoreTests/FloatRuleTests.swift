@@ -301,7 +301,7 @@ private func calculator() throws -> World {
 @Test func anUpdateWindowFloatsWhileItsAppIsTiled() throws {
   let world = World()
   world.open(11, in: one, at: at(20))
-  world.open(21, in: one, at: at(100)) { $0.isUpdate = true }
+  world.open(21, in: one, at: at(100)) { $0.kind = .update }
   try world.settle()
   world.check()
   #expect(world.floats == [21] && world.tiles == [11])
@@ -319,12 +319,12 @@ private func calculator() throws -> World {
   let world = World()
   world.open(21, in: two, at: at(100))
   try world.settle()
-  world.open(22, in: two, at: at(500)) { $0.isUpdate = true }
+  world.open(22, in: two, at: at(500)) { $0.kind = .update }
   try world.settle()
   world.apps[two] = nil
   try world.pass(exited: [two])
   #expect(world.engine.places.windows.count == 1)
-  world.open(31, in: again, at: at(500)) { $0.isUpdate = true }
+  world.open(31, in: again, at: at(500)) { $0.kind = .update }
   try world.pass()
   world.open(32, in: again, at: at(700))
   try world.settle()
@@ -336,9 +336,64 @@ private func calculator() throws -> World {
   let world = World()
   world.floating = rule
   world.open(21, in: two, at: at(100))
-  world.open(22, in: two, at: at(500)) { $0.isUpdate = true }
+  world.open(22, in: two, at: at(500)) { $0.kind = .update }
   try world.settle()
   world.floating = []
   try world.settle()
   #expect(world.floats == [22] && world.tiles == [21])
+}
+
+// MARK: Kinds of windows that the user tiles
+
+@Test(arguments: WindowKind.allCases)
+func aKindThatTheUserTilesIsLikeAnyWindow(_ kind: WindowKind) throws {
+  let world = World()
+  world.tiledKinds = [kind]
+  world.open(11, in: one, at: at(20))
+  world.open(21, in: one, at: at(100)) { $0.kind = kind }
+  try world.settle()
+  world.check()
+  #expect(world.floats.isEmpty && world.tiles == [11, 21])
+}
+
+@Test func tilingAKindChangesItsOpenWindowsOnce() throws {
+  let world = World()
+  world.open(11, in: one, at: at(20))
+  world.open(21, in: one, at: at(100)) { $0.kind = .finderCopy }
+  world.open(22, in: two, at: at(500)) { $0.kind = .update }
+  try world.settle()
+  #expect(world.floats == [21, 22] && world.tiles == [11])
+  world.tiledKinds = [.finderCopy]
+  try world.settle()
+  world.check()
+  #expect(world.floats == [22] && world.tiles == [11, 21])
+
+  world.focus(21, of: one)
+  try world.pass(commands: [.float])
+  try world.settle()
+  #expect(world.floats == [21, 22], "The user can still float it")
+
+  world.focus(21, of: one)
+  try world.pass(commands: [.float])
+  world.tiledKinds = []
+  try world.settle()
+  world.check()
+  #expect(world.floats == [21, 22] && world.tiles == [11])
+}
+
+/// Two rules can be about one window. It is tiled only if neither floats it.
+@Test func aTiledKindStillFloatsWithItsApp() throws {
+  let world = World()
+  world.floating = rule
+  world.open(21, in: two, at: at(100))
+  world.open(22, in: two, at: at(500)) { $0.kind = .finderCopy }
+  try world.settle()
+  world.tiledKinds = [.finderCopy]
+  try world.settle()
+  world.check()
+  #expect(world.floats == [21, 22])
+  world.floating = []
+  try world.settle()
+  world.check()
+  #expect(world.floats.isEmpty && world.tiles == [21, 22])
 }

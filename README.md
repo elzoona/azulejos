@@ -56,16 +56,17 @@ Everything is saved in `~/.config/azulejos/settings.json`, created on first laun
 | `included`, `excluded` | Bundle identifiers of the apps you decided to manage or to ignore |
 | `floating` | Bundle identifiers of all apps that [float](#floats). If the key is missing, those are Calculator, Digital Color Meter, Stickies and System Settings |
 | `knownFloats` | The apps that floated by default when the file was saved. A default that a later version adds is not listed here. Azulejos then adds it to both lists in this file when it starts, unless the app is in `included` or `excluded`. To tile one of the defaults, remove it from `floating` and leave it here. If the key is missing, those are Calculator, Digital Color Meter and Stickies |
+| `tiledWindows` | The [windows that float by default](#floats) and that you tile instead: `finderCopy`, `appUpdate` or both. If the key is missing, all of them float |
 | `shortcuts` | The shortcuts you changed, such as `"float": "control+option+k"`. Empty text turns one off |
 | `menuWindows` | What the [menu](#menu-bar) shows of your windows: `floats`, `names` or `hidden`. If the key is missing or wrong, it is `floats` |
 | `whenQuitting` | What happens to your windows [when you quit](#when-you-quit): `restore` or `leave`. If the key is missing or wrong, it is `restore` |
 | `mainApps` | The [main apps](#main-apps) by bundle identifier with their percent, such as `"org.mozilla.firefox": 75` |
 
-Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. The same goes for an entry of `mainApps` that is no whole number from 50 to 90. So does a wrong `menuWindows` or `whenQuitting`. The log names each mistake. Versions before the Main layout do not know `main`, and those before the Stacked layout do not know `stacked`. Those before 2026-12-26 do not know `fullscreen`. They treat a file that has a layout they do not know as invalid. Before you go back to one, choose another layout for every display and as the default. The Rust app's configuration is never read.
+Files of earlier previews lack some of these keys and still load. A shortcut entry that cannot be read is reported and costs only that shortcut. The same goes for an entry of `mainApps` that is no whole number from 50 to 90. So does a wrong `menuWindows` or `whenQuitting`, or an unknown word in `tiledWindows`. The log names each mistake. Versions before the Main layout do not know `main`, and those before the Stacked layout do not know `stacked`. Those before 2026-12-26 do not know `fullscreen`. They treat a file that has a layout they do not know as invalid. Before you go back to one, choose another layout for every display and as the default. The Rust app's configuration is never read.
 
 ### Edit the file
 
-Change the file in any editor, save it, then choose **Reload Settings** in the [menu](#menu-bar) or press `⌃⌥⌘R` while tiling is on. This has the same effect as making the changes in the settings window. Windows of apps that you ignore now get their original frames back, a new float rule changes the open windows once, and the shortcuts are registered again. A key that you removed has its default. Reloading a file without changes moves nothing.
+Change the file in any editor, save it, then choose **Reload Settings** in the [menu](#menu-bar) or press `⌃⌥⌘R` while tiling is on. This has the same effect as making the changes in the settings window. Windows of apps that you ignore now get their original frames back, a new float rule changes the open windows once, also one in `tiledWindows`, and the shortcuts are registered again. A key that you removed has its default. Reloading a file without changes moves nothing.
 
 Azulejos reads the file only when it opens and when you reload it. Any change in the settings window, the menu or by a layout or gap shortcut writes the whole file, with everything that is in force. If you edited the file and did not reload it, Azulejos leaves it as it is. The log says so, and **Settings → Layout → Settings file** shows a warning. Changes you make in Azulejos then count but are not saved, and the file replaces them once you reload. Reloading itself never writes the file. A change that was not carried out yet when you reload, such as a layout shortcut that waits, is dropped.
 
@@ -123,7 +124,7 @@ With the **Fullscreen** layout every window of a display covers all of it, up to
 
 ### Apps
 
-Azulejos tiles every app except those in **Settings → Apps**. **Add App** adds one, running or not, and it floats until you choose something else. The button beside an app removes it, so it is tiled again. Calculator, Digital Color Meter, Stickies and System Settings float by default. They have their own list, where you can tile them too.
+Azulejos tiles every app except those in **Settings → Apps**. **Add App** adds one, running or not, and it floats until you choose something else. The button beside an app removes it, so it is tiled again. Calculator, Digital Color Meter, Stickies and System Settings float by default. They have their own list, where you can tile them too. The [copy window of Finder and update windows](#floats) are there as well, with **Tile** and **Float** only.
 
 | Choice | What Azulejos does |
 | --- | --- |
@@ -264,7 +265,12 @@ A float leaves the layout and stays where you put it, at any size. It belongs to
 
 Calculator, Digital Color Meter, Stickies and System Settings float by default. System Settings has a fixed width and could not fill a tile. If you tile it or another app like that, its neighbors take the space it leaves. Alone on a display it leaves the rest empty. Windows above or below it get the same width. Calculator cannot be resized at all, so it only floats. The shortcuts still take it to other displays. Set any other app to float in **Settings → Apps** or with its button in the [menu](#menu-bar). This changes its open windows once and applies to those it opens later. You can still tile or float a single one with `⌃⌥⌘F`. Apps without a bundle identifier cannot be set to float.
 
-The window in which an app offers an update also floats, while the app stays tiled. This works for apps that use Sparkle, such as iTerm2. `⌃⌥⌘F` tiles it.
+Two kinds of windows float by default while their app stays tiled:
+
+- **The copy window of Finder.** It shows the progress of a copy and asks whether to replace a file that already exists.
+- **The window in which an app offers an update.** This works for apps that use Sparkle, such as iTerm2.
+
+`⌃⌥⌘F` tiles a single one. To tile all of a kind, choose **Tile** for it in **Settings → Apps** under **Float by default**. This also changes those that are open. They still float if the app itself is set to float.
 
 Drag a float to an edge of any display to snap it there. It uses the same edge and corner targets as a tile. It stays a float and the tiles do not change. Drag it away and it gets its previous size back unless you resized it meanwhile. An outline shows the result while you drag, and there is none where the float stays as you drop it.
 

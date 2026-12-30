@@ -42,6 +42,8 @@ public struct Automatic: Sendable {
     public var bundles: [ProcessIdentity: String]
     /// Bundle identifiers in lowercase of apps whose windows float.
     public var floating: Set<String>
+    /// Those that the user tiles. The others float.
+    public var tiledKinds: Set<WindowKind>
     /// The windows on screen of all apps, front to back. The one behind a new window had the focus.
     public var stack: [WindowSample]
     /// When tiling started, as in `ProcessIdentity.launchedAt`.
@@ -54,7 +56,7 @@ public struct Automatic: Sendable {
       frontmost: ProcessIdentity? = nil, commands: [CommandQueue.Entry] = [],
       heldAt: Duration? = nil, pointer: CGPoint? = nil, overview: Bool = false,
       bundles: [ProcessIdentity: String] = [:], floating: Set<String> = [],
-      stack: [WindowSample] = [],
+      tiledKinds: Set<WindowKind> = [], stack: [WindowSample] = [],
       startedAt: UInt64 = .max
     ) {
       self.displays = displays
@@ -71,6 +73,7 @@ public struct Automatic: Sendable {
       self.overview = overview
       self.bundles = bundles
       self.floating = floating
+      self.tiledKinds = tiledKinds
       self.stack = stack
       self.startedAt = startedAt
     }
@@ -204,23 +207,24 @@ public struct Automatic: Sendable {
 
   /// The arrangement of windows that were only read, for a preview. The session can start from it.
   public init(
-    previewing evidence: [(ProcessIdentity, Evidence)], updates: Set<UInt32> = [],
+    previewing evidence: [(ProcessIdentity, Evidence)], kinds: [UInt32: WindowKind] = [:],
     displays: [Display], settings: LayoutSettings, remembering places: SavedPlaces = SavedPlaces(),
-    bundles: [ProcessIdentity: String] = [:], floating: Set<String> = []
+    bundles: [ProcessIdentity: String] = [:], floating: Set<String> = [],
+    tiledKinds: Set<WindowKind> = []
   ) throws {
     self.init(remembering: places)
     let visible = evidence.map { process, evidence in
       (process, Self.reachable(evidence, displays) { _ in false })
     }
     _ = try tracker.observe(cycle: 1, applications: visible)
-    arrangement.updates = Set(
-      tracker.slots.filter { updates.contains($0.lastSeen.id) }.map(\.id))
+    for slot in tracker.slots { arrangement.kinds[slot.id] = kinds[slot.lastSeen.id] }
     members = Set(evidence.map(\.0))
     self.displays = displays
     self.bundles = bundles.mapValues { $0.lowercased() }
     arrange(
       Request(
-        displays: displays, settings: settings, apps: evidence.map(\.0), floating: floating))
+        displays: displays, settings: settings, apps: evidence.map(\.0), floating: floating,
+        tiledKinds: tiledKinds))
   }
 
   /// Go on with what an earlier session left to be restored. Every original stays the one that was
@@ -293,7 +297,8 @@ public struct Automatic: Sendable {
     arrangement.update(
       tracker.slots, displays: request.displays, settings: request.settings,
       focused: focused, overview: request.overview, apps: bundles,
-      opened: openings.compactMapValues(\.display), floating: request.floating)
+      opened: openings.compactMapValues(\.display), floating: request.floating,
+      tiledKinds: request.tiledKinds)
     plan = arrangement.plan(tracker.slots)
   }
 
@@ -312,8 +317,8 @@ public struct Automatic: Sendable {
   private func place(of slot: Slot) -> Departed? {
     guard let app = bundles[slot.process] else { return nil }
     let original = originals[slot.process].first { $0.id == slot.lastSeen.id }?.frame
-    // An update window is gone once its app is back.
-    guard !arrangement.updates.contains(slot.id) else { return nil }
+    // A window of these kinds is gone once its app is back.
+    guard arrangement.kinds[slot.id] == nil else { return nil }
     return arrangement.place(of: slot, app: app, original: original)
   }
 
@@ -632,10 +637,9 @@ extension Automatic {
         bundles[process].map(pass.request.floating.contains) == true
         ? connection.evidence.admitting(fixed) : connection.evidence
       try observe(process, evidence, during: started...ended, &pass, &report)
-      let updates = connection.updates
-      for slot in tracker.slots
-      where slot.process == process && updates.contains(slot.lastSeen.id) {
-        arrangement.updates.insert(slot.id)
+      let kinds = connection.kinds
+      for slot in tracker.slots where slot.process == process {
+        if let kind = kinds[slot.lastSeen.id] { arrangement.kinds[slot.id] = kind }
       }
       // Known also without the rule, which can end while the window floats.
       for slot in tracker.slots where slot.process == process {

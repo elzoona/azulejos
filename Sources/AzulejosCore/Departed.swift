@@ -116,7 +116,7 @@ extension Arrangement {
   mutating func claim(_ slots: [Slot], apps: [ProcessIdentity: String]) {
     var pairs: [(rank: Int, far: Int, place: Int, slot: Int)] = []
     for slot in slots
-    where homes[slot.id] == nil && floats[slot.id] == nil && !updates.contains(slot.id) {
+    where homes[slot.id] == nil && floats[slot.id] == nil && kinds[slot.id] == nil {
       let frame = slot.lastSeen.frame
       let own = self.display(at: CGPoint(x: frame.midX, y: frame.midY))
       for place in departed where place.app == apps[slot.process] {

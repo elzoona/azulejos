@@ -25,6 +25,23 @@ enum AppRule: CaseIterable {
   }
 }
 
+extension WindowKind {
+  var name: String {
+    switch self {
+    case .finderCopy: "Finder copy window"
+    case .update: "App update windows"
+    }
+  }
+  var detail: String {
+    switch self {
+    case .finderCopy: "Shows the progress and asks before it replaces a file."
+    case .update: "For apps that update themselves with Sparkle, such as iTerm2."
+    }
+  }
+  /// The app whose icon it gets. An unknown one has the icon of apps in general.
+  fileprivate var app: String? { self == .finderCopy ? "com.apple.finder" : nil }
+}
+
 struct InstalledApp {
   let name: String
   let url: URL?
@@ -270,15 +287,17 @@ struct AppsPane: View {
           }.modifier(Explanation())
         }
       }
-      if !floats.isEmpty {
-        Section {
-          ForEach(floats) { RuleRowView(model: model, row: $0, isRemovable: false) }
-        } header: {
-          VStack(alignment: .leading, spacing: 6) {
-            Text("Float by default")
-            Text("Small Apple apps float unless you choose something else.")
-              .modifier(Explanation())
-          }
+      Section {
+        ForEach(floats) { RuleRowView(model: model, row: $0, isRemovable: false) }
+        ForEach(WindowKind.allCases, id: \.self) { KindRow(model: model, kind: $0) }
+      } header: {
+        VStack(alignment: .leading, spacing: 6) {
+          Text("Float by default")
+          Text(
+            floats.isEmpty
+              ? "These windows float unless you choose something else, also if their app is tiled."
+              : "Small Apple apps float unless you choose something else. So do these windows, also if their app is tiled."
+          ).modifier(Explanation())
         }
       }
     }.formStyle(.grouped)
@@ -386,6 +405,32 @@ private struct AddAppMenu: View {
       }
       Button("Choose Another App…") { state.picks = true }
     }.fixedSize()
+  }
+}
+
+private struct KindRow: View {
+  @ObservedObject var model: Manager
+  let kind: WindowKind
+  var body: some View {
+    HStack {
+      AppIcon(
+        row: RuleRow(
+          bundle: kind.rawValue, name: kind.name,
+          url: kind.app.flatMap { InstalledApp(bundle: $0)?.url }))
+      VStack(alignment: .leading) {
+        Text(kind.name)
+        Text(kind.detail).modifier(Explanation())
+      }
+      Spacer()
+      Picker(
+        kind.name,
+        selection: Binding(get: { model.floats(kind) }, set: { model.float(kind, $0) })
+      ) {
+        Text(AppRule.tile.name).tag(false)
+        Text(AppRule.float.name).tag(true)
+      }.labelsHidden().fixedSize()
+        .help("Has no effect while the app itself is set to Float or Ignore.")
+    }
   }
 }
 

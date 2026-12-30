@@ -28,7 +28,7 @@ final class World: Journal, @unchecked Sendable {
     /// It can be moved but not resized.
     var hasFixedSize = false
     /// It offers an update of its app.
-    var isUpdate = false
+    var kind: WindowKind?
     var listed = true
     /// The window server shows it. One that is not listed either has closed or is a tab in the
     /// background.
@@ -104,6 +104,8 @@ final class World: Journal, @unchecked Sendable {
   }
   /// Bundle identifiers of apps whose windows float.
   var floating: Set<String> = []
+  /// Windows that float by default and are tiled.
+  var tiledKinds: Set<WindowKind> = []
   /// Bare executables, by PID.
   var unnamed: Set<Int32> = []
   /// Processes that the session may write or restore now.
@@ -270,7 +272,8 @@ final class World: Journal, @unchecked Sendable {
         displays: displays, settings: settings, apps: managed, reads: due, resting: resting,
         exited: exited, released: released, frontmost: frontmost,
         commands: queue.entries, heldAt: heldAt, pointer: pointer, overview: overview,
-        bundles: bundles, floating: floating, stack: stack, startedAt: startedAt),
+        bundles: bundles, floating: floating, tiledKinds: tiledKinds, stack: stack,
+        startedAt: startedAt),
       journal: self, lease: lease, time: { self.now }, report: &report,
       open: { process, restoring in try self.connect(process) })
   }
@@ -329,7 +332,9 @@ final class World: Journal, @unchecked Sendable {
       fixedSizes: app.hidden
         ? [:]
         : Dictionary(uniqueKeysWithValues: fixed.map { ($0, app.windows[$0]!.frame) }),
-      updates: app.hidden ? [] : Set(listed.filter { app.windows[$0]!.isUpdate }))
+      kinds: app.hidden
+        ? [:]
+        : listed.reduce(into: [:]) { $0[$1] = app.windows[$1]?.kind })
   }
 
   private struct Connection: WindowConnection {
@@ -338,7 +343,7 @@ final class World: Journal, @unchecked Sendable {
     let process: ProcessIdentity
     let evidence: Evidence
     let fixedSizes: [UInt32: CGRect]
-    let updates: Set<UInt32>
+    let kinds: [UInt32: WindowKind]
     private func reach(_ id: UInt32) throws -> Window {
       guard let app = world.apps[process], !app.hangs, let window = app.windows[id],
         window.listed, world.isShown(window)

@@ -586,9 +586,31 @@ func aClosedWindowDoesNotKeepItsAppFromBeingTiled() async throws {
 
 @MainActor
 @Test(hostTestLimit)
+func aKindThatTheUserTilesCountsForThePreviewAndTheSession() async throws {
+  let launch = try Launch()
+  launch.world.apps[safari]?.windows[2]?.kind = .update
+  let manager = launch.manager
+  await manager.preview()?.value
+  #expect(manager.plan.map(\.window.id) == [1])
+  manager.float(.update, false)
+  #expect(manager.plan.map(\.window.id) == [1, 2])
+  manager.begin()
+  await launch.settle()
+  _ = await launch.time.idle()
+  #expect(manager.plan.map(\.window.id) == [1, 2])
+  manager.float(.update, true)
+  await launch.wait()
+  _ = await launch.time.idle()
+  #expect(manager.plan.map(\.window.id) == [1])
+  manager.perform(.stop)
+  await waitWhile { manager.busy }
+}
+
+@MainActor
+@Test(hostTestLimit)
 func anUpdateWindowThatIsOpenAtTheStartFloats() async throws {
   let launch = try Launch()
-  launch.world.apps[safari]?.windows[2]?.isUpdate = true
+  launch.world.apps[safari]?.windows[2]?.kind = .update
   let before = launch.world.frame(2)
   let manager = launch.manager
   await manager.preview()?.value

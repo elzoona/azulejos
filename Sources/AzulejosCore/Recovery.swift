@@ -201,28 +201,28 @@ public protocol WindowConnection: WindowBackend {
   /// Windows that can be moved but not resized, like the one of Calculator. `evidence` has them as
   /// `.fixed`, because they cannot be tiled. They can float.
   var fixedSizes: [UInt32: CGRect] { get }
-  /// Windows in which an app offers its update. They float unless the user tiles them.
-  var updates: Set<UInt32> { get }
+  /// Windows that have a rule of their own, whatever the one of their app is.
+  var kinds: [UInt32: WindowKind] { get }
   func raise(_ id: UInt32) throws
 }
 
 extension WindowConnection {
   public var fixedSizes: [UInt32: CGRect] { [:] }
-  public var updates: Set<UInt32> { [] }
+  public var kinds: [UInt32: WindowKind] { [:] }
 }
 
 /// What a preview keeps of a connection.
 public struct WindowRead: Sendable {
   public let evidence: Evidence
   /// See `WindowConnection`.
-  public let updates: Set<UInt32>
+  public let kinds: [UInt32: WindowKind]
 
-  public init(_ evidence: Evidence, updates: Set<UInt32> = []) {
+  public init(_ evidence: Evidence, kinds: [UInt32: WindowKind] = [:]) {
     self.evidence = evidence
-    self.updates = updates
+    self.kinds = kinds
   }
   public init(_ connection: any WindowConnection) {
-    self.init(connection.evidence, updates: connection.updates)
+    self.init(connection.evidence, kinds: connection.kinds)
   }
 }
 
