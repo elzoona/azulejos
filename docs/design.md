@@ -96,6 +96,10 @@ The built part is in [architecture](architecture.md#remembered-places). The reas
 - **No titles.** Two windows of the same size can swap their places. That is the price of saving nothing private.
 - **Limits of time and number.** The 60 s and 10 s come from the Rust app and the 50 places are a guess well below what a [worker thread can save](architecture.md#remembered-places). They were confirmed on 2026-12-24.
 
+## Releases
+
+Decided on 2026-12-29. Previews are disk images on GitHub Releases, not files in the repository, because Git keeps every version of a file for good. They are signed ad hoc, which is free and which Apple silicon needs at least. The cost is that macOS blocks the first launch, and that Accessibility access can be lost with each update. Signing them with the local certificate would only help with the second, and its private key would have to be stored on GitHub. Notarization solves both but needs a paid Apple account. It comes before Azulejos is offered to more people. The workflow only makes a draft, so nothing goes out before a person has tried it.
+
 ## Testing on real windows
 
 Automated work uses fakes. Agents never start a session on real windows. Tests with everyday apps are done by hand, starting with a few apps included. See the [walkthrough](../README.md#test-real-windows).

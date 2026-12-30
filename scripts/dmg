@@ -1,0 +1,48 @@
+#!/bin/bash
+# Build Azulejos and pack it into .build/dmg for a release. Installs and publishes nothing.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out="$PWD/.build/dmg"
+version=$(cat VERSION)
+file="Azulejos-$version.dmg"
+[[ "$(uname -m)" == arm64 ]] || { echo "Releases are for Apple silicon only." >&2; exit 1; }
+# The build number counts commits.
+if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
+  echo "Fetch the whole history first, for example with git fetch --unshallow." >&2
+  exit 1
+fi
+# A local or development certificate would name this Mac's user and help nobody else.
+AZULEJOS_SIGNING_IDENTITY="${AZULEJOS_SIGNING_IDENTITY:--}" scripts/build
+
+mkdir -p "$out"
+stage=$(mktemp -d "$out/.stage.XXXXXXXX")
+mounted=""
+cleanup() {
+  if [[ -n "$mounted" ]]; then hdiutil detach -quiet -force "$mounted" || true; fi
+  rm -rf "$stage"
+}
+trap cleanup EXIT
+mkdir "$stage/volume" "$stage/mount"
+ditto .build/app/Azulejos.app "$stage/volume/Azulejos.app"
+ln -s /Applications "$stage/volume/Applications"
+# hdiutil can fail with "Resource busy" while another process looks at the new volume.
+for attempt in 1 2 3; do
+  if hdiutil create -quiet -ov -fs HFS+ -format UDZO -volname Azulejos \
+    -srcfolder "$stage/volume" "$stage/$file"; then break; fi
+  [[ "$attempt" != 3 ]] || { echo "hdiutil could not create the disk image." >&2; exit 1; }
+  sleep 5
+done
+
+# Check what people will get, not what went in.
+hdiutil attach -quiet -readonly -nobrowse -mountpoint "$stage/mount" "$stage/$file"
+mounted="$stage/mount"
+codesign --verify --strict "$mounted/Azulejos.app"
+[[ "$(readlink "$mounted/Applications")" == /Applications ]]
+packed=$(plutil -extract CFBundleShortVersionString raw "$mounted/Azulejos.app/Contents/Info.plist")
+[[ "$packed" == "$version" ]] || { echo "The image has version $packed instead of $version." >&2; exit 1; }
+hdiutil detach -quiet "$mounted" || hdiutil detach -quiet -force "$mounted"
+mounted=""
+
+(cd "$stage" && shasum -a 256 "$file" > "$file.sha256")
+mv -f "$stage/$file" "$stage/$file.sha256" "$out/"
+echo "$out/$file"

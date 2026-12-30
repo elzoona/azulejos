@@ -61,6 +61,7 @@ Run from the root on macOS with Swift 6 Command Line Tools.
 | `AZULEJOS_STRESS=1 scripts/test` | All [random sessions](docs/architecture.md#random-sessions) with more seeds. After changes to layouts, commands, moves or recovery |
 | `scripts/check` | Before merge. Strict formatting, build, Swift tests and staged/unstaged whitespace checks |
 | `scripts/build` | Builds locally signed bundles in `.build/app` without installing them |
+| `scripts/dmg` | Packs an ad hoc signed build into `.build/dmg`. After changes to packaging. A `v*` tag makes a [draft release](README.md#make-a-release), so push one only when the user asks |
 | `scripts/install` | Builds and replaces `/Applications/Azulejos.app`. Only when the user asks |
 
 CI runs `scripts/check` on macOS 15, 26 and 27, then packages the app and starts it once without Accessibility access. A passing unit suite does not establish live AX behavior. For [live testing](README.md#test-real-windows), use isolated state and disposable windows only. First confirm other managers are disabled and parked windows restored. Restore and verify originals before closing test windows. Never run the gauntlet or disable Dock shortcuts on an active desk Mac.

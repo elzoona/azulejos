@@ -1,0 +1,93 @@
+name: Release
+
+# A tag such as v0.1.0 makes a draft that only people with write access see. Publishing it is done
+# by hand. Pull requests that change the packaging build the image too, but make no draft.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/build
+      - scripts/dmg
+      - scripts/signing
+      - VERSION
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the disk image
+    # The newest compiler of the three that CI uses. The build is for macOS 15 all the same.
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The build number counts commits.
+          fetch-depth: 0
+      - name: Check the tag
+        if: github.ref_type == 'tag'
+        run: |
+          [[ "$GITHUB_REF_NAME" == "v$(cat VERSION)" ]] ||
+            { echo "::error::The tag is $GITHUB_REF_NAME but VERSION says $(cat VERSION)."; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main ||
+            { echo "::error::The tagged commit is not on main."; exit 1; }
+      - if: github.ref_type == 'tag'
+        run: scripts/check
+      - run: scripts/dmg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dmg
+          path: |
+            .build/dmg/*.dmg
+            .build/dmg/*.sha256
+          if-no-files-found: error
+
+  start:
+    name: Start it on macOS 15
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          name: dmg
+          path: dmg
+      - name: Take the app out of the disk image
+        run: |
+          (cd dmg && shasum -a 256 -c ./*.sha256)
+          mkdir -p mount .build/app
+          hdiutil attach -readonly -nobrowse -mountpoint mount dmg/*.dmg
+          ditto mount/Azulejos.app .build/app/Azulejos.app
+          hdiutil detach mount || hdiutil detach -force mount
+      # Nobody grants access here, so "denied" is the answer of an app that starts.
+      - run: scripts/check-accessibility || [ $? -eq 1 ]
+
+  draft:
+    name: Draft the release
+    if: github.ref_type == 'tag'
+    needs: [build, start]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dmg
+          path: dmg
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dmg/* --draft --prerelease --verify-tag \
+            --title "Azulejos ${GITHUB_REF_NAME#v}" --generate-notes \
+            --notes "A preview for Apple silicon Macs with macOS 15 or later. It is not notarized, so macOS blocks it the first time. See [how to install it](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/README.md#download)."
