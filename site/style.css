@@ -52,6 +52,18 @@ h1 a { text-decoration: none; }
   font: clamp(1.2rem, 2.1vw, 1.65rem)/1.35 Georgia, serif;
 }
 
+.download { margin: 0 10% 1.8rem 0; }
+.download > a {
+  display: inline-block;
+  padding: 0 1.4em;
+  font: bold 1.05rem/48px system-ui, sans-serif;
+  text-decoration: none;
+  background: var(--ink);
+  color: var(--paper);
+}
+.download > a:hover { text-decoration: underline; }
+.download > a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
 nav { display: flex; gap: 0.8em 1.25em; flex-wrap: wrap; font: 0.9rem monospace; margin-right: 1rem; }
 .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem 5%; }
 h3 { margin: 0 0 0.6rem; font: bold 1.1rem/1.4 system-ui, sans-serif; }
@@ -167,7 +179,7 @@ label:has(:focus-visible) {
   .columns { grid-template-columns: 1fr; }
   .intro { grid-template-columns: 100%; gap: 2.5rem; padding: 2rem 0; }
   h1 { font-size: min(21vw, 116px); }
-  .intro p { margin-right: 0; }
+  .intro p, .download { margin-right: 0; }
   label { font-size: min(0.875rem, 3.3vw); }
 }
 
@@ -178,6 +190,7 @@ h2 {
   margin: 0 0 0.5em;
 }
 small { display: block; font: 0.9rem monospace; margin-bottom: 1rem; }
+.download small { max-width: 34em; margin: 0.8rem 0 0; font: 0.9rem/1.5 system-ui, sans-serif; }
 p, dl {
   max-width: 65ch;
   font: 1.05rem/1.55 system-ui, sans-serif;

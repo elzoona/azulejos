@@ -10,7 +10,7 @@ It is written from scratch and inspired by some features of [Spaceman](https://g
 
 ### Download
 
-Previews for Apple silicon Macs are on the [releases page](https://github.com/elzoona/azulejos/releases). If it is empty, there is none yet, so [build it yourself](#build-it-yourself).
+Previews for Apple silicon Macs are on the [releases page](https://github.com/elzoona/azulejos/releases). You can also [build it yourself](#build-it-yourself).
 
 1. Open the `.dmg` and drag **Azulejos** to **Applications**. Do not open it inside the disk image.
 2. Open it from Applications. macOS says that it could not check the app, because it is not notarized by Apple. Close that message.
