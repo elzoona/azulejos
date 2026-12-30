@@ -13,8 +13,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Look at the changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # A pull request is checked out as its merge into main, so its first parent is main.
+          fetch-depth: 2
+      # The app icon is made from site/tile.svg. Without --no-renames a source file that moves to
+      # docs would only show its new place.
+      - id: files
+        run: |
+          code=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            echo "$files"
+            if [[ -n "$files" ]] && ! grep -qvE '^([^/]+\.md|docs/.*|site/.*)$' <<< "$files" &&
+              ! grep -qxF site/tile.svg <<< "$files"; then code=false; fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  # These checks are required on main, so they have to report a result for every pull request. If only
+  # docs or the website change, they do that on Linux and build nothing.
   swift:
     name: ${{ matrix.macos }}
+    needs: changes
     strategy:
       fail-fast: false
       matrix:
@@ -22,12 +49,18 @@ jobs:
           - { macos: macOS 15, image: macos-15 }
           - { macos: macOS 26, image: macos-26 }
           - { macos: macOS 27, image: xcode-27 }
-    runs-on: ${{ matrix.image }}
+    runs-on: ${{ needs.changes.outputs.code == 'true' && matrix.image || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
-      - run: scripts/check
-      - run: scripts/build
+      - if: needs.changes.outputs.code != 'true'
+        run: echo "Only docs or the website change, so there is nothing to build or test."
+      - if: needs.changes.outputs.code == 'true'
+        uses: actions/checkout@v5
+      - if: needs.changes.outputs.code == 'true'
+        run: scripts/check
+      - if: needs.changes.outputs.code == 'true'
+        run: scripts/build
       # Nobody grants access here, so "denied" is the answer of an app that starts.
       - name: Start the packaged app
+        if: needs.changes.outputs.code == 'true'
         run: scripts/check-accessibility || [ $? -eq 1 ]

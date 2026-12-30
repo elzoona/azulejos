@@ -140,7 +140,7 @@ Do not delete `restore.json` in `~/.config/azulejos`, because it holds these pos
 
 ## Development
 
-Run `scripts/test` to build the Swift package and run its tests. CI runs `scripts/check` on pull requests and pushes to `main`. It also checks signing selection, formatting and local Git whitespace errors. See the [contributor guide](AGENTS.md).
+Run `scripts/test` to build the Swift package and run its tests. CI runs `scripts/check` on pushes to `main` and on pull requests, except those that only change docs or the website. It also checks signing selection, formatting and local Git whitespace errors. See the [contributor guide](AGENTS.md).
 
 ## History
 
