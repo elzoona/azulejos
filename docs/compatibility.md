@@ -183,7 +183,7 @@ These affect how the Rust documents should be read.
 
 Settled on 2026-12-22.
 
-- **Settings:** Swift has its own settings file, written from scratch, and does not import the Rust configuration. See [settings](../README.md#settings).
+- **Settings:** Swift has its own settings file, written from scratch, and does not import the Rust configuration. See [settings file](settings-file.md).
 - **CLI:** none for now. U3 is a placeholder, so no command, socket or format is promised.
 - **Hardware:** Apple silicon Macs on macOS 15 or later. Support for macOS 14 was dropped on 2026-12-24. It was never tested, and GitHub no longer offers a machine with it. Test with a built-in display and one external display.
 
