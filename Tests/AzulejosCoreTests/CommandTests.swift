@@ -312,7 +312,7 @@ private func layouts(_ world: World) -> [TileLayout] {
   func take(to x: CGFloat, _ y: CGFloat) throws {
     let id = UInt32(11)
     var frame = try #require(world.frame(id))
-    frame.origin.x += 30
+    frame.origin = CGPoint(x: x - frame.width / 2 + 30, y: y + 30)
     world.apps[one]?.windows[id]?.frame = frame
     (world.heldAt, world.pointer) = (world.now + ms(450), CGPoint(x: x, y: y))
     try world.pass()
@@ -334,7 +334,7 @@ private func layouts(_ world: World) -> [TileLayout] {
 @Test func aDropAtTheTopSurvivesADiscardedPass() throws {
   let world = try desk()
   let area = world.displays[0].area
-  world.apps[one]?.windows[11]?.frame.origin.x += 30
+  world.apps[one]?.windows[11]?.frame.origin = CGPoint(x: area.midX - 100, y: area.minY + 30)
   (world.heldAt, world.pointer) = (world.now + ms(450), CGPoint(x: area.midX, y: area.minY))
   #expect(throws: Superseded.self) { try world.pass(isDiscarded: true) }
   #expect(world.settings.layouts["1"] == nil)
@@ -852,8 +852,9 @@ private func drag(
   let world = try desk()
   let area = world.displays[0].area
   func take(to pointer: CGPoint) throws {
-    let frame = try #require(world.frame(11))
-    try drag(11, world, to: frame.offsetBy(dx: 40, dy: 30), pointer: pointer)
+    var frame = try #require(world.frame(11))
+    frame.origin = CGPoint(x: pointer.x - frame.width / 2 + 40, y: pointer.y + 30)
+    try drag(11, world, to: frame, pointer: pointer)
   }
   try take(to: CGPoint(x: area.maxX - 1, y: 400))
   #expect(world.frame(11) == CGRect(x: 600, y: 0, width: 600, height: 800))
@@ -884,7 +885,7 @@ private func drag(
   let world = try desk()
   let other = world.displays[1].area
   try drag(
-    11, world, to: CGRect(x: 1100, y: 100, width: 400, height: 800),
+    11, world, to: CGRect(x: 1900, y: 100, width: 400, height: 800),
     pointer: CGPoint(x: other.maxX - 1, y: 300))
   #expect(Set(order(world, on: 2)) == [11, 22])
   #expect(world.frame(11)?.maxX == other.maxX)
@@ -1025,7 +1026,7 @@ func aFloatTakenToAnEdgeIsSnappedThere(_ pointer: CGPoint, _ target: CGRect) thr
   let start = target.minX + 100
   try drag(
     11, world, to: target.offsetBy(dx: 90, dy: 60),
-    pointer: CGPoint(x: start + 90 + target.width / 2 - 100, y: 300))
+    pointer: CGPoint(x: start + 90 + target.width / 2 - 100, y: target.minY + 65))
   let free = try #require(world.frame(11))
   #expect(free.size == CGSize(width: 500, height: 300))
   #expect(abs(free.midX - (target.midX + 90)) <= 1 && free.minY == target.minY + 60)
@@ -1049,6 +1050,62 @@ func aFloatTakenToAnEdgeIsSnappedThere(_ pointer: CGPoint, _ target: CGRect) thr
   // Dropped elsewhere.
   try drag(11, world, to: wide.offsetBy(dx: 50, dy: 50), pointer: CGPoint(x: 300, y: 260))
   #expect(world.writes.isEmpty)
+}
+
+/// Its app moves a float while the user drags something else to an edge, such as a window that is not
+/// managed. Reduced from seed 5546 of `mixedRecoverySessions` and 11402 and 55600 of the interrupted
+/// sessions.
+@Test func aFloatThatIsNotUnderThePointerIsNotSnapped() throws {
+  let world = try floating()
+  let moved = CGRect(x: 300, y: 250, width: 500, height: 300)
+  let pointer = CGPoint(x: 1198, y: 400)
+  let window = WindowSample(id: 11, frame: moved)
+  #expect(world.engine.landing(of: [window], pointer: pointer, displays: world.displays) == nil)
+  try drag(11, world, to: moved, pointer: pointer)
+  #expect(world.writes.isEmpty && world.frame(11) == moved)
+  world.check()
+}
+
+/// The same with one that was snapped before. It does not get its earlier size at the pointer.
+@Test func aSnappedFloatThatIsNotUnderThePointerIsNotTakenAway() throws {
+  let world = try floating()
+  try drag(
+    11, world, to: CGRect(x: 0, y: 200, width: 500, height: 300), pointer: CGPoint(x: 2, y: 400))
+  let moved = try #require(world.frame(11)).offsetBy(dx: 40, dy: 0)
+  try drag(11, world, to: moved, pointer: CGPoint(x: 900, y: 400))
+  #expect(world.writes.isEmpty && world.frame(11) == moved)
+}
+
+/// It goes back to its place, like any tile that its app moves a little.
+@Test func aTileThatIsNotUnderThePointerIsNotSnapped() throws {
+  let world = try desk()
+  let frames = world.engine.plan.map(\.target)
+  let frame = try #require(world.frame(11))
+  try drag(
+    11, world, to: frame.offsetBy(dx: 20, dy: 0),
+    pointer: CGPoint(x: world.displays[1].bounds.maxX - 1, y: 450))
+  #expect(world.engine.plan.map(\.target) == frames && world.frame(11) == frame)
+}
+
+/// The app made its window smaller on the way, and the pointer had it at the other end of the title bar.
+@Test func aWindowThatShrinksInADragIsStillSnapped() throws {
+  let world = try desk()
+  let other = world.displays[1].area
+  let tile = try #require(world.frame(21))
+  try drag(
+    21, world,
+    to: CGRect(x: other.maxX + 5 - tile.width, y: 200, width: tile.width - 250, height: 300),
+    pointer: CGPoint(x: other.maxX - 1, y: 205))
+  #expect(world.frame(21)?.maxX == other.maxX && world.frame(21)?.width == other.width / 2)
+}
+
+/// Above the title bar is the menu bar, which no window can cover, and the pointer is up to 20 ms
+/// older than the frame.
+@Test func aFloatNearThePointerIsSnapped() throws {
+  let world = try floating()
+  try drag(
+    11, world, to: CGRect(x: 350, y: 40, width: 500, height: 300), pointer: CGPoint(x: 600, y: 0))
+  #expect(world.frame(11) == world.displays[0].area)
 }
 
 @Test func aFloatTakenFromEdgeToEdgeStillKnowsItsSize() throws {
@@ -1201,8 +1258,9 @@ func theLandingIsWhereTheWindowGoes(_ seed: UInt64) throws {
   #expect(taken(to: tile.offsetBy(dx: 5, dy: 0)) == nil, "An unsteady click")
   #expect(taken(to: CGRect(origin: tile.origin, size: CGSize(width: 500, height: 800))) == nil)
   let half = CGRect(x: 600, y: 0, width: 600, height: 800)
-  #expect(taken(to: tile.offsetBy(dx: 90, dy: 40)) == half)
+  #expect(taken(to: tile.offsetBy(dx: 900, dy: 40)) == half)
   // Another window moved on its own. The one in front is dragged.
+  world.apps[one]?.windows[11]?.frame = tile.offsetBy(dx: 90, dy: 40)
   world.apps[one]?.windows[12]?.frame.origin.x += 50
   world.pointer = CGPoint(x: 300, y: 300)
   #expect(landing(world, dragging: 11) == tile)

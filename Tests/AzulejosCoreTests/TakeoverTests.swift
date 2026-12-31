@@ -518,6 +518,34 @@ func aTabOfAClosedWindowDoesNotWaitForItsMove(closes: Bool, restarts: Bool) thro
   if closes { #expect(world.record.isEmpty && world.frame(3) == at(20)) }
 }
 
+/// 13 is the next tab of 12 and was moved while nothing was tiled, to where 14 once was. The entry of 14
+/// went when it closed, so no file names that place and 13 counts as new. Reduced from seed 7624 of
+/// `mixedRecoverySessions`, where a display that came back moved it.
+@Test func aPlaceWhoseEntryIsGoneTellsNothing() throws {
+  let world = World()
+  world.displays = [
+    Display(
+      id: 1, area: CGRect(x: 0, y: 0, width: 1200, height: 800), space: 11, desktops: [10, 11])
+  ]
+  world.open(12, in: one, at: at(20))
+  world.open(14, in: one, at: at(300))
+  try world.settle()
+  let place = try #require(world.frame(14))
+  world.close(14, in: one)
+  for _ in 0..<5 { try world.pass() }
+  #expect(world.record[one].map(\.id) == [12])
+  world.show(10)
+  try world.pass()
+  try world.restart {
+    world.close(12, in: one)
+    world.open(13, in: one, at: place, home: at(20)) { $0.space = 11 }
+  }
+  world.show(11)
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.original(13, of: one) == place && world.truth.limits == ["new"])
+}
+
 /// The move of 12 timed out, and 12 closed. 13 stands where that move was to go. If it arrived, 13 is
 /// the next tab of 12. If not, 13 was there before. The files are the same in both cases, so 13 gets
 /// the original of 12. Reduced from seed 66576 of the interrupted sessions.
@@ -541,6 +569,30 @@ func aWindowWhereAnotherWasSentLooksLikeItsNextTab(arrived: Bool) throws {
   #expect(world.truth.limits == (arrived ? [] : ["unarrived"]))
   try world.stop()
   #expect(world.record.isEmpty && world.frame(13) == at(20))
+}
+
+/// The opposite: the move of 12 timed out, 12 closed, and a window stands in each place where it can have
+/// been. Either one can be its next tab, so none gets the original. Reduced from seed 2487 of the
+/// interrupted sessions.
+@Test(arguments: [true, false])
+func ofTwoWindowsWhereOneCanHaveBeenNoneGetsTheOriginal(arrived: Bool) throws {
+  let world = try unnamedWorld()
+  let target = CGRect(x: 500, y: 200, width: 420, height: 320)
+  let place = try #require(world.record[one][0].place)
+  world.open(13, in: one, at: target, home: arrived ? at(20) : target) { $0.space = 11 }
+  world.open(15, in: one, at: place, home: arrived ? place : at(20)) { $0.space = 11 }
+  try world.restart {
+    var record = world.record
+    (record[one][0].pendingSource, record[one][0].pendingTarget) = (place, target)
+    record[one][0].awaitingWrite = true
+    try world.save(record)
+    world.close(12, in: one)
+  }
+  world.show(11)
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.original(13, of: one) == target && world.original(15, of: one) == place)
+  #expect(world.original(12, of: one) == nil && world.truth.limits == ["new"])
 }
 
 /// 12 was sent to where 14 was, that timed out, and both closed. 13 stands there and can be the next tab

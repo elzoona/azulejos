@@ -20,7 +20,8 @@ private struct Simulation {
   private var lastDisplays: [Display] = []
   /// Windows the user dragged since the last pass that counted. A float may be snapped then.
   private var dragged: Set<UInt32> = []
-  /// Windows that their app moved since then. With the button down that looks like a drag.
+  /// Windows that their app or a late write moved since they were read. With the button down that looks
+  /// like a drag if the pointer is there.
   private var moved: Set<UInt32> = []
 
   /// Whether apps can be told to float.
@@ -35,13 +36,18 @@ private struct Simulation {
   /// Whether writes and saves fail, arrive late or are the last thing before this process dies, and
   /// time passes between a shortcut and the pass that carries it out.
   private var isInterruptible: Bool
+
+  /// Whether the pointer is at the title bar of a window that is dragged, so that edges snap it. Older
+  /// sessions put it anywhere, which finds windows that move while something else is dragged.
+  private let holdsTitles: Bool
   private let choices: Choices
 
   init(
     seed: UInt64, spaces: Bool = false, rules: Bool = false, kinds: Bool = false,
     takesOver: Bool = false,
-    interrupted: Bool = false, choices: Choices = .recorded
+    interrupted: Bool = false, holdsTitles: Bool = false, choices: Choices = .recorded
   ) {
+    self.holdsTitles = holdsTitles
     self.choices = choices
     world.settings.cycle = TileLayout.allCases.filter(choices.layouts.contains)
     hasRules = rules
@@ -400,6 +406,10 @@ private struct Simulation {
             // Keep the title bar reachable when the remaining display starts lower.
             // This scenario expects every original to be restorable at the end.
             frame.origin.y = max(frame.minY, world.displays[0].area.minY)
+            // Also when it ends higher. The older sessions have hardly any window that low.
+            if holdsTitles {
+              frame.origin.y = min(frame.minY, world.displays[0].area.maxY - 100)
+            }
             moved(id, in: process, to: frame)
           }
         }
@@ -439,7 +449,6 @@ private struct Simulation {
           world.displays.contains { $0.space == space && $0.showsDesktop }
         }) ?? true
       else { return }
-      moved(id, in: process, to: frame)
       world.heldAt = world.now + ms(400)
       dragged.insert(id)
       // Often at an edge.
@@ -448,6 +457,17 @@ private struct Simulation {
         x: [bounds.minX, bounds.minX + bounds.width / 4, bounds.midX, bounds.maxX - 1]
           .randomElement(using: &dice)!,
         y: [bounds.minY, bounds.midY, bounds.maxY - 1].randomElement(using: &dice)!)
+      if holdsTitles, !isEdge, let pointer = world.pointer {
+        let origin = CGPoint(x: (pointer.x - frame.width / 2).rounded(), y: pointer.y)
+        let held = CGRect(origin: origin, size: frame.size)
+        // It has to be on a desktop, like any window in these sessions.
+        let isOnDesktop =
+          world.space(at: held).map { space in
+            world.displays.contains { $0.space == space && $0.showsDesktop }
+          } ?? true
+        if isOnDesktop, world.displays.display(holding: held)?.showsDesktop == true { frame = held }
+      }
+      moved(id, in: process, to: frame)
       world.log.append("drag \(id) to \(frame)")
     case 15:
       // Of all displays that have none of their own, or of one.
@@ -503,6 +523,7 @@ private struct Simulation {
       } : []
     if !commands.isEmpty { world.log.append("commands \(commands.map(\.word))") }
     defer { (world.heldAt, world.interruptions) = (nil, [:]) }
+    moved.formUnion(world.truth.late.keys.map(\.window))
     if world.heldAt != nil { dragged.formUnion(moved) }
     // Also those pressed before. Two of them can send a float away and back.
     let isIdle = commands.isEmpty && world.queue.entries.isEmpty
@@ -535,8 +556,10 @@ private struct Simulation {
     }
     // The drag of a window whose app was not read is found by a later pass.
     let unread = world.all.filter { !world.reads.contains($0) }
-    dragged = dragged.filter { id in unread.contains { world.apps[$0]?.windows[id] != nil } }
-    moved = []
+    func isUnread(_ id: UInt32) -> Bool {
+      unread.contains { world.apps[$0]?.windows[id] != nil }
+    }
+    (dragged, moved) = (dragged.filter(isUnread), moved.filter(isUnread))
     lastDisplays = world.displays
     world.overview = false
     world.check("After \(log.suffix(10).joined(separator: ", "))")
@@ -663,16 +686,27 @@ func longRandomSessionsWithTakeoversKeepEveryInvariant(seed: UInt64) throws {
 /// Combine takeover, float rules and changing Spaces within the same session.
 private let mixedSeeds: [UInt64] =
   isStress
-  ? Array(0..<1500)
+  ? Array(0..<1500) + [5546, 7624, 9432]
   : Array(0..<200) + [
     351, 504, 745, 837, 861, 886, 898, 922, 948, 977, 1153, 1165, 1229, 1281, 1303, 1304, 1344,
     1361,
-    1363,
+    1363, 5546, 7624, 9432,
   ]
 
 @Test(arguments: mixedSeeds)
 func mixedRecoverySessions(seed: UInt64) throws {
   var simulation = Simulation(seed: seed, spaces: true, rules: true, takesOver: true)
+  do { try simulation.run(steps: 100) } catch {
+    Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
+  }
+}
+
+/// The same where the pointer drags windows by their title bars.
+@Test(arguments: 0..<(isStress ? 1500 : 60) as Range<UInt64>)
+func mixedSessionsWithRealDragsKeepEveryInvariant(seed: UInt64) throws {
+  var simulation = Simulation(
+    seed: seed, spaces: seed % 2 == 1, rules: true, takesOver: seed % 3 == 0, holdsTitles: true,
+    choices: .current)
   do { try simulation.run(steps: 100) } catch {
     Issue.record("Seed \(seed): \(error)\n\(simulation.log.joined(separator: "\n"))")
   }
@@ -688,8 +722,9 @@ func longRandomSessionsWithWindowKindsKeepEveryInvariant(seed: UInt64) throws {
   }
 }
 
-/// The same where native writes and saves are interrupted at any point, see `Interruption`.
-@Test(onlyInStress, arguments: 0..<3000 as Range<UInt64>)
+/// The same where native writes and saves are interrupted at any point, see `Interruption`. In 11402 and
+/// 55600 a float is moved by a late write and by its app while the user drags another window.
+@Test(arguments: (isStress ? Array(0..<3000) : []) + [11402, 55600] as [UInt64])
 func interruptedRandomSessionsKeepEveryInvariant(seed: UInt64) throws {
   try runInterrupted(seed: seed, choices: .recorded)
 }

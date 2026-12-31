@@ -11,17 +11,27 @@ struct Gesture: Equatable, Sendable {
   static let memory = Duration.seconds(1)
   /// Less than this is a click with an unsteady hand or an app rounding its frame.
   private static let least: CGFloat = 6
+  /// How far from the window the pointer can be in a drag. No window covers the menu bar, but the
+  /// pointer goes there, and it is up to 20 ms older than the frame.
+  private static let reach: CGFloat = 100
 
   let slot: Int
   let before: CGRect
   let after: CGRect
-  /// Where the pointer was when the button was last seen down.
+  /// Where the pointer was when the button was last seen down. Nil if that was not at the window. Then
+  /// the user held something else, and an edge of a display that it was at says nothing about this one.
   let pointer: CGPoint?
   let kind: Kind
 
   init?(slot: Int, from before: CGRect, to after: CGRect, pointer: CGPoint? = nil) {
     self.slot = slot
-    self.pointer = pointer
+    // An app can make its window smaller on the way to another display, and it shrinks away from the
+    // pointer then.
+    let held = CGRect(
+      x: after.minX, y: after.minY, width: max(before.width, after.width),
+      height: max(before.height, after.height)
+    ).insetBy(dx: -Self.reach, dy: -Self.reach)
+    self.pointer = pointer.flatMap { held.contains($0) ? $0 : nil }
     self.before = before
     self.after = after
     func carried(_ start: CGFloat, _ end: CGFloat) -> Bool {

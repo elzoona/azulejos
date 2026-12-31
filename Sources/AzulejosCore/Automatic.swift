@@ -160,6 +160,9 @@ public struct Automatic: Sendable {
     var open: [UInt32: CGRect] = [:]
     /// The others that report a desktop. Most tabs in the background are on none, but some are.
     var tabs: Set<UInt32> = []
+    /// Where those were that could not be managed at the last read that had them. Nothing of ours moved
+    /// them since, and their slots can have frames from before. Also kept after they closed.
+    var unlisted: [UInt32: CGRect] = [:]
     /// For each of them the others that were open at the same time as windows of their own, and where
     /// it was itself when it was last seen with that one.
     var apart: [UInt32: [UInt32: CGRect]] = [:]
@@ -897,8 +900,13 @@ extension Automatic {
         }
       if isTab { next.tabs.insert(id) } else { next.open[id] = surface.frame }
     }
+    next.unlisted = last.unlisted.filter { surfaces[$0.key] == nil && known.contains($0.key) }
+    for (id, frame) in next.open where !windows.contains(where: { $0.id == id }) {
+      next.unlisted[id] = frame
+    }
     /// Where it was read last, and where one of ours put it since.
     func places(_ id: UInt32) -> [CGRect] {
+      if let frame = last.unlisted[id] { return [frame] }
       let slot = slots.first { $0.lastSeen.id == id }
       return [last.open[id], slot?.lastSeen.frame, slot.flatMap { frames[$0.id] }]
         .compactMap { $0 }

@@ -591,7 +591,9 @@ func theLastPointerWithTheButtonDownDecidesASnap() async throws {
   await session.advance(.seconds(3))
   let area = session.displays[0].area
   session.held = true
-  session.world.apps[mailApp.process]?.windows[11]?.frame.origin.x += 80
+  let size = try #require(session.world.frame(11)).size
+  session.world.apps[mailApp.process]?.windows[11]?.frame.origin = CGPoint(
+    x: area.maxX - size.width / 2, y: area.midY)
   session.pointer = CGPoint(x: area.maxX - 1, y: area.midY)
   session.sources.receive?(.app(mailApp.process))
   await session.advance(ms(300))
@@ -619,7 +621,9 @@ func theOutlineFollowsADragAndShowsWhatTheReleaseDoes() async throws {
   session.world.apps[mailApp.process]?.windows[11]?.frame.origin.x += 30
   session.time.advance(by: ms(20))
   #expect(session.landings == [tile])
-  // Only the pointer moves, so no event arrives. The window is still in the way of the menu bar.
+  // No event arrives, as when a window stops at the menu bar and only the pointer goes on.
+  session.world.apps[mailApp.process]?.windows[11]?.frame.origin = CGPoint(
+    x: area.maxX - tile.width / 2, y: area.midY)
   session.pointer = CGPoint(x: area.maxX - 1, y: area.midY)
   let reads = session.world.reads.count
   session.time.advance(by: .seconds(3))
