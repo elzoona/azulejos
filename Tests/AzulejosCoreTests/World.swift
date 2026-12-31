@@ -448,8 +448,12 @@ final class World: Journal, @unchecked Sendable {
     queue = CommandQueue()
     // What the earlier session saw is gone with it.
     (truth.separate, truth.appeared, truth.presses, truth.focus) = ([], [:], [:], [:])
-    truth.givenUp = []
+    (truth.givenUp, truth.beside) = ([], [:])
     truth.remembered = [:]
+    // An entry that went before is in no file.
+    truth.recorded = truth.recorded.filter { key, _ in
+      record[key.process].contains { $0.id == key.window }
+    }
     for session in record.sessions {
       let app = bundles[session.process]?.lowercased()
       for entry in session.originals {

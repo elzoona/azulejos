@@ -382,6 +382,35 @@ private func shareAFloatPlace(_ change: (inout World.Window) -> Void) throws -> 
   #expect(world.frame(21) == place(20))
 }
 
+/// Window 21 cannot be tiled and was moved, so its slot still has the frame of its tile. Then it closes
+/// and 22, which was beside it, comes to that tile. 21 was elsewhere, so 22 is no tab of it. Reduced
+/// from seed 9432 of `mixedRecoverySessions`.
+@Test func aWindowAtAnEarlierPlaceOfAnotherIsNotItsTab() throws {
+  let world = World()
+  world.displays = [
+    Display(
+      id: 1, area: CGRect(x: 0, y: 0, width: 1200, height: 800), space: 10, desktops: [10, 11])
+  ]
+  world.open(21, in: two, at: place(20))
+  try world.settle()
+  let tile = try #require(world.frame(21))
+  world.apps[two]?.windows[21]?.exclusion = .modal
+  world.apps[two]?.windows[21]?.frame = place(500)
+  for _ in 0..<3 { try world.pass() }
+  world.open(22, in: two, at: place(600)) { $0.space = 11 }
+  for _ in 0..<3 { try world.pass() }
+  world.close(21, in: two)
+  try world.pass()
+  world.apps[two]?.windows[22]?.frame = tile
+  world.apps[two]?.windows[22]?.home = tile
+  world.show(11)
+  for _ in 0..<5 { try world.pass() }
+  world.check()
+  #expect(world.record[two].allSatisfy { $0.id == 22 && $0.frame == tile })
+  try world.stop()
+  #expect(world.frame(22) == tile)
+}
+
 /// The opposite. The tab that stays was in the background before, so it was on no desktop. It can take
 /// a few reads until it is a window that can be tiled.
 @Test(arguments: [0, 3])

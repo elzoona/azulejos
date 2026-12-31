@@ -95,6 +95,8 @@ struct Truth {
 
   /// Pairs that one read of this session showed to be separate windows.
   var separate: Set<Set<Key>> = []
+  /// Where a window was itself when it was last seen separate from another one.
+  var beside: [Key: [Key: CGRect]] = [:]
   /// Where a window was at the first read of this session, and at the latest one.
   var appeared: [Key: CGRect] = [:]
   var seen: [Key: CGRect] = [:]
@@ -279,10 +281,20 @@ extension World {
       $0.key.process == key.process && $0.key != key && Self.matches($0.value, appeared)
         && !gone.contains($0.key)
     }
+    // It can have been in one of two places if a write could still arrive. Then another window that is new
+    // to all in the other place is as likely to be its next tab.
+    let isClaimed = places.contains { other in
+      truth.appeared.contains { rival, frame in
+        rival.process == key.process && rival != key && !gone.contains(rival)
+          && (truth.saved[rival].map { Self.matches($0, frame) } ?? true)
+          && !Self.matches(frame, appeared)
+          && (truth.recorded[other] ?? []).contains { Self.matches($0, frame) }
+      }
+    }
     let isOriginalSize = Self.matches(
       CGRect(origin: .zero, size: appeared.size), CGRect(origin: .zero, size: window.home.size))
     return Set(places.compactMap { truth.saved[$0] }).count != 1 || !rivals.isEmpty
-      || isOriginalSize
+      || isClaimed || isOriginalSize
   }
 
   private func judge(_ original: CGRect, savedFor key: Key, _ window: Window) {
@@ -311,7 +323,14 @@ extension World {
     }
     let separate = donors.filter { truth.separate.contains([$0, key]) }
     if separate.count == donors.count {
-      violate(.original, detail)
+      // One closed, and this one came to exactly its place before the next read. That looks as if the
+      // user had merged them into tabs first, docs/architecture.md#windows-and-tabs.
+      let joined = separate.contains { donor in
+        apps[donor.process]?.windows[donor.window] == nil
+          && truth.seen[donor].map { Self.matches($0, window.frame) } == true
+          && truth.beside[key]?[donor].map { !Self.matches($0, window.frame) } == true
+      }
+      if joined { truth.limits.append("joined") } else { violate(.original, detail) }
     } else if let appeared = truth.appeared[key],
       !donors.contains(where: { donor in
         [truth.seen[donor], truth.placed[donor]].contains { place in
@@ -401,6 +420,8 @@ extension World {
         if space != next || areOnScreen {
           let next = Key(process: process, window: other)
           truth.separate.insert([key, next])
+          truth.beside[key, default: [:]][next] = window.frame
+          truth.beside[next, default: [:]][key] = beside.frame
         }
       }
     }
